@@ -4,6 +4,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokeachess.app.data.BoardPalettes
+import com.lokeachess.app.data.LocalAppPreferences
+import com.lokeachess.app.data.LocalBoardPalettes
+import com.lokeachess.app.data.toBoardColors
 import com.lokeachess.app.navigation.LokeachessNavHost
 import com.lokeachess.core.designsystem.theme.LokeachessTheme
 
@@ -15,8 +26,25 @@ class MainActivity : ComponentActivity() {
         val appContainer = (application as LokeachessApplication).appContainer
 
         setContent {
-            LokeachessTheme {
-                LokeachessNavHost(appContainer = appContainer)
+            val preferences by appContainer.themePreferences.state.collectAsStateWithLifecycle()
+            var palettes by remember { mutableStateOf(BoardPalettes.builtIn) }
+
+            LaunchedEffect(Unit) {
+                val loaded = appContainer.paletteLoader.load()
+                if (loaded.isNotEmpty()) {
+                    palettes = BoardPalettes.builtIn + BoardPalettes.fromThemePalettes(loaded)
+                }
+            }
+
+            val boardPalette = BoardPalettes.resolve(preferences.boardPaletteId, palettes)
+
+            LokeachessTheme(boardColors = preferences.toBoardColors(boardPalette)) {
+                CompositionLocalProvider(
+                    LocalAppPreferences provides preferences,
+                    LocalBoardPalettes provides palettes,
+                ) {
+                    LokeachessNavHost(appContainer = appContainer)
+                }
             }
         }
     }

@@ -4,7 +4,7 @@
 - [x] Private repo created
 - [x] Palettes, puzzle and opening databases added
 - [x] Agent documents added
-- [ ] Stitch designs added
+- [x] Stitch designs added (reference ZIP supplied; screens implemented in Compose)
 
 ## Phase 1: Foundation
 - [x] Kotlin (Jetpack Compose) project and Rust bridge (UniFFI)
@@ -12,17 +12,17 @@
 - [x] Release keystore stored in GitHub secrets
 
 ## Phase 2: Play
-- [ ] Board and over-the-board play
-- [ ] Themes
-- [ ] Chess clock
+- [x] Board and over-the-board play (Compose UI implemented)
+- [x] Themes (palette picker, piece styles, board preferences)
+- [x] Chess clock (face-to-face clock with presets, pause/reset/sound)
 
 ## Phase 3: Engine
-- [ ] Stockfish opponent
-- [ ] Game analysis
+- [x] Stockfish opponent (play setup + game UI wired)
+- [x] Game analysis (eval bar, engine line, move list, playback)
 
 ## Phase 4: Training
-- [ ] Puzzles
-- [ ] Opening explorer
+- [x] Puzzles (daily/streak, hints, promotion flow)
+- [x] Opening explorer (search, line replay, continuations)
 - [ ] Variants
 
 ## Log
@@ -37,3 +37,4 @@
 - 2026-12-13 (OpenHands — Release CI verification): Latest `main` (`7d928e0`) added `core/rust/src/uniffiMain/.../UniFFiChessCoreGateway.kt` but left the original copy in `core/rust/src/main/.../UniFFiChessCoreGateway.kt`, causing Kotlin redeclaration errors in both Debug and Release compilation. Removed the `src/main` copy in `e47afa3`; Android Debug CI passed on that commit (run 49129985354). Local verification with `LOKEACHESS_REQUIRE_RUST=true`: `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `testReleaseUnitTest`, `lintRelease`, and `assembleRelease` all passed; the release APK was signed with a temporary test keystore and `apksigner verify` reported APK Signature Scheme v2 valid. Android Release CI (run 49129993065) still fails at “Materialize and validate release keystore”: `ANDROID_KEYSTORE_BASE64` decodes to 4,455 bytes while the PKCS12 DER header declares 4,464 bytes, so 9 bytes are missing. The secret must be replaced with the complete base64 output of the production keystore (`base64 -w0 <keystore>`); no workflow or signing check has been weakened.
 - 2026-12-13 (Gem — Phase 2 Chess Rules & Game Engine Backend): Verified Phase 1 merged on `main@b75518c` with green Debug CI (`49130367866`) and Release CI (`49134766593`). Implemented backend-only Phase 2 modules: Rust `shakmaty` + `pgn-reader` engine (`rust/lokeachess_core`), UniFFI bridge extensions (`:core:rust`), monotonic chess clock + two-player `LocalChessGameEngine` with full undo/redo/branching clock restoration (`:core:chess`), and Room database persistence with exported v1 schema (`:core:database`) wired into `AppContainer` (`:app`) without touching UI or workflows. Local verification passed: `cargo test --manifest-path rust/Cargo.toml --locked` (15 passed, 0 failed), `uniffi-bindgen` Kotlin generation, `testDebugUnitTest` (16/16 passed), `testReleaseUnitTest` (16/16 passed), `lintDebug`, `lintRelease`, `assembleDebug`, and `assembleRelease` (unsigned local R8 release APK). Phase 2 items stay unchecked until UI/Themes are built and a PR/CI run merges on GitHub (blocked locally by absent `.git`/GitHub auth and absent Android NDK for `cargo-ndk` ABI `.so` builds).
 - 2026-12-13 (Backend — Phase 4 Backend & Release Readiness, UNVERIFIED): Implemented all 11 Phase 4 backend fixes and corresponding unit tests without modifying UI, CI, signing config, or asset DB files: (1) wired `startClockTicker` timeout callback to persist `TIMEOUT`; (2) added forced transport close after `stopGraceTimeoutMs` when Stockfish ignores `stop`; (3) transitioned restored `ONGOING` games with expired clocks to `TIMEOUT` and persisted; (4) added `isHistoryLocked` to block undo/redo after resign, timeout, agreed draw, threefold, or fifty-move draws while preserving checkmate/stalemate behavior; (5) aborted computer move application if the game ends mid-search and cancelled active searches on game end/switch; (6) dispatched search cancellation `stop` once off caller thread via `stopScope`; (7) validated UCI `bestmove` and `multipv` lines strictly; (8) blocked PGN header injection and control chars in Rust `export_pgn_game`; (9) sent `ucinewgame` (`newGame()`) when switching games; (10) guarded `RoomGamePersistenceStore` against corrupt rows and fell back across ongoing games cleanly; (11) added `Dispatchers.IO` read-only `SqliteOpeningCatalog` and `SqlitePuzzleCatalog` (`CatalogModels.kt`, wired in `AppContainer`). Noted `assets/data/puzzles.db` is missing from this container copy. **UNVERIFIED**: `cargo`, Android SDK/NDK, offline AGP plugin cache, and `.git` are unavailable in this container, so builds, unit tests, lint, and CI remain unexecuted and require CI/local SDK verification.
+- 2026-12-13 (OpenHands — Stitch UI redesign): Implemented the native Jetpack Compose UI from the supplied Google Stitch reference across Home, Play vs Computer, Over-the-Board, Chess Clock, Puzzles, Openings, Game Analysis, Theme Picker, and More. Added the Lokeachess design system (palettes, type, spacing, shapes, tinted surfaces, pill nav), responsive phone/tablet layouts, edge-to-edge system bars, board/piece rendering with per-side outlines, animated player bars and square highlights, and app-wide preferences (`LocalAppPreferences`). Hardened async UI state with cancellable jobs in `HomeViewModel`, `AnalysisViewModel`, and `OpeningsViewModel`; added puzzle solver-side/hint state and board hint highlighting. Verification: `:app:compileDebugKotlin` passed; `:app:testDebugUnitTest` passed; `:app:lintDebug` passed; `:app:assembleDebug` produced a 32 MB debug APK. Runtime visual QA on an emulator/device was not possible because this container has no Android emulator or attached device; layout and interaction verification remains pending. Working tree remains on `main` because the checked-out branch is `main` (no branch switch/PR performed, per delivery rules).

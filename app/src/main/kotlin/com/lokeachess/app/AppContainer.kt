@@ -1,6 +1,10 @@
 package com.lokeachess.app
 
 import android.content.Context
+import com.lokeachess.app.data.PaletteAssetLoader
+import com.lokeachess.app.data.PlaySessionRepository
+import com.lokeachess.app.data.PuzzleProgressStore
+import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.PuzzleCatalog
 import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource
@@ -15,37 +19,52 @@ import com.lokeachess.core.rust.createChessCoreGateway
 import com.lokeachess.core.stockfish.AndroidStockfishBinaryLocator
 import com.lokeachess.core.stockfish.ProcessStockfishEngine
 import com.lokeachess.core.stockfish.StockfishEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Manual dependency container for application-scoped backend services.
  */
 class AppContainer(
-    applicationContext: Context? = null,
+    private val applicationContext: Context,
     val chessCoreGateway: ChessCoreGateway = createChessCoreGateway(),
-    val stockfishEngine: StockfishEngine? = applicationContext?.let { ctx ->
-        ProcessStockfishEngine(binaryLocator = AndroidStockfishBinaryLocator(ctx))
-    },
+    val stockfishEngine: StockfishEngine = ProcessStockfishEngine(
+        binaryLocator = AndroidStockfishBinaryLocator(applicationContext),
+    ),
 ) {
-    val gamePersistenceStore: GamePersistenceStore? by lazy {
-        applicationContext?.let { LokeachessDatabaseFactory.createPersistenceStore(it) }
+    val gamePersistenceStore: GamePersistenceStore by lazy {
+        LokeachessDatabaseFactory.createPersistenceStore(applicationContext)
     }
 
-    val openingCatalog: OpeningCatalog? by lazy {
-        applicationContext?.let { SqliteOpeningCatalog(it) }
+    val openingCatalog: OpeningCatalog by lazy {
+        SqliteOpeningCatalog(applicationContext)
     }
 
-    val puzzleCatalog: PuzzleCatalog? by lazy {
-        applicationContext?.let { SqlitePuzzleCatalog(it) }
+    val puzzleCatalog: PuzzleCatalog by lazy {
+        SqlitePuzzleCatalog(applicationContext)
     }
 
-    val chessGameEngine: ChessGameEngine? by lazy {
-        gamePersistenceStore?.let { store ->
-            LocalChessGameEngine(
-                rustCore = chessCoreGateway,
-                persistence = store,
-                timeSource = AndroidMonotonicTimeSource(),
-                stockfishEngine = stockfishEngine,
-            )
-        }
+    val chessGameEngine: ChessGameEngine by lazy {
+        LocalChessGameEngine(
+            rustCore = chessCoreGateway,
+            persistence = gamePersistenceStore,
+            timeSource = AndroidMonotonicTimeSource(),
+            stockfishEngine = stockfishEngine,
+        )
     }
+
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    init {
+        chessGameEngine.startClockTicker(applicationScope)
+    }
+
+    val themePreferences: ThemePreferencesRepository = ThemePreferencesRepository(applicationContext)
+
+    val paletteLoader: PaletteAssetLoader = PaletteAssetLoader(applicationContext)
+
+    val playSessionRepository: PlaySessionRepository = PlaySessionRepository(applicationContext)
+
+    val puzzleProgressStore: PuzzleProgressStore = PuzzleProgressStore(applicationContext)
 }

@@ -1,0 +1,104 @@
+package com.lokeachess.app.ui.components
+
+import com.lokeachess.core.rust.BoardPieceModel
+import com.lokeachess.core.rust.ChessPieceModel
+import com.lokeachess.core.rust.ChessPieceRole
+import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.LegalMoveModel
+import com.lokeachess.core.stockfish.EngineScore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BoardGeometryTest {
+
+    @Test
+    fun squareNamesRoundTrip() {
+        assertEquals("a1", BoardGeometry.squareName(0, 0))
+        assertEquals("h8", BoardGeometry.squareName(7, 7))
+        assertEquals(0 to 0, BoardGeometry.parseSquare("a1"))
+        assertEquals(7 to 7, BoardGeometry.parseSquare("H8"))
+        assertNull(BoardGeometry.parseSquare("i9"))
+        assertNull(BoardGeometry.parseSquare("a"))
+    }
+
+    @Test
+    fun renderPositionRespectsOrientation() {
+        assertEquals(7 to 0, BoardGeometry.renderPosition("a1", flipped = false))
+        assertEquals(0 to 0, BoardGeometry.renderPosition("a8", flipped = false))
+        assertEquals(0 to 7, BoardGeometry.renderPosition("a1", flipped = true))
+        assertEquals(7 to 7, BoardGeometry.renderPosition("a8", flipped = true))
+        assertEquals("a1", BoardGeometry.squareAtRenderPosition(7, 0, flipped = false))
+        assertEquals("a1", BoardGeometry.squareAtRenderPosition(0, 7, flipped = true))
+    }
+
+    @Test
+    fun destinationSquaresOnlyIncludeSelectedOrigin() {
+        val moves = listOf(
+            legalMove("e2", "e4"),
+            legalMove("e2", "e3"),
+            legalMove("d2", "d4"),
+        )
+        assertEquals(setOf("e4", "e3"), BoardGeometry.destinationSquares("e2", moves))
+    }
+
+    @Test
+    fun promotionOptionsAreDistinctForTarget() {
+        val moves = listOf(
+            legalMove("e7", "e8", ChessPieceRole.QUEEN),
+            legalMove("e7", "e8", ChessPieceRole.ROOK),
+            legalMove("e7", "d8", ChessPieceRole.QUEEN),
+        )
+        assertEquals(
+            listOf(ChessPieceRole.QUEEN, ChessPieceRole.ROOK),
+            BoardGeometry.promotionOptions("e7", "e8", moves),
+        )
+    }
+
+    @Test
+    fun kingSquareFindsMatchingSide() {
+        val pieces = listOf(
+            BoardPieceModel("e1", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.KING)),
+            BoardPieceModel("e8", ChessPieceModel(ChessSide.BLACK, ChessPieceRole.KING)),
+        )
+        assertEquals("e1", BoardGeometry.kingSquare(pieces, ChessSide.WHITE))
+        assertEquals("e8", BoardGeometry.kingSquare(pieces, ChessSide.BLACK))
+    }
+
+    @Test
+    fun evaluationFormatsFromWhitePerspective() {
+        assertEquals("+1.5", formatEvaluation(EngineScore.Centipawns(150), sideToMoveIsWhite = true))
+        assertEquals("+1.5", formatEvaluation(EngineScore.Centipawns(-150), sideToMoveIsWhite = false))
+        assertEquals("-0.4", formatEvaluation(EngineScore.Centipawns(-40), sideToMoveIsWhite = true))
+        assertEquals("M3", formatEvaluation(EngineScore.Mate(3), sideToMoveIsWhite = true))
+        assertEquals("M3", formatEvaluation(EngineScore.Mate(-3), sideToMoveIsWhite = false))
+        assertEquals("-M2", formatEvaluation(EngineScore.Mate(2), sideToMoveIsWhite = false))
+    }
+
+    @Test
+    fun evaluationFractionTracksAdvantage() {
+        assertEquals(1f, whiteEvaluationFraction(EngineScore.Mate(2), sideToMoveIsWhite = true), 0.0001f)
+        assertEquals(0f, whiteEvaluationFraction(EngineScore.Mate(2), sideToMoveIsWhite = false), 0.0001f)
+        val winning = whiteEvaluationFraction(EngineScore.Centipawns(900), sideToMoveIsWhite = true)
+        val losing = whiteEvaluationFraction(EngineScore.Centipawns(900), sideToMoveIsWhite = false)
+        assertTrue(winning > 0.9f)
+        assertTrue(losing < 0.1f)
+    }
+
+    private fun legalMove(
+        from: String,
+        to: String,
+        promotion: ChessPieceRole? = null,
+    ) = LegalMoveModel(
+        uci = from + to + (promotion?.name?.first()?.lowercase() ?: ""),
+        san = "$from$to",
+        fromSquare = from,
+        toSquare = to,
+        promotion = promotion,
+        isCapture = false,
+        isCastling = false,
+        isEnPassant = false,
+        capturedRole = null,
+    )
+}

@@ -17,6 +17,7 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - Lots of themes
 
 ## Current state
+- **UI redesign (Implemented, build-verified, runtime QA pending)**: The complete native Compose UI now follows the supplied Google Stitch reference. Screens: Home (hero, quick match, mode tiles, daily puzzle, utilities), Play vs Computer, Over-the-Board game, Chess Clock, Puzzles, Openings, Game Analysis, Theme Picker, and More. Shared design system: `core/designsystem` (palettes, type, spacing, shapes, tinted surfaces, pill navigation, components). State wiring includes app-wide `LocalAppPreferences`, cancellable async jobs in Home/Analysis/Openings view models, puzzle solver-side/hint state, and per-side piece outlines for readable pieces on any board palette. Responsive layouts cover compact phones and wider tablets; edge-to-edge system bars are enabled.
 - **Phase 1 (Merged & Verified)**: Merged into `main` (`b75518c`). Android Debug CI (`49130367866`) and Android Release CI (`49134766593`) both pass on `main`. The earlier Flutter foundation remains untouched on `backup/flutter-foundation`; do not merge it.
 - **Phase 2 Backend (Implemented locally in `:rust`, `:core:rust`, `:core:chess`, `:core:database`, `:app`)**: Strictly backend-only (no UI screens modified):
   - **Rust chess rules engine (`rust/lokeachess_core`)**: Powered by `shakmaty = "0.27"` and `pgn-reader = "0.26"`, exposed via `uniffi = "0.28.3"`. Covers legal move generation/validation, all piece movements, castling, en passant, promotions (Q/R/B/N), check, checkmate, stalemate, insufficient material, threefold/fivefold repetition, 50/75-move rules, FEN validation/generation, PGN parsing/export, and UCI line replay.
@@ -35,6 +36,7 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - `assets/data/chess_openings.db`: SQLite, 3,690 named openings (eco, name, pgn, uci, epd). Names and moves only, no game statistics.
 
 ## Known issues and open points
+- **UI runtime QA pending**: `compileDebugKotlin`, `testDebugUnitTest`, `lintDebug`, and `assembleDebug` pass locally, but this container has no Android emulator or attached device. Visual/interaction QA (especially landscape, small screens, dark theme, and TalkBack) remains to be done on a real device or emulator.
 - **Phase 4 changes are unverified locally**: This container lacks `cargo`/`rustc`, Android NDK, `ANDROID_HOME`, cached AGP/Gradle plugins (offline), and `.git`/GitHub auth. None of the modified Kotlin/Rust files or new unit tests have been compiled or executed here.
 - 50,000 puzzles is not unlimited (the Lichess puzzle database is CC0). `assets/data/puzzles.db` is missing from this container snapshot and must remain present in the repo/APK assets for runtime puzzle queries (`SqlitePuzzleCatalog` inspects existing columns via `PRAGMA table_info` at runtime).
 - Explorer statistics need the Lichess API, which requires a login token.
@@ -80,4 +82,4 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - Must not push repository changes.
 
 ## Instructions for the next agent
-Start at the first unchecked item in PROGRESS.md. Work on a feature branch, open a pull request, and record honest test and build evidence.
+Read `rulestofollow.md` first. The current UI task is build-verified but not runtime-verified; run the app on an emulator/device and check Home, Play, Game, Clock, Puzzles, Openings, Analysis, and Theme screens in portrait, landscape, and dark theme before declaring the redesign complete. Do not recreate the Stitch UI or replace the design system. Preserve the existing backend, persistence, navigation, and preference wiring. Record honest test/build/device evidence in `PROGRESS.md`. Work directly on the checked-out branch; do not create branches or PRs unless the owner asks.

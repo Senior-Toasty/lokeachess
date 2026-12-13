@@ -1,0 +1,676 @@
+package com.lokeachess.app.ui.screens.game
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.lokeachess.app.data.LocalAppPreferences
+import com.lokeachess.app.data.PlayMode
+import com.lokeachess.app.data.formatClock
+import com.lokeachess.app.ui.components.ChessBoard
+import com.lokeachess.app.ui.components.CheckBadge
+import com.lokeachess.app.ui.components.ConfirmationDialog
+import com.lokeachess.app.ui.components.FocusedSurface
+import com.lokeachess.app.ui.components.PlayerBar
+import com.lokeachess.app.ui.components.PromotionDialog
+import com.lokeachess.app.ui.components.ResultBanner
+import com.lokeachess.core.designsystem.components.LokeActionPill
+import com.lokeachess.core.designsystem.components.LokeIconButton
+import com.lokeachess.core.designsystem.components.LokePrimaryButton
+import com.lokeachess.core.designsystem.theme.LokeSpacing
+import com.lokeachess.core.designsystem.theme.LocalLokeTints
+import com.lokeachess.core.chess.clock.ClockSnapshot
+import com.lokeachess.core.chess.game.ChessGameState
+import com.lokeachess.core.chess.game.GameStatus
+import com.lokeachess.core.rust.ChessDrawReason
+import com.lokeachess.core.rust.ChessSide
+
+@Composable
+fun GameScreen(
+    state: GameUiState,
+    onSquareClick: (String) -> Unit,
+    onChoosePromotion: (com.lokeachess.core.rust.ChessPieceRole) -> Unit,
+    onCancelPromotion: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onResign: (ChessSide) -> Unit,
+    onAcceptDraw: () -> Unit,
+    onClaimThreefold: () -> Unit,
+    onClaimFiftyMove: () -> Unit,
+    onStartNewGame: () -> Unit,
+    onFlipBoard: () -> Unit,
+    onBack: () -> Unit,
+    onAppBackgrounded: () -> Unit,
+    onAppForegrounded: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val preferences = LocalAppPreferences.current
+    val game = state.game
+    val clock = state.clock ?: game?.clock
+    var showResignDialog by remember { mutableStateOf(false) }
+    var showDrawDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> onAppBackgrounded()
+                Lifecycle.Event.ON_START -> onAppForegrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    FocusedSurface(modifier = modifier) {
+        if (game == null) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator()
+                Text(
+                    text = if (state.isLoading) "Preparing the board…" else "No active game",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+            return@FocusedSurface
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 700.dp
+            val bottomSide = state.bottomSide
+            val topSide = bottomSide.opposite()
+            val clockSnapshot = clock
+
+            val board: @Composable (Modifier) -> Unit = { boardModifier ->
+                ChessBoard(
+                    pieces = game.position.pieces,
+                    onSquareClick = onSquareClick,
+                    modifier = boardModifier,
+                    flipped = state.flipped,
+                    selectedSquare = state.selectedSquare,
+                    legalDestinations = if (state.canInteract) state.legalDestinations else emptySet(),
+                    lastMoveSquares = lastMoveSquares(game),
+                    checkSquare = if (game.position.isCheck) {
+                        com.lokeachess.app.ui.components.BoardGeometry.kingSquare(
+                            pieces = game.position.pieces,
+                            side = game.position.turn,
+                        )
+                    } else {
+                        null
+                    },
+                    showCoordinates = preferences.showCoordinates,
+                    highlightLegalMoves = preferences.highlightLegalMoves,
+                    enabled = state.canInteract,
+                    pieceStyle = preferences.pieceStyle,
+                )
+            }
+
+            if (wide) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(LokeSpacing.Lg),
+                    horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Xl),
+                ) {
+                    BoxWithConstraints(modifier = Modifier.weight(1.2f)) {
+                        val boardMax = (maxHeight - 64.dp).coerceAtLeast(160.dp)
+                        Column {
+                            GameHeader(
+                                state = state,
+                                onBack = onBack,
+                                onFlipBoard = onFlipBoard,
+                                onRedo = onRedo,
+                            )
+                            Spacer(modifier = Modifier.height(LokeSpacing.Md))
+                            board(
+                                Modifier
+                                    .widthIn(max = boardMax)
+                                    .fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
+                    ) {
+                        GamePanel(
+                            state = state,
+                            game = game,
+                            clock = clockSnapshot,
+                            topSide = topSide,
+                            bottomSide = bottomSide,
+                            onUndo = onUndo,
+                            onShowDraw = { showDrawDialog = true },
+                            onShowResign = { showResignDialog = true },
+                            onShowReset = { showResetDialog = true },
+                            onStartNewGame = onStartNewGame,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = LokeSpacing.PageMargin)
+                        .padding(top = LokeSpacing.Lg, bottom = LokeSpacing.Xl),
+                    verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
+                ) {
+                    GameHeader(
+                        state = state,
+                        onBack = onBack,
+                        onFlipBoard = onFlipBoard,
+                        onRedo = onRedo,
+                    )
+                    PlayerBar(
+                        name = playerName(game, topSide),
+                        sideLabel = sideInitial(topSide),
+                        clockText = clockText(clockSnapshot, game, topSide),
+                        active = game.position.turn == topSide && game.status == GameStatus.ONGOING,
+                        subtitle = playerSubtitle(game, topSide, state),
+                        captured = capturesFor(game, topSide),
+                        pieceStyle = preferences.pieceStyle,
+                        lowTime = isLowTime(clockSnapshot, topSide),
+                    )
+                    board(Modifier.fillMaxWidth())
+                    PlayerBar(
+                        name = playerName(game, bottomSide),
+                        sideLabel = sideInitial(bottomSide),
+                        clockText = clockText(clockSnapshot, game, bottomSide),
+                        active = game.position.turn == bottomSide && game.status == GameStatus.ONGOING,
+                        subtitle = playerSubtitle(game, bottomSide, state),
+                        captured = capturesFor(game, bottomSide),
+                        pieceStyle = preferences.pieceStyle,
+                        lowTime = isLowTime(clockSnapshot, bottomSide),
+                    )
+                    if (state.isComputerThinking) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                text = "${state.session.bot?.name ?: "Stockfish"} is thinking…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    GameStatusArea(game = game, onStartNewGame = onStartNewGame)
+                    GameActionStrip(
+                        state = state,
+                        onUndo = onUndo,
+                        onShowDraw = { showDrawDialog = true },
+                        onShowResign = { showResignDialog = true },
+                        onShowReset = { showResetDialog = true },
+                    )
+                    if (state.errorMessage != null) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val pendingPromotion = state.pendingPromotion
+    if (pendingPromotion != null && game != null) {
+        PromotionDialog(
+            side = game.position.turn,
+            pieceStyle = preferences.pieceStyle,
+            onSelect = onChoosePromotion,
+            onDismiss = onCancelPromotion,
+        )
+    }
+
+    if (showResignDialog && game != null) {
+        val resignSide = if (state.isComputerGame) state.playerSide else game.position.turn
+        ConfirmationDialog(
+            title = "Resign as ${sideName(resignSide)}?",
+            message = "The game will end immediately and the result is saved.",
+            confirmLabel = "Resign",
+            destructive = true,
+            onConfirm = {
+                showResignDialog = false
+                onResign(resignSide)
+            },
+            onDismiss = { showResignDialog = false },
+        )
+    }
+
+    if (showDrawDialog && game != null) {
+        DrawDialog(
+            game = game,
+            onAcceptDraw = {
+                showDrawDialog = false
+                onAcceptDraw()
+            },
+            onClaimThreefold = {
+                showDrawDialog = false
+                onClaimThreefold()
+            },
+            onClaimFifty = {
+                showDrawDialog = false
+                onClaimFiftyMove()
+            },
+            onDismiss = { showDrawDialog = false },
+        )
+    }
+
+    if (showResetDialog) {
+        ConfirmationDialog(
+            title = "Start a new game?",
+            message = "The current game stays saved in your history. A fresh game starts with the same settings.",
+            confirmLabel = "New game",
+            onConfirm = {
+                showResetDialog = false
+                onStartNewGame()
+            },
+            onDismiss = { showResetDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun GameHeader(
+    state: GameUiState,
+    onBack: () -> Unit,
+    onFlipBoard: () -> Unit,
+    onRedo: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LokeIconButton(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (state.isComputerGame) {
+                    state.session.bot?.displayName ?: "Play vs Computer"
+                } else {
+                    "Over the board"
+                },
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = if (state.isComputerGame) {
+                    "Play vs Computer"
+                } else {
+                    "Pass & play"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LokeIconButton(
+            icon = Icons.AutoMirrored.Filled.Redo,
+            contentDescription = "Redo move",
+            onClick = onRedo,
+            enabled = state.game?.canRedo == true,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            size = 36,
+        )
+        LokeIconButton(
+            icon = Icons.Filled.SwapVert,
+            contentDescription = "Flip board",
+            onClick = onFlipBoard,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            size = 36,
+        )
+    }
+}
+
+@Composable
+private fun GamePanel(
+    state: GameUiState,
+    game: ChessGameState,
+    clock: ClockSnapshot?,
+    topSide: ChessSide,
+    bottomSide: ChessSide,
+    onUndo: () -> Unit,
+    onShowDraw: () -> Unit,
+    onShowResign: () -> Unit,
+    onShowReset: () -> Unit,
+    onStartNewGame: () -> Unit,
+) {
+    val preferences = LocalAppPreferences.current
+    PlayerBar(
+        name = playerName(game, topSide),
+        sideLabel = sideInitial(topSide),
+        clockText = clockText(clock, game, topSide),
+        active = game.position.turn == topSide && game.status == GameStatus.ONGOING,
+        subtitle = playerSubtitle(game, topSide, state),
+        captured = capturesFor(game, topSide),
+        pieceStyle = preferences.pieceStyle,
+        lowTime = isLowTime(clock, topSide),
+    )
+    if (state.isComputerThinking) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+            Text(
+                text = "${state.session.bot?.name ?: "Stockfish"} is thinking…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    PlayerBar(
+        name = playerName(game, bottomSide),
+        sideLabel = sideInitial(bottomSide),
+        clockText = clockText(clock, game, bottomSide),
+        active = game.position.turn == bottomSide && game.status == GameStatus.ONGOING,
+        subtitle = playerSubtitle(game, bottomSide, state),
+        captured = capturesFor(game, bottomSide),
+        pieceStyle = preferences.pieceStyle,
+        lowTime = isLowTime(clock, bottomSide),
+    )
+    GameStatusArea(game = game, onStartNewGame = onStartNewGame)
+    GameActionStrip(
+        state = state,
+        onUndo = onUndo,
+        onShowDraw = onShowDraw,
+        onShowResign = onShowResign,
+        onShowReset = onShowReset,
+    )
+    if (state.errorMessage != null) {
+        Text(
+            text = state.errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+@Composable
+private fun GameStatusArea(
+    game: ChessGameState,
+    onStartNewGame: () -> Unit,
+) {
+    val tints = LocalLokeTints.current
+    when (game.status) {
+        GameStatus.ONGOING -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (game.position.isCheck) CheckBadge()
+                Text(
+                    text = "${sideName(game.position.turn)} to move · Move ${game.position.fullmoveNumber}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        GameStatus.CHECKMATE -> {
+            ResultBanner(
+                title = "Checkmate — ${game.winner?.let(::sideName) ?: "game"} wins",
+                detail = "The result is saved to your game history.",
+            )
+            LokePrimaryButton(
+                text = "Rematch",
+                onClick = onStartNewGame,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        GameStatus.DRAW -> {
+            ResultBanner(
+                title = "Draw",
+                detail = drawReasonLabel(game.drawReason),
+            )
+            LokePrimaryButton(
+                text = "Play again",
+                onClick = onStartNewGame,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        GameStatus.TIMEOUT -> {
+            ResultBanner(
+                title = "Time's up — ${game.winner?.let(::sideName) ?: "opponent"} wins",
+                detail = "A player ran out of time.",
+                isPositive = false,
+            )
+            LokePrimaryButton(
+                text = "Rematch",
+                onClick = onStartNewGame,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        GameStatus.RESIGNED -> {
+            ResultBanner(
+                title = "${game.winner?.let(::sideName) ?: "Opponent"} wins by resignation",
+                detail = "The result is saved to your game history.",
+                isPositive = false,
+            )
+            LokePrimaryButton(
+                text = "Rematch",
+                onClick = onStartNewGame,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    if (game.status == GameStatus.ONGOING && game.clockConfig.isUntimed) {
+        Surface(
+            color = tints.washButter,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Untimed game · take your time",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GameActionStrip(
+    state: GameUiState,
+    onUndo: () -> Unit,
+    onShowDraw: () -> Unit,
+    onShowResign: () -> Unit,
+    onShowReset: () -> Unit,
+) {
+    val tints = LocalLokeTints.current
+    val ongoing = state.game?.status == GameStatus.ONGOING
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LokeActionPill(
+            text = "Undo",
+            icon = Icons.AutoMirrored.Filled.Undo,
+            onClick = onUndo,
+            enabled = state.game?.canUndo == true,
+            modifier = Modifier.weight(1f),
+        )
+        LokeActionPill(
+            text = "Draw",
+            icon = Icons.Filled.Handshake,
+            onClick = onShowDraw,
+            enabled = ongoing,
+            containerColor = tints.washLilac,
+            modifier = Modifier.weight(1f),
+        )
+        LokeActionPill(
+            text = "Resign",
+            icon = Icons.Filled.Flag,
+            onClick = onShowResign,
+            enabled = ongoing,
+            containerColor = tints.washBlush,
+            contentColor = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.weight(1f),
+        )
+        LokeActionPill(
+            text = "Reset",
+            icon = Icons.Filled.RestartAlt,
+            onClick = onShowReset,
+            containerColor = tints.washButter,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DrawDialog(
+    game: ChessGameState,
+    onAcceptDraw: () -> Unit,
+    onClaimThreefold: () -> Unit,
+    onClaimFifty: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "End the game", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Agree a draw, or claim a draw the rules already allow.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onAcceptDraw) {
+                    Text(text = "Agree to a draw")
+                }
+                TextButton(onClick = onClaimThreefold, enabled = game.position.canClaimThreefoldRepetition) {
+                    Text(
+                        text = if (game.position.canClaimThreefoldRepetition) {
+                            "Claim threefold repetition"
+                        } else {
+                            "Threefold repetition (not available)"
+                        },
+                    )
+                }
+                TextButton(onClick = onClaimFifty, enabled = game.position.canClaimFiftyMoveRule) {
+                    Text(
+                        text = if (game.position.canClaimFiftyMoveRule) {
+                            "Claim fifty-move rule"
+                        } else {
+                            "Fifty-move rule (not available)"
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(text = "Keep playing") }
+        },
+    )
+}
+
+private fun lastMoveSquares(game: ChessGameState): Set<String> {
+    val uci = game.lastMove?.uci ?: return emptySet()
+    if (uci.length < 4) return emptySet()
+    return setOf(uci.substring(0, 2), uci.substring(2, 4))
+}
+
+private fun playerName(game: ChessGameState, side: ChessSide): String =
+    if (side == ChessSide.WHITE) game.whitePlayerName else game.blackPlayerName
+
+private fun playerSubtitle(game: ChessGameState, side: ChessSide, state: GameUiState): String = when {
+    game.status != GameStatus.ONGOING -> "Game over"
+    game.position.turn != side -> "Waiting"
+    state.isComputerGame && side != state.playerSide -> "Thinking"
+    state.isComputerGame -> "Your turn"
+    else -> "Your turn · Move ${game.position.fullmoveNumber}"
+}
+
+private fun capturesFor(game: ChessGameState, side: ChessSide): List<com.lokeachess.core.rust.ChessPieceModel> =
+    if (side == ChessSide.WHITE) game.capturedByWhite else game.capturedByBlack
+
+private fun clockText(clock: ClockSnapshot?, game: ChessGameState, side: ChessSide): String? {
+    val config = clock?.config ?: game.clockConfig
+    if (config.isUntimed) return null
+    val remaining = when (side) {
+        ChessSide.WHITE -> clock?.whiteRemainingMs ?: game.clock.whiteRemainingMs
+        ChessSide.BLACK -> clock?.blackRemainingMs ?: game.clock.blackRemainingMs
+    }
+    return formatClock(remaining)
+}
+
+private fun isLowTime(clock: ClockSnapshot?, side: ChessSide): Boolean {
+    if (clock == null || clock.config.isUntimed) return false
+    val remaining = if (side == ChessSide.WHITE) clock.whiteRemainingMs else clock.blackRemainingMs
+    return remaining in 1..30_000
+}
+
+private fun sideName(side: ChessSide): String = if (side == ChessSide.WHITE) "White" else "Black"
+
+private fun sideInitial(side: ChessSide): String = if (side == ChessSide.WHITE) "W" else "B"
+
+private fun drawReasonLabel(reason: ChessDrawReason?): String = when (reason) {
+    ChessDrawReason.STALEMATE -> "Stalemate — no legal moves remain."
+    ChessDrawReason.INSUFFICIENT_MATERIAL -> "Insufficient material to checkmate."
+    ChessDrawReason.THREEFOLD_REPETITION -> "Threefold repetition."
+    ChessDrawReason.FIVEFOLD_REPETITION -> "Fivefold repetition."
+    ChessDrawReason.FIFTY_MOVE_RULE -> "Fifty-move rule."
+    ChessDrawReason.SEVENTY_FIVE_MOVE_RULE -> "Seventy-five-move rule."
+    ChessDrawReason.AGREEMENT -> "Draw agreed by both players."
+    null -> "The game ended in a draw."
+}

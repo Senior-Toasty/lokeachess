@@ -1,16 +1,78 @@
 package com.lokeachess.app.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.lokeachess.app.AppContainer
-import com.lokeachess.app.ui.FoundationRoute
-import com.lokeachess.app.ui.FoundationViewModel
+import com.lokeachess.app.ui.screens.analysis.AnalysisScreen
+import com.lokeachess.app.ui.screens.analysis.AnalysisViewModel
+import com.lokeachess.app.ui.screens.clock.ClockScreen
+import com.lokeachess.app.ui.screens.clock.ClockViewModel
+import com.lokeachess.app.ui.screens.game.GameScreen
+import com.lokeachess.app.ui.screens.game.GameViewModel
+import com.lokeachess.app.ui.screens.home.HomeScreen
+import com.lokeachess.app.ui.screens.home.HomeViewModel
+import com.lokeachess.app.ui.screens.more.ThemeScreen
+import com.lokeachess.app.ui.screens.more.ThemeViewModel
+import com.lokeachess.app.ui.screens.openings.OpeningsScreen
+import com.lokeachess.app.ui.screens.openings.OpeningsViewModel
+import com.lokeachess.app.ui.screens.play.PlaySetupScreen
+import com.lokeachess.app.ui.screens.play.PlaySetupViewModel
+import com.lokeachess.app.ui.screens.puzzles.PuzzleScreen
+import com.lokeachess.app.ui.screens.puzzles.PuzzleViewModel
+import com.lokeachess.app.ui.viewModelFactory
+import com.lokeachess.core.designsystem.components.LokeFloatingNavBar
+import com.lokeachess.core.designsystem.components.LokeNavItem
 import com.lokeachess.core.navigation.LokeachessDestination
+
+private val tabs = listOf(
+    LokeachessDestination.Home,
+    LokeachessDestination.Play,
+    LokeachessDestination.Puzzles,
+    LokeachessDestination.Analyse,
+    LokeachessDestination.More,
+)
+
+private val navItems = listOf(
+    LokeNavItem("Home", Icons.Outlined.Home, Icons.Filled.Home),
+    LokeNavItem("Play", Icons.Outlined.PlayCircle, Icons.Filled.PlayCircle),
+    LokeNavItem("Puzzles", Icons.Outlined.Extension, Icons.Filled.Extension),
+    LokeNavItem("Analyse", Icons.Outlined.Analytics, Icons.Filled.Analytics),
+    LokeNavItem("More", Icons.Outlined.MoreHoriz, Icons.Filled.MoreHoriz),
+)
 
 @Composable
 fun LokeachessNavHost(
@@ -18,16 +80,243 @@ fun LokeachessNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
 ) {
-    NavHost(
-        navController = navController,
-        startDestination = LokeachessDestination.Foundation,
-        modifier = modifier,
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val selectedTab = tabs.indexOfFirst { tab ->
+        backStackEntry?.destination?.hasRoute(tab::class) == true
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        composable<LokeachessDestination.Foundation> {
-            val viewModel: FoundationViewModel = viewModel(
-                factory = FoundationViewModel.factory(appContainer.chessCoreGateway),
-            )
-            FoundationRoute(viewModel = viewModel)
+        NavHost(
+            navController = navController,
+            startDestination = LokeachessDestination.Home,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            composable<LokeachessDestination.Home> {
+                val vm: HomeViewModel = viewModel(
+                    factory = viewModelFactory {
+                        HomeViewModel(
+                            engine = appContainer.chessGameEngine,
+                            chessCore = appContainer.chessCoreGateway,
+                            puzzleCatalog = appContainer.puzzleCatalog,
+                            progressStore = appContainer.puzzleProgressStore,
+                            preferences = appContainer.themePreferences,
+                            sessionRepository = appContainer.playSessionRepository,
+                        )
+                    },
+                )
+                LaunchedEffect(Unit) { vm.refresh() }
+                val state by vm.state.collectAsStateWithLifecycle()
+                HomeScreen(
+                    state = state,
+                    onSelectTimeControl = vm::selectTimeControl,
+                    onStartQuickMatch = {
+                        vm.startQuickMatch { navController.navigate(LokeachessDestination.Game) }
+                    },
+                    onContinueGame = {
+                        vm.continueGame { navController.navigate(LokeachessDestination.Game) }
+                    },
+                    onOpenComputer = { navController.selectTab(LokeachessDestination.Play) },
+                    onOpenOverTheBoard = {
+                        vm.startOverTheBoard { navController.navigate(LokeachessDestination.Game) }
+                    },
+                    onOpenPuzzles = { navController.selectTab(LokeachessDestination.Puzzles) },
+                    onOpenClock = { navController.navigate(LokeachessDestination.ChessClock) },
+                    onOpenOpenings = { navController.navigate(LokeachessDestination.Openings) },
+                )
+            }
+
+            composable<LokeachessDestination.Play> {
+                val vm: PlaySetupViewModel = viewModel(
+                    factory = viewModelFactory {
+                        PlaySetupViewModel(
+                            engine = appContainer.chessGameEngine,
+                            chessCore = appContainer.chessCoreGateway,
+                            sessionRepository = appContainer.playSessionRepository,
+                            preferences = appContainer.themePreferences,
+                        )
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                PlaySetupScreen(
+                    state = state,
+                    onPreviousBot = vm::previousBot,
+                    onNextBot = vm::nextBot,
+                    onSelectSide = vm::selectSide,
+                    onSelectTime = vm::selectTime,
+                    onStartMatch = {
+                        vm.startMatch { navController.navigate(LokeachessDestination.Game) }
+                    },
+                )
+            }
+
+            composable<LokeachessDestination.Puzzles> {
+                val vm: PuzzleViewModel = viewModel(
+                    factory = viewModelFactory {
+                        PuzzleViewModel(
+                            catalog = appContainer.puzzleCatalog,
+                            chessCore = appContainer.chessCoreGateway,
+                            progressStore = appContainer.puzzleProgressStore,
+                        )
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                PuzzleScreen(
+                    state = state,
+                    onSquareClick = vm::onSquareClick,
+                    onChoosePromotion = vm::choosePromotion,
+                    onCancelPromotion = vm::cancelPromotion,
+                    onHint = vm::requestHint,
+                    onNextPuzzle = vm::loadNext,
+                    onDailyPuzzle = vm::loadDaily,
+                )
+            }
+
+            composable<LokeachessDestination.Analyse> {
+                val vm: AnalysisViewModel = viewModel(
+                    factory = viewModelFactory {
+                        AnalysisViewModel(
+                            engine = appContainer.chessGameEngine,
+                            chessCore = appContainer.chessCoreGateway,
+                            stockfishEngine = appContainer.stockfishEngine,
+                            openingCatalog = appContainer.openingCatalog,
+                        )
+                    },
+                )
+                LaunchedEffect(Unit) { vm.load() }
+                DisposableEffect(vm) {
+                    onDispose { vm.stopEngine() }
+                }
+                val state by vm.state.collectAsStateWithLifecycle()
+                AnalysisScreen(
+                    state = state,
+                    onViewPly = vm::viewPly,
+                    onRefresh = vm::load,
+                    onOpenPlay = { navController.selectTab(LokeachessDestination.Play) },
+                )
+            }
+
+            composable<LokeachessDestination.More> {
+                val vm: ThemeViewModel = viewModel(
+                    factory = viewModelFactory {
+                        ThemeViewModel(
+                            preferencesRepository = appContainer.themePreferences,
+                            paletteLoader = appContainer.paletteLoader,
+                            chessCore = appContainer.chessCoreGateway,
+                        )
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                ThemeScreen(
+                    state = state,
+                    onSelectPalette = vm::selectPalette,
+                    onSelectPieceStyle = vm::selectPieceStyle,
+                    onShowCoordinates = vm::setShowCoordinates,
+                    onHighlightLegalMoves = vm::setHighlightLegalMoves,
+                    onMoveSounds = vm::setMoveSounds,
+                    onToggleShowAll = vm::toggleShowAllPalettes,
+                    onReset = vm::reset,
+                )
+            }
+
+            composable<LokeachessDestination.Game> {
+                val vm: GameViewModel = viewModel(
+                    factory = viewModelFactory {
+                        GameViewModel(
+                            engine = appContainer.chessGameEngine,
+                            sessionRepository = appContainer.playSessionRepository,
+                            preferences = appContainer.themePreferences,
+                        )
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) { vm.resumeComputerIfNeeded() }
+                GameScreen(
+                    state = state,
+                    onSquareClick = vm::onSquareClick,
+                    onChoosePromotion = vm::choosePromotion,
+                    onCancelPromotion = vm::cancelPromotion,
+                    onUndo = vm::undo,
+                    onRedo = vm::redo,
+                    onResign = vm::resign,
+                    onAcceptDraw = vm::acceptDraw,
+                    onClaimThreefold = vm::claimThreefold,
+                    onClaimFiftyMove = vm::claimFiftyMove,
+                    onStartNewGame = vm::startNewGame,
+                    onFlipBoard = vm::toggleFlip,
+                    onBack = { navController.popBackStack() },
+                    onAppBackgrounded = vm::onAppBackgrounded,
+                    onAppForegrounded = vm::onAppForegrounded,
+                )
+            }
+
+            composable<LokeachessDestination.ChessClock> {
+                val vm: ClockViewModel = viewModel(
+                    factory = viewModelFactory {
+                        ClockViewModel(preferences = appContainer.themePreferences)
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                val clock by vm.clock.collectAsStateWithLifecycle()
+                ClockScreen(
+                    state = state,
+                    clock = clock,
+                    onTogglePause = vm::togglePause,
+                    onReset = vm::reset,
+                    onTapClock = vm::tapClock,
+                    onSelectPreset = vm::selectPreset,
+                    onToggleSound = vm::toggleSound,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable<LokeachessDestination.Openings> {
+                val vm: OpeningsViewModel = viewModel(
+                    factory = viewModelFactory {
+                        OpeningsViewModel(
+                            catalog = appContainer.openingCatalog,
+                            chessCore = appContainer.chessCoreGateway,
+                            engine = appContainer.chessGameEngine,
+                        )
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                OpeningsScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onSearch = vm::updateSearch,
+                    onSelectContinuation = vm::selectContinuation,
+                    onSelectOpening = vm::selectOpening,
+                    onStepBack = vm::back,
+                    onReset = vm::resetLine,
+                )
+            }
         }
+
+        if (selectedTab >= 0) {
+            LokeFloatingNavBar(
+                items = navItems,
+                selectedIndex = selectedTab,
+                onSelect = { index -> navController.selectTab(tabs[index]) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .widthIn(max = 420.dp),
+            )
+        }
+    }
+}
+
+private fun NavHostController.selectTab(destination: LokeachessDestination) {
+    navigate(destination) {
+        popUpTo(graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
     }
 }
