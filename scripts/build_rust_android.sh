@@ -11,6 +11,11 @@ if ! command -v cargo-ndk >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "${ANDROID_NDK_HOME:-}" && -z "${NDK_HOME:-}" ]]; then
+  echo "Error: ANDROID_NDK_HOME (or NDK_HOME) must be set to the Android NDK directory."
+  exit 1
+fi
+
 mkdir -p "$JNI_OUT"
 
 CARGO_FLAGS=()

@@ -40,50 +40,52 @@ class _DiskAssetBundle extends CachingAssetBundle {
 void main() {
   sqfliteFfiInit();
 
-  testWidgets('LokeachessApp displays foundation diagnostics from dependencies',
-      (WidgetTester tester) async {
-    final tempDir = await Directory.systemTemp.createTemp('lokeachess_app_');
-    final logger = AppLogger();
-    final dbManager = DatabaseManager(
-      logger: logger,
-      databaseFactoryOverride: databaseFactoryFfi,
-      directoryProvider: () async => tempDir,
-      assetBundle: _DiskAssetBundle(),
-    );
-    final paletteLoader = PaletteCatalogLoader(bundle: _DiskAssetBundle());
-    final rustBridge = _TestRustBridgeClient();
-
-    try {
-      final dbStatus = await dbManager.initialize();
-      final palettes = await paletteLoader.loadAll();
-      final bridgeStatus = await rustBridge.initialize();
-
-      final deps = AppDependencies(
-        environment: const AppEnvironment(
-          flavor: AppFlavor.dev,
-          enableVerboseLogs: true,
-          applicationId: 'com.lokeachess.app.debug',
-        ),
+  testWidgets(
+    'LokeachessApp displays foundation diagnostics from dependencies',
+    (WidgetTester tester) async {
+      final tempDir = await Directory.systemTemp.createTemp('lokeachess_app_');
+      final logger = AppLogger();
+      final dbManager = DatabaseManager(
         logger: logger,
-        databaseManager: dbManager,
-        paletteLoader: paletteLoader,
-        rustBridge: rustBridge,
-        databaseStatus: dbStatus,
-        bridgeStatus: bridgeStatus,
-        paletteCount: palettes.length,
+        databaseFactoryOverride: databaseFactoryFfi,
+        directoryProvider: () async => tempDir,
+        assetBundle: _DiskAssetBundle(),
       );
+      final paletteLoader = PaletteCatalogLoader(bundle: _DiskAssetBundle());
+      final rustBridge = _TestRustBridgeClient();
 
-      await tester.pumpWidget(LokeachessApp(dependencies: deps));
+      try {
+        final dbStatus = await dbManager.initialize();
+        final palettes = await paletteLoader.loadAll();
+        final bridgeStatus = await rustBridge.initialize();
 
-      expect(find.text('Lokeachess'), findsOneWidget);
-      expect(find.textContaining('340 palettes loaded'), findsOneWidget);
-      expect(find.textContaining('openings: 3690'), findsOneWidget);
-      expect(find.textContaining('connected'), findsOneWidget);
-    } finally {
-      await dbManager.close();
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+        final deps = AppDependencies(
+          environment: const AppEnvironment(
+            flavor: AppFlavor.dev,
+            enableVerboseLogs: true,
+            applicationId: 'com.lokeachess.app.debug',
+          ),
+          logger: logger,
+          databaseManager: dbManager,
+          paletteLoader: paletteLoader,
+          rustBridge: rustBridge,
+          databaseStatus: dbStatus,
+          bridgeStatus: bridgeStatus,
+          paletteCount: palettes.length,
+        );
+
+        await tester.pumpWidget(LokeachessApp(dependencies: deps));
+
+        expect(find.text('Lokeachess'), findsOneWidget);
+        expect(find.textContaining('340 palettes loaded'), findsOneWidget);
+        expect(find.textContaining('openings: 3690'), findsOneWidget);
+        expect(find.textContaining('connected'), findsOneWidget);
+      } finally {
+        await dbManager.close();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
       }
-    }
-  });
+    },
+  );
 }

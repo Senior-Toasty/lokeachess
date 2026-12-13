@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -42,7 +41,7 @@ Future<void> bootstrapApp(AppEnvironment environment) async {
   };
 
   final databaseManager = DatabaseManager(logger: logger);
-  final paletteLoader = const PaletteCatalogLoader();
+  const paletteLoader = PaletteCatalogLoader();
   final rustBridge = FrbRustBridgeClient(logger: logger);
 
   final databaseStatus = await databaseManager.initialize();

@@ -1,4 +1,4 @@
 pub mod api;
 
-#[allow(clippy::all)]
+#[allow(warnings, clippy::all)]
 mod frb_generated;

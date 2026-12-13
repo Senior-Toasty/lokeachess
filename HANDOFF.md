@@ -17,11 +17,17 @@ Stack: Flutter (UI) + Rust (heavy work via `flutter_rust_bridge`). Native C++ St
 - Lots of themes
 
 ## Current state
-Phase 1 engineering foundation files have been authored (Flutter Android project structure, `flutter_rust_bridge` Rust crate & config, Android Gradle/signing setup, modular core infrastructure for database/logging/errors/palettes/DI, automated unit/widget/Rust tests, and GitHub Actions debug & release workflows).
+Phase 1 engineering foundation files have been authored and statically audited for CI/lint defects (Flutter Android project structure, `flutter_rust_bridge` Rust crate & config, Android Gradle/signing setup, modular core infrastructure for database/logging/errors/palettes/DI, automated unit/widget/Rust tests, and GitHub Actions debug & release workflows).
 
 **Verification status (honest assessment):**
-- The Phase 1 codebase was authored in an environment without Flutter SDK, Dart SDK, Rust/Cargo, Android SDK/NDK, or GitHub repository credentials.
-- `flutter_rust_bridge_codegen generate`, `flutter analyze`, `flutter test`, `cargo test`, `cargo ndk` Android builds, `flutter build apk --debug`, `flutter build apk --release`, and GitHub Actions workflow runs have **not yet been executed**.
+- **Actual GitHub Actions failed run logs could not be inspected from this environment**: `Senior-Toasty/lokeachess` is a private repository (unauthenticated GitHub API returned HTTP 404), and this container has no `.git` history, `gh` CLI, or GitHub token.
+- **Static defects identified & fixed by inspection**:
+  - `lib/app/bootstrap.dart`: removed unused `dart:async` import and fixed `prefer_const_declarations` lint (`flutter analyze --fatal-infos` compliance).
+  - `test/core/palette_catalog_test.dart`, `test/core/database_manager_test.dart`, `test/app/lokeachess_app_test.dart`: added missing trailing commas (`require_trailing_commas` compliance).
+  - `rust/src/lib.rs`: added `#[allow(warnings, clippy::all)]` on `mod frb_generated;` so `cargo clippy -- -D warnings` does not fail on generated code.
+  - `.github/workflows/android-debug.yml` & `.github/workflows/android-release.yml`: added `gradle/actions/setup-gradle@v4` (`8.10.2`) and `android/gradlew` bootstrap before `flutter build apk`, switched `flutter_rust_bridge_codegen@2.9.0` to `cargo-binstall` with `cargo install` fallback, and quoted the `#` release title in `android-debug.yml`.
+  - `scripts/build_rust_android.sh`: added explicit `ANDROID_NDK_HOME` / `NDK_HOME` validation.
+- `flutter_rust_bridge_codegen generate`, `flutter analyze`, `flutter test`, `cargo test`, `cargo ndk` Android builds, `flutter build apk --debug`, `flutter build apk --release`, and GitHub Actions workflow runs have **not yet been executed** here because Flutter SDK, Dart SDK, Rust/Cargo, Java, and Android SDK/NDK are not installed in this container.
 - `assets/data/puzzles.db` (50,000 puzzles) was not present in the imported workspace snapshot (only `assets/data/chess_openings.db` and `assets/themes/palettes.json` were present); ensure `assets/data/puzzles.db` remains intact in the `Senior-Toasty/lokeachess` repository before building.
 
 ## Data

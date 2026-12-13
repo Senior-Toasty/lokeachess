@@ -15,14 +15,16 @@ class _DiskAssetBundle extends CachingAssetBundle {
 
 void main() {
   group('PaletteCatalogLoader', () {
-    test('loads and validates all 340 palettes from assets/themes/palettes.json',
-        () async {
-      final loader = PaletteCatalogLoader(bundle: _DiskAssetBundle());
-      final palettes = await loader.loadAll();
+    test(
+      'loads and validates all 340 palettes from assets/themes/palettes.json',
+      () async {
+        final loader = PaletteCatalogLoader(bundle: _DiskAssetBundle());
+        final palettes = await loader.loadAll();
 
-      expect(palettes.length, 340);
-      expect(palettes.first.name, isNotEmpty);
-      expect(palettes.first.category, isNotEmpty);
-    });
+        expect(palettes.length, 340);
+        expect(palettes.first.name, isNotEmpty);
+        expect(palettes.first.category, isNotEmpty);
+      },
+    );
   });
 }

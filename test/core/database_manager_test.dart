@@ -42,28 +42,33 @@ void main() {
       }
     });
 
-    test('creates app_state schema and mounts chess_openings.db read-only',
-        () async {
-      final status = await manager.initialize();
+    test(
+      'creates app_state schema and mounts chess_openings.db read-only',
+      () async {
+        final status = await manager.initialize();
 
-      expect(manager.isInitialized, isTrue);
-      expect(status.appStateSchemaVersion, DatabaseManager.currentAppSchemaVersion);
-      expect(status.openingsAvailable, isTrue);
-      expect(status.openingsCount, 3690);
+        expect(manager.isInitialized, isTrue);
+        expect(
+          status.appStateSchemaVersion,
+          DatabaseManager.currentAppSchemaVersion,
+        );
+        expect(status.openingsAvailable, isTrue);
+        expect(status.openingsCount, 3690);
 
-      await manager.appDatabase.insert('user_preferences', {
-        'key': 'theme_name',
-        'value': 'Electric',
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      });
+        await manager.appDatabase.insert('user_preferences', {
+          'key': 'theme_name',
+          'value': 'Electric',
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        });
 
-      final rows = await manager.appDatabase.query(
-        'user_preferences',
-        where: 'key = ?',
-        whereArgs: ['theme_name'],
-      );
-      expect(rows.length, 1);
-      expect(rows.first['value'], 'Electric');
-    });
+        final rows = await manager.appDatabase.query(
+          'user_preferences',
+          where: 'key = ?',
+          whereArgs: ['theme_name'],
+        );
+        expect(rows.length, 1);
+        expect(rows.first['value'], 'Electric');
+      },
+    );
   });
 }

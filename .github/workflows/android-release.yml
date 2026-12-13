@@ -28,7 +28,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
 
       - name: 2b. Set up Flutter
         uses: subosito/flutter-action@v2
@@ -50,10 +54,10 @@ jobs:
       - name: 2e. Install Rust Android build tools
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-ndk
+          tool: cargo-ndk,cargo-binstall
 
       - name: 2f. Install flutter_rust_bridge_codegen
-        run: cargo install flutter_rust_bridge_codegen --version 2.9.0 --locked
+        run: cargo binstall --no-confirm flutter_rust_bridge_codegen@2.9.0 || cargo install flutter_rust_bridge_codegen --version 2.9.0 --locked
 
       - name: 3. Resolve dependencies
         run: |
@@ -77,6 +81,12 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml
           flutter test
+
+      - name: Ensure Android Gradle wrapper exists
+        run: |
+          if [[ ! -f android/gradlew ]]; then
+            (cd android && gradle wrapper --gradle-version 8.10.2)
+          fi
 
       - name: 6. Compile the release application
         run: |
