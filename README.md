@@ -30,3 +30,7 @@ Start with `HANDOFF.md`, `PROGRESS.md`, and `rulestofollow.md`.
    cargo test --manifest-path rust/Cargo.toml
    flutter build apk --debug
    ```
+
+## Android signing
+
+See [docs/ANDROID_SIGNING.md](docs/ANDROID_SIGNING.md) for local release signing, debug signing, and GitHub Actions secret setup. Never commit keystores or signing credentials.
