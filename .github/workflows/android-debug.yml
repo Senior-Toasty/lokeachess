@@ -81,12 +81,18 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Run Android unit tests
+        env:
+          LOKEACHESS_REQUIRE_RUST: "true"
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Run Android lint
+        env:
+          LOKEACHESS_REQUIRE_RUST: "true"
         run: gradle lintDebug --stacktrace
 
       - name: Build debug APK
+        env:
+          LOKEACHESS_REQUIRE_RUST: "true"
         run: gradle assembleDebug --stacktrace
 
       - name: Upload debug testing APK

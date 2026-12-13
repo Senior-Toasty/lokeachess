@@ -214,13 +214,18 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Run Android release unit tests
+        env:
+          LOKEACHESS_REQUIRE_RUST: "true"
         run: gradle testReleaseUnitTest --stacktrace
 
       - name: Run Android release lint
+        env:
+          LOKEACHESS_REQUIRE_RUST: "true"
         run: gradle lintRelease --stacktrace
 
       - name: Build signed release APK
         env:
+          LOKEACHESS_REQUIRE_RUST: "true"
           LOKEACHESS_RELEASE_STORE_FILE: ${{ runner.temp }}/lokeachess-release.keystore
           LOKEACHESS_RELEASE_STORE_PASSWORD: ${{ steps.release_keystore.outputs.store_password }}
           LOKEACHESS_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

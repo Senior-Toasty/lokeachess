@@ -3,6 +3,18 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+val uniffiOutDir = layout.buildDirectory.dir("generated/uniffi/kotlin").get().asFile
+val hasUniffiBindings = uniffiOutDir.exists() &&
+    uniffiOutDir.walkTopDown().any { it.isFile && it.extension == "kt" }
+val requireRust = System.getenv("LOKEACHESS_REQUIRE_RUST")?.equals("true", ignoreCase = true) == true
+
+if (requireRust && !hasUniffiBindings) {
+    throw GradleException(
+        "LOKEACHESS_REQUIRE_RUST=true but UniFFI Kotlin bindings were not found in $uniffiOutDir. " +
+            "Run ./scripts/build_rust_android.sh before invoking Gradle.",
+    )
+}
+
 android {
     namespace = "com.lokeachess.core.rust"
     compileSdk = 35
@@ -23,7 +35,12 @@ android {
 
     sourceSets {
         getByName("main") {
-            kotlin.srcDir(layout.buildDirectory.dir("generated/uniffi/kotlin"))
+            if (hasUniffiBindings) {
+                kotlin.srcDir(uniffiOutDir)
+                kotlin.srcDir("src/uniffiMain/kotlin")
+            } else {
+                kotlin.srcDir("src/uniffiUnavailable/kotlin")
+            }
         }
     }
 }

@@ -16,6 +16,9 @@ val hasReleaseSigningConfig: Boolean =
         releaseKeyAlias != null &&
         releaseKeyPassword != null
 
+val debugKeystoreFile = rootProject.file("debug.keystore")
+val hasCustomDebugKeystore = debugKeystoreFile.exists()
+
 android {
     namespace = "com.lokeachess.app"
     compileSdk = 35
@@ -28,8 +31,16 @@ android {
         versionName = "0.1.0"
     }
 
-    if (hasReleaseSigningConfig) {
-        signingConfigs {
+    signingConfigs {
+        if (hasCustomDebugKeystore) {
+            create("debugConfig") {
+                storeFile = debugKeystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+        if (hasReleaseSigningConfig) {
             create("release") {
                 storeFile = file(releaseStoreFilePath!!)
                 storePassword = releaseStorePassword
@@ -41,7 +52,9 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            if (hasCustomDebugKeystore) {
+                signingConfig = signingConfigs.getByName("debugConfig")
+            }
             versionNameSuffix = "-debug"
             isMinifyEnabled = false
         }
