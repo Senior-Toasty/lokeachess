@@ -1,9 +1,21 @@
 package com.lokeachess.core.rust
 
+import com.lokeachess.rust.uniffi.AppliedMoveResult as UniffiAppliedMoveResult
+import com.lokeachess.rust.uniffi.BoardPiece as UniffiBoardPiece
+import com.lokeachess.rust.uniffi.ChessColor as UniffiChessColor
+import com.lokeachess.rust.uniffi.ChessPiece as UniffiChessPiece
 import com.lokeachess.rust.uniffi.CoreCapability as UniffiCoreCapability
 import com.lokeachess.rust.uniffi.CoreMetadata as UniffiCoreMetadata
+import com.lokeachess.rust.uniffi.DrawReason as UniffiDrawReason
+import com.lokeachess.rust.uniffi.GameOutcome as UniffiGameOutcome
+import com.lokeachess.rust.uniffi.GameReplayResult as UniffiGameReplayResult
+import com.lokeachess.rust.uniffi.LegalMoveInfo as UniffiLegalMoveInfo
 import com.lokeachess.rust.uniffi.LokeachessCore
 import com.lokeachess.rust.uniffi.LokeachessCoreException
+import com.lokeachess.rust.uniffi.ParsedPgnGame as UniffiParsedPgnGame
+import com.lokeachess.rust.uniffi.PgnHeader as UniffiPgnHeader
+import com.lokeachess.rust.uniffi.PieceRole as UniffiPieceRole
+import com.lokeachess.rust.uniffi.PositionSnapshot as UniffiPositionSnapshot
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,6 +50,69 @@ class UniFFiChessCoreGateway(
                 core.describeCapability(capability.toUniffi())
             }
         }
+
+    override suspend fun getStandardStartFen(): Result<String> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.standardStartFen()
+        }
+    }
+
+    override suspend fun inspectPosition(fen: String): Result<ChessPositionSnapshot> =
+        withContext(ioDispatcher) {
+            runBridgeCall { core ->
+                core.inspectPosition(fen).toDomain()
+            }
+        }
+
+    override suspend fun applyMove(
+        fen: String,
+        fromSquare: String,
+        toSquare: String,
+        promotion: ChessPieceRole?,
+    ): Result<AppliedMoveModel> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.applyMoveSquares(fen, fromSquare, toSquare, promotion?.toUniffi()).toDomain()
+        }
+    }
+
+    override suspend fun applyUciMove(fen: String, uci: String): Result<AppliedMoveModel> =
+        withContext(ioDispatcher) {
+            runBridgeCall { core ->
+                core.applyUciMove(fen, uci).toDomain()
+            }
+        }
+
+    override suspend fun replayGameLine(
+        initialFen: String?,
+        movesUci: List<String>,
+    ): Result<GameReplayModel> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.replayGameLine(initialFen, movesUci).toDomain()
+        }
+    }
+
+    override suspend fun parsePgn(pgn: String): Result<ParsedPgnModel> =
+        withContext(ioDispatcher) {
+            runBridgeCall { core ->
+                core.parsePgn(pgn).toDomain()
+            }
+        }
+
+    override suspend fun exportPgn(
+        headers: List<PgnHeaderModel>,
+        initialFen: String?,
+        movesUci: List<String>,
+        resultOverride: String?,
+    ): Result<String> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.exportPgn(
+                headers = headers.map { UniffiPgnHeader(it.key, it.value) },
+                initialFen = initialFen,
+                movesUci = movesUci,
+                resultOverride = resultOverride,
+            )
+        }
+    }
 
     private inline fun <T> runBridgeCall(block: (LokeachessCore) -> T): Result<T> =
         try {
@@ -82,8 +157,125 @@ internal fun UniffiCoreMetadata.toDomain(): CoreMetadata = CoreMetadata(
     plannedCapabilities = plannedCapabilities.map { it.toDomain() },
 )
 
+internal fun UniffiChessColor.toDomain(): ChessSide = when (this) {
+    UniffiChessColor.WHITE -> ChessSide.WHITE
+    UniffiChessColor.BLACK -> ChessSide.BLACK
+}
+
+internal fun UniffiPieceRole.toDomain(): ChessPieceRole = when (this) {
+    UniffiPieceRole.PAWN -> ChessPieceRole.PAWN
+    UniffiPieceRole.KNIGHT -> ChessPieceRole.KNIGHT
+    UniffiPieceRole.BISHOP -> ChessPieceRole.BISHOP
+    UniffiPieceRole.ROOK -> ChessPieceRole.ROOK
+    UniffiPieceRole.QUEEN -> ChessPieceRole.QUEEN
+    UniffiPieceRole.KING -> ChessPieceRole.KING
+}
+
+internal fun ChessPieceRole.toUniffi(): UniffiPieceRole = when (this) {
+    ChessPieceRole.PAWN -> UniffiPieceRole.PAWN
+    ChessPieceRole.KNIGHT -> UniffiPieceRole.KNIGHT
+    ChessPieceRole.BISHOP -> UniffiPieceRole.BISHOP
+    ChessPieceRole.ROOK -> UniffiPieceRole.ROOK
+    ChessPieceRole.QUEEN -> UniffiPieceRole.QUEEN
+    ChessPieceRole.KING -> UniffiPieceRole.KING
+}
+
+internal fun UniffiChessPiece.toDomain(): ChessPieceModel = ChessPieceModel(
+    side = color.toDomain(),
+    role = role.toDomain(),
+)
+
+internal fun UniffiBoardPiece.toDomain(): BoardPieceModel = BoardPieceModel(
+    square = square,
+    piece = piece.toDomain(),
+)
+
+internal fun UniffiLegalMoveInfo.toDomain(): LegalMoveModel = LegalMoveModel(
+    uci = uci,
+    san = san,
+    fromSquare = fromSquare,
+    toSquare = toSquare,
+    promotion = promotion?.toDomain(),
+    isCapture = isCapture,
+    isCastling = isCastling,
+    isEnPassant = isEnPassant,
+    capturedRole = capturedRole?.toDomain(),
+)
+
+internal fun UniffiDrawReason.toDomain(): ChessDrawReason = when (this) {
+    UniffiDrawReason.STALEMATE -> ChessDrawReason.STALEMATE
+    UniffiDrawReason.INSUFFICIENT_MATERIAL -> ChessDrawReason.INSUFFICIENT_MATERIAL
+    UniffiDrawReason.THREEFOLD_REPETITION -> ChessDrawReason.THREEFOLD_REPETITION
+    UniffiDrawReason.FIVEFOLD_REPETITION -> ChessDrawReason.FIVEFOLD_REPETITION
+    UniffiDrawReason.FIFTY_MOVE_RULE -> ChessDrawReason.FIFTY_MOVE_RULE
+    UniffiDrawReason.SEVENTY_FIVE_MOVE_RULE -> ChessDrawReason.SEVENTY_FIVE_MOVE_RULE
+    UniffiDrawReason.AGREEMENT -> ChessDrawReason.AGREEMENT
+}
+
+internal fun UniffiGameOutcome.toDomain(): ChessOutcome = when (this) {
+    is UniffiGameOutcome.Ongoing -> ChessOutcome.Ongoing
+    is UniffiGameOutcome.Checkmate -> ChessOutcome.Checkmate(winner = winner.toDomain())
+    is UniffiGameOutcome.Draw -> ChessOutcome.Draw(reason = reason.toDomain())
+}
+
+internal fun UniffiPositionSnapshot.toDomain(): ChessPositionSnapshot = ChessPositionSnapshot(
+    fen = fen,
+    turn = turn.toDomain(),
+    isCheck = isCheck,
+    isCheckmate = isCheckmate,
+    isStalemate = isStalemate,
+    isInsufficientMaterial = isInsufficientMaterial,
+    canClaimThreefoldRepetition = canClaimThreefoldRepetition,
+    isFivefoldRepetition = isFivefoldRepetition,
+    canClaimFiftyMoveRule = canClaimFiftyMoveRule,
+    isSeventyFiveMoveRule = isSeventyFiveMoveRule,
+    halfmoveClock = halfmoveClock.toInt(),
+    fullmoveNumber = fullmoveNumber.toInt(),
+    castlingRights = castlingRights,
+    enPassantSquare = enPassantSquare,
+    pieces = pieces.map { it.toDomain() },
+    legalMoves = legalMoves.map { it.toDomain() },
+    outcome = outcome.toDomain(),
+)
+
+internal fun UniffiAppliedMoveResult.toDomain(): AppliedMoveModel = AppliedMoveModel(
+    uci = uci,
+    san = san,
+    fenBefore = fenBefore,
+    fenAfter = fenAfter,
+    movedSide = movedSide.toDomain(),
+    capturedPiece = capturedPiece?.toDomain(),
+    promotion = promotion?.toDomain(),
+    isCheck = isCheck,
+    isCheckmate = isCheckmate,
+    isStalemate = isStalemate,
+    isCastling = isCastling,
+    isEnPassant = isEnPassant,
+    positionAfter = positionAfter.toDomain(),
+)
+
+internal fun UniffiGameReplayResult.toDomain(): GameReplayModel = GameReplayModel(
+    initialFen = initialFen,
+    currentPosition = currentPosition.toDomain(),
+    appliedMoves = appliedMoves.map { it.toDomain() },
+)
+
+internal fun UniffiParsedPgnGame.toDomain(): ParsedPgnModel = ParsedPgnModel(
+    headers = headers.map { PgnHeaderModel(it.key, it.value) },
+    initialFen = initialFen,
+    movesUci = movesUci,
+    movesSan = movesSan,
+    finalFen = finalFen,
+    resultTag = resultTag,
+    outcome = outcome.toDomain(),
+)
+
 internal fun LokeachessCoreException.toDomain(): CoreError = when (this) {
     is LokeachessCoreException.InvalidInput -> CoreError.InvalidInput(detail)
+    is LokeachessCoreException.InvalidFen -> CoreError.InvalidFen(detail)
+    is LokeachessCoreException.InvalidPgn -> CoreError.InvalidPgn(detail)
+    is LokeachessCoreException.IllegalMove -> CoreError.IllegalMove(detail)
+    is LokeachessCoreException.InvalidSquare -> CoreError.InvalidSquare(detail)
     is LokeachessCoreException.UnsupportedCapability -> CoreError.UnsupportedCapability(capability)
     is LokeachessCoreException.Internal -> CoreError.Internal(reason)
 }

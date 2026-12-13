@@ -1,0 +1,462 @@
+package com.lokeachess.core.chess.game
+
+import com.lokeachess.core.chess.clock.ChessClockConfig
+import com.lokeachess.core.chess.clock.MonotonicTimeSource
+import com.lokeachess.core.rust.AppliedMoveModel
+import com.lokeachess.core.rust.ChessCoreGateway
+import com.lokeachess.core.rust.ChessDrawReason
+import com.lokeachess.core.rust.ChessOutcome
+import com.lokeachess.core.rust.ChessPieceModel
+import com.lokeachess.core.rust.ChessPieceRole
+import com.lokeachess.core.rust.ChessPositionSnapshot
+import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.CoreCapability
+import com.lokeachess.core.rust.CoreError
+import com.lokeachess.core.rust.CoreMetadata
+import com.lokeachess.core.rust.GameReplayModel
+import com.lokeachess.core.rust.LegalMoveModel
+import com.lokeachess.core.rust.ParsedPgnModel
+import com.lokeachess.core.rust.PgnHeaderModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocalChessGameEngineTest {
+
+    private class FakeTimeSource(var nowMs: Long = 1_000L) : MonotonicTimeSource {
+        override fun elapsedRealtimeMs(): Long = nowMs
+    }
+
+    private class InMemoryPersistenceStore : GamePersistenceStore {
+        private val games = LinkedHashMap<String, PersistedGameSnapshot>()
+        private val gamesFlow = MutableStateFlow<List<GameSummary>>(emptyList())
+        private var settings = GameSettings()
+
+        override suspend fun createGame(snapshot: PersistedGameSnapshot) {
+            games[snapshot.gameId] = snapshot
+            publish()
+        }
+
+        override suspend fun recordMove(
+            updatedGame: PersistedGameSnapshot,
+            newMove: MoveRecord,
+            truncateFromPly: Int,
+        ) {
+            val existing = games[updatedGame.gameId]?.moves.orEmpty()
+            val updatedMoves = existing.filter { it.plyIndex <= truncateFromPly } + newMove
+            games[updatedGame.gameId] = updatedGame.copy(moves = updatedMoves)
+            publish()
+        }
+
+        override suspend fun updateGameState(updatedGame: PersistedGameSnapshot) {
+            val existingMoves = games[updatedGame.gameId]?.moves ?: updatedGame.moves
+            games[updatedGame.gameId] = updatedGame.copy(moves = existingMoves)
+            publish()
+        }
+
+        override suspend fun getGame(gameId: String): PersistedGameSnapshot? = games[gameId]
+
+        override suspend fun getLatestOngoingGame(): PersistedGameSnapshot? =
+            games.values.filter { it.status == GameStatus.ONGOING }.maxByOrNull { it.updatedAtEpochMs }
+
+        override fun observeSavedGames(): Flow<List<GameSummary>> = gamesFlow
+
+        override suspend fun deleteGame(gameId: String) {
+            games.remove(gameId)
+            publish()
+        }
+
+        override suspend fun getSettings(): GameSettings = settings
+
+        override suspend fun saveSettings(settings: GameSettings) {
+            this.settings = settings
+        }
+
+        private fun publish() {
+            gamesFlow.value = games.values.map {
+                GameSummary(
+                    gameId = it.gameId,
+                    whitePlayerName = it.whitePlayerName,
+                    blackPlayerName = it.blackPlayerName,
+                    currentFen = it.currentFen,
+                    currentPly = it.currentPly,
+                    status = it.status,
+                    winner = it.winner,
+                    drawReason = it.drawReason,
+                    clockConfig = it.clockConfig,
+                    whiteRemainingMs = it.whiteRemainingMs,
+                    blackRemainingMs = it.blackRemainingMs,
+                    updatedAtEpochMs = it.updatedAtEpochMs,
+                )
+            }
+        }
+    }
+
+    /**
+     * Deterministic rule-table fake gateway modeling real chess state transitions for JVM engine tests
+     * (authoritative shakmaty rules are verified separately by `cargo test`).
+     */
+    private class ScriptedRuleGateway : ChessCoreGateway {
+        private val startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        private val afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        private val afterE5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        private val afterNf3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+        private val afterD4 = "rnbqkbnr/pppp1ppp/8/4p3/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2"
+
+        override suspend fun getMetadata(): Result<CoreMetadata> =
+            Result.failure(CoreError.UnsupportedCapability("test"))
+
+        override suspend fun verifyBridge(echoToken: String): Result<String> =
+            Result.success(echoToken)
+
+        override suspend fun describeCapability(capability: CoreCapability): Result<String> =
+            Result.success(capability.id)
+
+        override suspend fun getStandardStartFen(): Result<String> = Result.success(startFen)
+
+        override suspend fun inspectPosition(fen: String): Result<ChessPositionSnapshot> =
+            Result.success(snapshotFor(fen))
+
+        override suspend fun applyMove(
+            fen: String,
+            fromSquare: String,
+            toSquare: String,
+            promotion: ChessPieceRole?,
+        ): Result<AppliedMoveModel> {
+            val uci = "$fromSquare$toSquare"
+            return applyUciMove(fen, uci)
+        }
+
+        override suspend fun applyUciMove(fen: String, uci: String): Result<AppliedMoveModel> {
+            return when (fen to uci) {
+                startFen to "e2e4" -> Result.success(
+                    moveResult(
+                        uci = "e2e4",
+                        san = "e4",
+                        before = fen,
+                        after = afterE4,
+                        side = ChessSide.WHITE,
+                        captured = null,
+                    ),
+                )
+                afterE4 to "e7e5" -> Result.success(
+                    moveResult(
+                        uci = "e7e5",
+                        san = "e5",
+                        before = fen,
+                        after = afterE5,
+                        side = ChessSide.BLACK,
+                        captured = null,
+                    ),
+                )
+                afterE5 to "g1f3" -> Result.success(
+                    moveResult(
+                        uci = "g1f3",
+                        san = "Nf3",
+                        before = fen,
+                        after = afterNf3,
+                        side = ChessSide.WHITE,
+                        captured = null,
+                    ),
+                )
+                afterE5 to "d2d4" -> Result.success(
+                    moveResult(
+                        uci = "d2d4",
+                        san = "d4",
+                        before = fen,
+                        after = afterD4,
+                        side = ChessSide.WHITE,
+                        captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN),
+                    ),
+                )
+                else -> Result.failure(CoreError.IllegalMove("Illegal move '$uci' at '$fen'"))
+            }
+        }
+
+        override suspend fun replayGameLine(
+            initialFen: String?,
+            movesUci: List<String>,
+        ): Result<GameReplayModel> {
+            var currentFen = initialFen ?: startFen
+            val applied = mutableListOf<AppliedMoveModel>()
+            for (uci in movesUci) {
+                val res = applyUciMove(currentFen, uci).getOrElse { return Result.failure(it) }
+                applied.add(res)
+                currentFen = res.fenAfter
+            }
+            return Result.success(
+                GameReplayModel(
+                    initialFen = initialFen ?: startFen,
+                    currentPosition = snapshotFor(currentFen),
+                    appliedMoves = applied,
+                ),
+            )
+        }
+
+        override suspend fun parsePgn(pgn: String): Result<ParsedPgnModel> =
+            if (pgn.contains("1. e4 e5")) {
+                Result.success(
+                    ParsedPgnModel(
+                        headers = listOf(
+                            PgnHeaderModel("White", "Kasparov"),
+                            PgnHeaderModel("Black", "Karpov"),
+                        ),
+                        initialFen = startFen,
+                        movesUci = listOf("e2e4", "e7e5"),
+                        movesSan = listOf("e4", "e5"),
+                        finalFen = afterE5,
+                        resultTag = "*",
+                        outcome = ChessOutcome.Ongoing,
+                    ),
+                )
+            } else {
+                Result.failure(CoreError.InvalidPgn("Invalid PGN"))
+            }
+
+        override suspend fun exportPgn(
+            headers: List<PgnHeaderModel>,
+            initialFen: String?,
+            movesUci: List<String>,
+            resultOverride: String?,
+        ): Result<String> = Result.success(movesUci.joinToString(" "))
+
+        private fun moveResult(
+            uci: String,
+            san: String,
+            before: String,
+            after: String,
+            side: ChessSide,
+            captured: ChessPieceModel?,
+        ) = AppliedMoveModel(
+            uci = uci,
+            san = san,
+            fenBefore = before,
+            fenAfter = after,
+            movedSide = side,
+            capturedPiece = captured,
+            promotion = null,
+            isCheck = false,
+            isCheckmate = false,
+            isStalemate = false,
+            isCastling = false,
+            isEnPassant = false,
+            positionAfter = snapshotFor(after),
+        )
+
+        private fun snapshotFor(fen: String): ChessPositionSnapshot {
+            val turn = if (fen.contains(" w ")) ChessSide.WHITE else ChessSide.BLACK
+            val legalMoves = when (fen) {
+                startFen -> listOf(
+                    LegalMoveModel("e2e4", "e4", "e2", "e4", null, false, false, false, null),
+                )
+                afterE4 -> listOf(
+                    LegalMoveModel("e7e5", "e5", "e7", "e5", null, false, false, false, null),
+                )
+                afterE5 -> listOf(
+                    LegalMoveModel("g1f3", "Nf3", "g1", "f3", null, false, false, false, null),
+                    LegalMoveModel("d2d4", "d4", "d2", "d4", null, true, false, false, ChessPieceRole.PAWN),
+                )
+                else -> emptyList()
+            }
+            return ChessPositionSnapshot(
+                fen = fen,
+                turn = turn,
+                isCheck = false,
+                isCheckmate = false,
+                isStalemate = false,
+                isInsufficientMaterial = false,
+                canClaimThreefoldRepetition = false,
+                isFivefoldRepetition = false,
+                canClaimFiftyMoveRule = false,
+                isSeventyFiveMoveRule = false,
+                halfmoveClock = 0,
+                fullmoveNumber = 1,
+                castlingRights = "KQkq",
+                enPassantSquare = null,
+                pieces = emptyList(),
+                legalMoves = legalMoves,
+                outcome = ChessOutcome.Ongoing,
+            )
+        }
+    }
+
+    @Test
+    fun turnSwitchingUndoRedoAndBranchingRestoreFullStateAndClocks() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-1" },
+        )
+
+        val created = engine.createNewGame(
+            whitePlayerName = "Alice",
+            blackPlayerName = "Bob",
+            clockConfig = ChessClockConfig(baseTimeMs = 60_000L, incrementMs = 1_000L),
+            startClockImmediately = true,
+        ).getOrThrow()
+        assertEquals(ChessSide.WHITE, created.position.turn)
+        assertFalse(created.canUndo)
+
+        // Illegal move is rejected without mutating state
+        val illegal = engine.submitMove("e2", "e5")
+        assertTrue(illegal.isFailure)
+        assertEquals(0, engine.activeGame.value?.currentPly)
+
+        // Ply 1: White spends 2s -> 60_000 - 2_000 + 1_000 = 59_000
+        timeSource.nowMs = 2_000L
+        val after1 = engine.submitMove("e2", "e4").getOrThrow()
+        assertEquals(1, after1.currentPly)
+        assertEquals(ChessSide.BLACK, after1.position.turn)
+        assertEquals(59_000L, after1.clock.whiteRemainingMs)
+        assertEquals(60_000L, after1.clock.blackRemainingMs)
+
+        // Ply 2: Black spends 3s -> 60_000 - 3_000 + 1_000 = 58_000
+        timeSource.nowMs = 5_000L
+        val after2 = engine.submitMove("e7", "e5").getOrThrow()
+        assertEquals(2, after2.currentPly)
+        assertEquals(ChessSide.WHITE, after2.position.turn)
+        assertEquals(59_000L, after2.clock.whiteRemainingMs)
+        assertEquals(58_000L, after2.clock.blackRemainingMs)
+
+        // Undo ply 2 -> restores exact clock before Black moved (59_000 / 60_000) and Black's turn
+        val afterUndo = engine.undo().getOrThrow()
+        assertEquals(1, afterUndo.currentPly)
+        assertEquals(ChessSide.BLACK, afterUndo.position.turn)
+        assertEquals(59_000L, afterUndo.clock.whiteRemainingMs)
+        assertEquals(60_000L, afterUndo.clock.blackRemainingMs)
+        assertTrue(afterUndo.canRedo)
+
+        // Undo ply 1 -> restores exact initial clocks (60_000 / 60_000) and White's turn
+        val afterUndoToStart = engine.undo().getOrThrow()
+        assertEquals(0, afterUndoToStart.currentPly)
+        assertEquals(ChessSide.WHITE, afterUndoToStart.position.turn)
+        assertEquals(60_000L, afterUndoToStart.clock.whiteRemainingMs)
+        assertEquals(60_000L, afterUndoToStart.clock.blackRemainingMs)
+        assertFalse(afterUndoToStart.canUndo)
+        assertTrue(afterUndoToStart.canRedo)
+
+        // Redo ply 1 then ply 2 -> restores 59_000 / 58_000 and White's turn
+        val afterRedo1 = engine.redo().getOrThrow()
+        assertEquals(1, afterRedo1.currentPly)
+        assertEquals(59_000L, afterRedo1.clock.whiteRemainingMs)
+        assertEquals(60_000L, afterRedo1.clock.blackRemainingMs)
+        val afterRedo = engine.redo().getOrThrow()
+        assertEquals(2, afterRedo.currentPly)
+        assertEquals(ChessSide.WHITE, afterRedo.position.turn)
+        assertEquals(59_000L, afterRedo.clock.whiteRemainingMs)
+        assertEquals(58_000L, afterRedo.clock.blackRemainingMs)
+        assertFalse(afterRedo.canRedo)
+
+        // Ply 3: g1f3, then undo back to ply 2 and play d2d4 -> truncates redo tail
+        engine.submitMove("g1", "f3").getOrThrow()
+        engine.undo().getOrThrow()
+        val branched = engine.submitMove("d2", "d4").getOrThrow()
+        assertEquals(3, branched.currentPly)
+        assertEquals("d4", branched.lastMove?.san)
+        assertFalse(branched.canRedo)
+        assertEquals(1, branched.capturedByWhite.size)
+    }
+
+    @Test
+    fun restartRestorationAndTimeoutAndResignWorkCorrectly() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        val engine1 = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-restart" },
+        )
+
+        engine1.createNewGame(
+            clockConfig = ChessClockConfig(baseTimeMs = 10_000L, incrementMs = 0L),
+            startClockImmediately = true,
+        ).getOrThrow()
+        timeSource.nowMs = 3_000L
+        engine1.submitMove("e2", "e4").getOrThrow()
+
+        // Simulate new engine instance after app restart reading from shared persistence store
+        val engine2 = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+        )
+        val restored = engine2.restoreLatestOngoingGame().getOrThrow()!!
+        assertEquals("game-restart", restored.gameId)
+        assertEquals(1, restored.currentPly)
+        assertEquals(7_000L, restored.clock.whiteRemainingMs)
+        assertEquals(10_000L, restored.clock.blackRemainingMs)
+        assertFalse(restored.clock.isRunning)
+
+        // Timeout handling
+        val timedOut = engine2.onTimeoutDetected(ChessSide.BLACK).getOrThrow()
+        assertEquals(GameStatus.TIMEOUT, timedOut.status)
+        assertEquals(ChessSide.WHITE, timedOut.winner)
+        assertNull(timedOut.drawReason)
+        assertTrue(engine2.submitMove("e7", "e5").isFailure)
+
+        // Draw by agreement on a fresh game
+        engine2.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        val agreedDraw = engine2.acceptDrawAgreement().getOrThrow()
+        assertEquals(GameStatus.DRAW, agreedDraw.status)
+        assertEquals(ChessDrawReason.AGREEMENT, agreedDraw.drawReason)
+    }
+
+    @Test
+    fun importPgnExportPgnResignAndLifecycleWorkCorrectly() = runTest {
+        val timeSource = FakeTimeSource(10_000L)
+        val store = InMemoryPersistenceStore()
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-pgn" },
+        )
+
+        val imported = engine.importPgn(
+            pgn = "[White \"Kasparov\"]\n[Black \"Karpov\"]\n\n1. e4 e5 *",
+            clockConfig = ChessClockConfig.BLITZ_5_0,
+        ).getOrThrow()
+        assertEquals("Kasparov", imported.whitePlayerName)
+        assertEquals("Karpov", imported.blackPlayerName)
+        assertEquals(2, imported.currentPly)
+        assertFalse(imported.clock.isRunning)
+
+        // Legal moves filter on current position (afterE5 -> g1f3, d2d4)
+        assertEquals(listOf("g1f3"), engine.legalMovesFrom("G1").map { it.uci })
+        assertTrue(engine.legalMovesFrom("a1").isEmpty())
+
+        // Background pauses running clock, foreground resumes it cleanly
+        val resumed = engine.resumeClock().getOrThrow()
+        assertTrue(resumed.clock.isRunning)
+        timeSource.nowMs = 12_000L
+        val backgrounded = engine.onAppBackgrounded().getOrThrow()!!
+        assertFalse(backgrounded.clock.isRunning)
+        assertEquals(298_000L, backgrounded.clock.whiteRemainingMs)
+
+        // Idle time while backgrounded must not deduct clock time
+        timeSource.nowMs = 20_000L
+        val foregrounded = engine.onAppForegrounded().getOrThrow()!!
+        assertTrue(foregrounded.clock.isRunning)
+        assertEquals(298_000L, foregrounded.clock.whiteRemainingMs)
+
+        // Resign ends game and exportPgn preserves result
+        val resigned = engine.resign(ChessSide.WHITE).getOrThrow()
+        assertEquals(GameStatus.RESIGNED, resigned.status)
+        assertEquals(ChessSide.BLACK, resigned.winner)
+        val pgnText = engine.exportPgn("game-pgn").getOrThrow()
+        assertEquals("e2e4 e7e5", pgnText)
+    }
+}

@@ -17,7 +17,12 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - Lots of themes
 
 ## Current state
-Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle Kotlin DSL) and Rust (`lokeachess_core` + `uniffi-bindgen` 0.28.3) modular foundation and GitHub Actions CI workflows (`.github/workflows/android-debug.yml`, `.github/workflows/android-release.yml`) are in place. Android Debug CI passes on `e47afa3`. Local Release unit tests, lint, and a signed Release APK build pass with a temporary test keystore. Android Release CI is blocked at keystore validation because `ANDROID_KEYSTORE_BASE64` decodes to a truncated PKCS12 file; see Known issues. The earlier Flutter foundation remains untouched on branch `backup/flutter-foundation`; do not merge it.
+- **Phase 1 (Merged & Verified)**: Merged into `main` (`b75518c`). Android Debug CI (`49130367866`) and Android Release CI (`49134766593`) both pass on `main`. The earlier Flutter foundation remains untouched on `backup/flutter-foundation`; do not merge it.
+- **Phase 2 Backend (Implemented locally in `:rust`, `:core:rust`, `:core:chess`, `:core:database`, `:app`)**: Strictly backend-only (no UI screens modified):
+  - **Rust chess rules engine (`rust/lokeachess_core`)**: Powered by `shakmaty = "0.27"` and `pgn-reader = "0.26"`, exposed via `uniffi = "0.28.3"`. Covers legal move generation/validation, all piece movements, castling, en passant, promotions (Q/R/B/N), check, checkmate, stalemate, insufficient material, threefold/fivefold repetition, 50/75-move rules, FEN validation/generation, PGN parsing/export, and UCI line replay.
+  - **UniFFI Kotlin bridge (`:core:rust`)**: `ChessCoreGateway` / `UniFFiChessCoreGateway` / `UnavailableChessCoreGateway` with typed `CoreError` mapping and `ChessModels.kt`.
+  - **Game state & monotonic chess clock (`:core:chess`)**: `ChessGameEngine` (`LocalChessGameEngine`), `ChessClockController`, and `AndroidMonotonicTimeSource` (`SystemClock.elapsedRealtime()`). Supports two-player turns, undo/redo with full clock restoration, branching line truncation, pause/resume, lifecycle background/foreground pause/resume, timeout detection, resignation, draw agreement/claims, and restart restoration. Access via `AppContainer.chessGameEngine` (`activeGame: StateFlow<ChessGameState?>`, `clockFlow: StateFlow<ClockSnapshot>`).
+  - **Room persistence (`:core:database`)**: `LokeachessDatabase` (v1, exported schema `core/database/schemas/com.lokeachess.core.database.LokeachessDatabase/1.json`, non-destructive `LokeachessMigrations`), `GameEntity`, `MoveEntity` (CASCADE delete on explicit `deleteGame`, `@Upsert` updates), `GameSettingsEntity`, `GameDao`, and `RoomGamePersistenceStore`.
 
 ## Data
 - `assets/themes/palettes.json`: 340 palettes (name, category, primary, accent, background, surface, text)
@@ -26,14 +31,12 @@ Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle K
 
 ## Known issues and open points
 - 50,000 puzzles is not unlimited (the Lichess puzzle database is CC0).
-- The AI Studio container snapshot did not include `.git` or `assets/data/puzzles.db` (and unauthenticated GitHub API access to the private `Senior-Toasty/lokeachess` repo returns HTTP 404), though the owner confirmed `assets/data/puzzles.db` already exists in the GitHub repository's `assets/data/`.
+- The AI Studio container snapshot does not include `.git` (so git branch creation, commits, and PR creation cannot execute directly from this container), `assets/data/puzzles.db`, or Android NDK (`cargo-ndk` cross-compilation of Android `.so` ABIs via `scripts/build_rust_android.sh` must run on a machine/CI with Android NDK; host Rust tests and `uniffi-bindgen` Kotlin codegen succeeded here).
 - Explorer statistics need the Lichess API, which requires a login token.
 - shakmaty (Rust chess rules) and Stockfish are GPL-3.0. Sharing the app means sharing source under GPL.
 - The data files came from a Lichess Mobile based project (GPL-3.0). Do not copy its code.
 - No Firebase configuration or accounts exist yet.
-- Release signing GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, but `ANDROID_KEYSTORE_BASE64` currently decodes to a truncated PKCS12 keystore (4455 bytes; the DER header declares 4464 bytes). Re-upload the complete base64 output of the release keystore before `android-release.yml` can sign a release APK.
-- `gradle-wrapper.jar` binary is not included; CI uses `gradle/actions/setup-gradle@v4` (`gradle-version: 8.11.1`) and local developers can run `gradle wrapper --gradle-version 8.11.1` if needed.
-- Branches fix/ci-analyzer-info-level-lints and setup/android-signing-config are from the Flutter work. Do not merge them.
+- Branches `fix/ci-analyzer-info-level-lints` and `setup/android-signing-config` are from the Flutter work. Do not merge them.
 
 ## Team Structure & Who Does What
 

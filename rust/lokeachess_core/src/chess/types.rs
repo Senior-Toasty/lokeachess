@@ -1,0 +1,180 @@
+use crate::error::LokeachessCoreError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum ChessColor {
+    White,
+    Black,
+}
+
+impl ChessColor {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::White => Self::Black,
+            Self::Black => Self::White,
+        }
+    }
+
+    pub(crate) fn from_shakmaty(color: shakmaty::Color) -> Self {
+        match color {
+            shakmaty::Color::White => Self::White,
+            shakmaty::Color::Black => Self::Black,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum PieceRole {
+    Pawn,
+    Knight,
+    Bishop,
+    Rook,
+    Queen,
+    King,
+}
+
+impl PieceRole {
+    pub(crate) fn from_shakmaty(role: shakmaty::Role) -> Self {
+        match role {
+            shakmaty::Role::Pawn => Self::Pawn,
+            shakmaty::Role::Knight => Self::Knight,
+            shakmaty::Role::Bishop => Self::Bishop,
+            shakmaty::Role::Rook => Self::Rook,
+            shakmaty::Role::Queen => Self::Queen,
+            shakmaty::Role::King => Self::King,
+        }
+    }
+
+    pub(crate) fn to_shakmaty(self) -> shakmaty::Role {
+        match self {
+            Self::Pawn => shakmaty::Role::Pawn,
+            Self::Knight => shakmaty::Role::Knight,
+            Self::Bishop => shakmaty::Role::Bishop,
+            Self::Rook => shakmaty::Role::Rook,
+            Self::Queen => shakmaty::Role::Queen,
+            Self::King => shakmaty::Role::King,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ChessPiece {
+    pub color: ChessColor,
+    pub role: PieceRole,
+}
+
+impl ChessPiece {
+    pub(crate) fn from_shakmaty(piece: shakmaty::Piece) -> Self {
+        Self {
+            color: ChessColor::from_shakmaty(piece.color),
+            role: PieceRole::from_shakmaty(piece.role),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BoardPiece {
+    pub square: String,
+    pub piece: ChessPiece,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LegalMoveInfo {
+    pub uci: String,
+    pub san: String,
+    pub from_square: String,
+    pub to_square: String,
+    pub promotion: Option<PieceRole>,
+    pub is_capture: bool,
+    pub is_castling: bool,
+    pub is_en_passant: bool,
+    pub captured_role: Option<PieceRole>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DrawReason {
+    Stalemate,
+    InsufficientMaterial,
+    ThreefoldRepetition,
+    FivefoldRepetition,
+    FiftyMoveRule,
+    SeventyFiveMoveRule,
+    Agreement,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum GameOutcome {
+    Ongoing,
+    Checkmate { winner: ChessColor },
+    Draw { reason: DrawReason },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PositionSnapshot {
+    pub fen: String,
+    pub turn: ChessColor,
+    pub is_check: bool,
+    pub is_checkmate: bool,
+    pub is_stalemate: bool,
+    pub is_insufficient_material: bool,
+    pub can_claim_threefold_repetition: bool,
+    pub is_fivefold_repetition: bool,
+    pub can_claim_fifty_move_rule: bool,
+    pub is_seventy_five_move_rule: bool,
+    pub halfmove_clock: u32,
+    pub fullmove_number: u32,
+    pub castling_rights: String,
+    pub en_passant_square: Option<String>,
+    pub pieces: Vec<BoardPiece>,
+    pub legal_moves: Vec<LegalMoveInfo>,
+    pub outcome: GameOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AppliedMoveResult {
+    pub uci: String,
+    pub san: String,
+    pub fen_before: String,
+    pub fen_after: String,
+    pub moved_side: ChessColor,
+    pub captured_piece: Option<ChessPiece>,
+    pub promotion: Option<PieceRole>,
+    pub is_check: bool,
+    pub is_checkmate: bool,
+    pub is_stalemate: bool,
+    pub is_castling: bool,
+    pub is_en_passant: bool,
+    pub position_after: PositionSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GameReplayResult {
+    pub initial_fen: String,
+    pub current_position: PositionSnapshot,
+    pub applied_moves: Vec<AppliedMoveResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PgnHeader {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ParsedPgnGame {
+    pub headers: Vec<PgnHeader>,
+    pub initial_fen: String,
+    pub moves_uci: Vec<String>,
+    pub moves_san: Vec<String>,
+    pub final_fen: String,
+    pub result_tag: String,
+    pub outcome: GameOutcome,
+}
+
+pub(crate) fn parse_square_name(name: &str) -> Result<shakmaty::Square, LokeachessCoreError> {
+    let trimmed = name.trim();
+    trimmed
+        .parse::<shakmaty::Square>()
+        .map_err(|_| LokeachessCoreError::InvalidSquare {
+            detail: format!("Invalid board square '{name}'"),
+        })
+}

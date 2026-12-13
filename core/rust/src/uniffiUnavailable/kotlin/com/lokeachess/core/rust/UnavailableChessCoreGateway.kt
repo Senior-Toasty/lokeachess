@@ -18,4 +18,33 @@ class UnavailableChessCoreGateway : ChessCoreGateway {
 
     override suspend fun describeCapability(capability: CoreCapability): Result<String> =
         Result.failure(error)
+
+    override suspend fun getStandardStartFen(): Result<String> = Result.failure(error)
+
+    override suspend fun inspectPosition(fen: String): Result<ChessPositionSnapshot> =
+        Result.failure(error)
+
+    override suspend fun applyMove(
+        fen: String,
+        fromSquare: String,
+        toSquare: String,
+        promotion: ChessPieceRole?,
+    ): Result<AppliedMoveModel> = Result.failure(error)
+
+    override suspend fun applyUciMove(fen: String, uci: String): Result<AppliedMoveModel> =
+        Result.failure(error)
+
+    override suspend fun replayGameLine(
+        initialFen: String?,
+        movesUci: List<String>,
+    ): Result<GameReplayModel> = Result.failure(error)
+
+    override suspend fun parsePgn(pgn: String): Result<ParsedPgnModel> = Result.failure(error)
+
+    override suspend fun exportPgn(
+        headers: List<PgnHeaderModel>,
+        initialFen: String?,
+        movesUci: List<String>,
+        resultOverride: String?,
+    ): Result<String> = Result.failure(error)
 }

@@ -91,5 +91,44 @@ class FoundationViewModelTest {
 
         override suspend fun describeCapability(capability: CoreCapability): Result<String> =
             Result.success("${capability.id}: ready")
+
+        override suspend fun getStandardStartFen() =
+            Result.failure<String>(CoreError.UnsupportedCapability("test"))
+
+        override suspend fun inspectPosition(fen: String) =
+            Result.failure<com.lokeachess.core.rust.ChessPositionSnapshot>(
+                CoreError.UnsupportedCapability("test"),
+            )
+
+        override suspend fun applyMove(
+            fen: String,
+            fromSquare: String,
+            toSquare: String,
+            promotion: com.lokeachess.core.rust.ChessPieceRole?,
+        ) = Result.failure<com.lokeachess.core.rust.AppliedMoveModel>(
+            CoreError.UnsupportedCapability("test"),
+        )
+
+        override suspend fun applyUciMove(fen: String, uci: String) =
+            Result.failure<com.lokeachess.core.rust.AppliedMoveModel>(
+                CoreError.UnsupportedCapability("test"),
+            )
+
+        override suspend fun replayGameLine(initialFen: String?, movesUci: List<String>) =
+            Result.failure<com.lokeachess.core.rust.GameReplayModel>(
+                CoreError.UnsupportedCapability("test"),
+            )
+
+        override suspend fun parsePgn(pgn: String) =
+            Result.failure<com.lokeachess.core.rust.ParsedPgnModel>(
+                CoreError.UnsupportedCapability("test"),
+            )
+
+        override suspend fun exportPgn(
+            headers: List<com.lokeachess.core.rust.PgnHeaderModel>,
+            initialFen: String?,
+            movesUci: List<String>,
+            resultOverride: String?,
+        ) = Result.failure<String>(CoreError.UnsupportedCapability("test"))
     }
 }

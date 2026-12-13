@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 rootProject.name = "Lokeachess"
 
 include(":app")
+include(":core:chess")
+include(":core:database")
 include(":core:designsystem")
 include(":core:navigation")
 include(":core:rust")

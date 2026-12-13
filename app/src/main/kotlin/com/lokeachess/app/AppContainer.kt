@@ -1,11 +1,32 @@
 package com.lokeachess.app
 
+import android.content.Context
+import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource
+import com.lokeachess.core.chess.game.ChessGameEngine
+import com.lokeachess.core.chess.game.GamePersistenceStore
+import com.lokeachess.core.chess.game.LocalChessGameEngine
+import com.lokeachess.core.database.LokeachessDatabaseFactory
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.createChessCoreGateway
 
 /**
- * Manual dependency container for application-scoped services.
+ * Manual dependency container for application-scoped backend services.
  */
 class AppContainer(
+    applicationContext: Context? = null,
     val chessCoreGateway: ChessCoreGateway = createChessCoreGateway(),
-)
+) {
+    val gamePersistenceStore: GamePersistenceStore? by lazy {
+        applicationContext?.let { LokeachessDatabaseFactory.createPersistenceStore(it) }
+    }
+
+    val chessGameEngine: ChessGameEngine? by lazy {
+        gamePersistenceStore?.let { store ->
+            LocalChessGameEngine(
+                rustCore = chessCoreGateway,
+                persistence = store,
+                timeSource = AndroidMonotonicTimeSource(),
+            )
+        }
+    }
+}
