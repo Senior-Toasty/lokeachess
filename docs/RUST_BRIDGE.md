@@ -28,8 +28,9 @@ Whenever any public item under `rust/src/api/` changes:
 ./scripts/generate_bridge.sh
 ```
 
-This runs:
+This ensures `lib/src/rust/` exists (required because `flutter_rust_bridge_codegen` canonicalizes `dart_output` before writing) and runs:
 ```bash
+mkdir -p lib/src/rust
 flutter_rust_bridge_codegen generate
 ```
 
