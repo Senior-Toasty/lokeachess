@@ -17,7 +17,7 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - Lots of themes
 
 ## Current state
-Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle Kotlin DSL) and Rust (`lokeachess_core` + `uniffi-bindgen` 0.28.3) modular foundation and GitHub Actions CI workflows (`.github/workflows/android-debug.yml`, `.github/workflows/android-release.yml`) are authored. Compilation, UniFFI binding generation, Android Lint, unit tests, and APK builds still require execution in GitHub Actions or a local Android/Rust toolchain (the AI Studio container lacks JDK, Android SDK/NDK, Rust/Cargo, and `.git`). The earlier Flutter foundation remains untouched on branch `backup/flutter-foundation`; do not merge it.
+Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle Kotlin DSL) and Rust (`lokeachess_core` + `uniffi-bindgen` 0.28.3) modular foundation and GitHub Actions CI workflows (`.github/workflows/android-debug.yml`, `.github/workflows/android-release.yml`) are in place. Android Debug CI passes on `e47afa3`. Local Release unit tests, lint, and a signed Release APK build pass with a temporary test keystore. Android Release CI is blocked at keystore validation because `ANDROID_KEYSTORE_BASE64` decodes to a truncated PKCS12 file; see Known issues. The earlier Flutter foundation remains untouched on branch `backup/flutter-foundation`; do not merge it.
 
 ## Data
 - `assets/themes/palettes.json`: 340 palettes (name, category, primary, accent, background, surface, text)
