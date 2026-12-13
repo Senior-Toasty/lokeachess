@@ -76,6 +76,7 @@ class PlaySetupViewModel(
 
     fun startMatch(onGameReady: () -> Unit) {
         val current = _state.value
+        if (current.isStarting) return
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val bot = current.bot
