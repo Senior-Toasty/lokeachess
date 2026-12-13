@@ -19,6 +19,7 @@ import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessSide
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +66,7 @@ class HomeViewModel(
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
+    private var refreshJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -75,7 +77,8 @@ class HomeViewModel(
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
             val settings = engine.getSettings()
             val active = engine.activeGame.value ?: engine.restoreLatestOngoingGame().getOrNull()
@@ -130,6 +133,7 @@ class HomeViewModel(
             onGameReady()
             return
         }
+        if (current.isStarting) return
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val preset = TimeControls.byId(current.selectedTimeControlId)
@@ -160,6 +164,7 @@ class HomeViewModel(
             onGameReady()
             return
         }
+        if (current.isStarting) return
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val settings = engine.getSettings()
