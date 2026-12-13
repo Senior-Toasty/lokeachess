@@ -33,13 +33,12 @@ cargo test --manifest-path rust/Cargo.toml
 gradle testDebugUnitTest lintDebug assembleDebug
 ```
 
-## Release Signing Configuration
+## Stockfish Integration & Native Compilation
 
-Debug builds use automatic Android debug signing. Release builds (`app/build.gradle.kts`) remain unsigned unless all four environment variables are supplied (used exclusively in `.github/workflows/android-release.yml` via GitHub Secrets):
+Lokeachess integrates Stockfish 17.1 via UCI protocol (`:core:stockfish`, `ProcessStockfishEngine`, `AndroidStockfishBinaryLocator`).
 
-- `ANDROID_KEYSTORE_BASE64` -> decoded temporarily to `LOKEACHESS_RELEASE_STORE_FILE`
-- `ANDROID_KEYSTORE_PASSWORD` -> `LOKEACHESS_RELEASE_STORE_PASSWORD`
-- `ANDROID_KEY_ALIAS` -> `LOKEACHESS_RELEASE_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD` -> `LOKEACHESS_RELEASE_KEY_PASSWORD`
+- **ABIs Supported**: `arm64-v8a`, `armeabi-v7a`, `x86_64` (target API 24).
+- **Cross-Compilation Script**: `scripts/build_stockfish_android.sh` uses Android NDK r27 `COMP=ndk` with API 24 clang++ compilers and `llvm-strip`.
+- **Packaging Rule**: `app/build.gradle.kts` enforces `packaging { jniLibs { useLegacyPackaging = true } }` so AGP extracts `libstockfish.so` into `applicationInfo.nativeLibraryDir` with execute permissions.
+- **Verification**: `UciProtocolCodecTest` and `ProcessStockfishEngineTest` provide deterministic JVM unit tests for UCI codec formatting, difficulty configuration presets, multi-PV analysis, cancellation, and crash recovery.
 
-The release workflow verifies the output APK with `apksigner verify --verbose --print-certs` and fails if the debug certificate is detected.

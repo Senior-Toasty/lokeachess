@@ -96,6 +96,12 @@ android {
         noCompress += listOf("db")
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     lint {
         abortOnError = true
         checkDependencies = true
@@ -106,6 +112,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:navigation"))
     implementation(project(":core:rust"))
+    implementation(project(":core:stockfish"))
     implementation(project(":core:chess"))
     implementation(project(":core:database"))
 

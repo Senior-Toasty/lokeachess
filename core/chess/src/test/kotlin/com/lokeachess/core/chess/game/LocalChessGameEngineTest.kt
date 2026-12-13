@@ -17,8 +17,18 @@ import com.lokeachess.core.rust.GameReplayModel
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.rust.ParsedPgnModel
 import com.lokeachess.core.rust.PgnHeaderModel
+import com.lokeachess.core.stockfish.EngineConfiguration
+import com.lokeachess.core.stockfish.EngineInfo
+import com.lokeachess.core.stockfish.EngineLifecycleState
+import com.lokeachess.core.stockfish.EngineScore
+import com.lokeachess.core.stockfish.EngineSearchLimits
+import com.lokeachess.core.stockfish.EngineSearchResult
+import com.lokeachess.core.stockfish.PrincipalVariation
+import com.lokeachess.core.stockfish.StockfishEngine
+import com.lokeachess.core.stockfish.StockfishError
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -458,5 +468,264 @@ class LocalChessGameEngineTest {
         assertEquals(ChessSide.BLACK, resigned.winner)
         val pgnText = engine.exportPgn("game-pgn").getOrThrow()
         assertEquals("e2e4 e7e5", pgnText)
+    }
+
+    private class StubStockfishEngine(
+        private val onFindBestMove: suspend (
+            fen: String,
+            config: EngineConfiguration,
+        ) -> Result<EngineSearchResult>,
+        private val onAnalyze: suspend (
+            fen: String,
+            limits: EngineSearchLimits,
+        ) -> Result<EngineSearchResult> = { _, _ ->
+            Result.failure(StockfishError.InvalidResponse("Unused in test"))
+        },
+    ) : StockfishEngine {
+        private val state = MutableStateFlow(EngineLifecycleState.STOPPED)
+        override val lifecycleState: StateFlow<EngineLifecycleState> = state
+        var cancelCalls = 0
+        var shutdownCalls = 0
+
+        override suspend fun initialize(config: EngineConfiguration): Result<EngineInfo> {
+            state.value = EngineLifecycleState.READY
+            return Result.success(
+                EngineInfo(
+                    name = "Stockfish 17.1",
+                    author = "the Stockfish developers",
+                    supportedOptions = setOf("Skill Level", "UCI_LimitStrength", "UCI_Elo", "MultiPV"),
+                    binaryPath = "/test/libstockfish.so",
+                ),
+            )
+        }
+
+        override suspend fun configure(config: EngineConfiguration): Result<Unit> = Result.success(Unit)
+
+        override suspend fun newGame(): Result<Unit> = Result.success(Unit)
+
+        override suspend fun analyzePosition(
+            fen: String,
+            movesUci: List<String>,
+            limits: EngineSearchLimits,
+        ): Result<EngineSearchResult> = onAnalyze(fen, limits)
+
+        override suspend fun findBestMove(
+            fen: String,
+            movesUci: List<String>,
+            config: EngineConfiguration,
+            clockWhiteMs: Long?,
+            clockBlackMs: Long?,
+            clockWhiteIncMs: Long?,
+            clockBlackIncMs: Long?,
+        ): Result<EngineSearchResult> = onFindBestMove(fen, config)
+
+        override suspend fun cancelSearch(): Result<Unit> {
+            cancelCalls += 1
+            return Result.success(Unit)
+        }
+
+        override suspend fun shutdown() {
+            shutdownCalls += 1
+            state.value = EngineLifecycleState.STOPPED
+        }
+    }
+
+    @Test
+    fun computerMoveValidatesThroughRustCoreSwitchesClockAndPersists() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        var recordedConfig: EngineConfiguration? = null
+        val stubStockfish = StubStockfishEngine(
+            onFindBestMove = { _, config ->
+                recordedConfig = config
+                Result.success(
+                    EngineSearchResult(
+                        bestMoveUci = "e7e5",
+                        ponderMoveUci = "g1f3",
+                        variations = listOf(
+                            PrincipalVariation(
+                                multiPvIndex = 1,
+                                depth = 10,
+                                selectiveDepth = 14,
+                                score = EngineScore.Centipawns(15),
+                                nodes = 5_000L,
+                                nps = 100_000L,
+                                timeMs = 50L,
+                                pvMovesUci = listOf("e7e5", "g1f3"),
+                            ),
+                        ),
+                        rawBestMoveLine = "bestmove e7e5 ponder g1f3",
+                    ),
+                )
+            },
+            onAnalyze = { _, limits ->
+                Result.success(
+                    EngineSearchResult(
+                        bestMoveUci = "g1f3",
+                        ponderMoveUci = null,
+                        variations = listOf(
+                            PrincipalVariation(
+                                multiPvIndex = 1,
+                                depth = limits.depth ?: 12,
+                                selectiveDepth = 16,
+                                score = EngineScore.Centipawns(28),
+                                nodes = 12_000L,
+                                nps = 120_000L,
+                                timeMs = 100L,
+                                pvMovesUci = listOf("g1f3", "b8c6"),
+                            ),
+                        ),
+                        rawBestMoveLine = "bestmove g1f3",
+                    ),
+                )
+            },
+        )
+
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-vs-sf" },
+            stockfishEngine = stubStockfish,
+        )
+
+        engine.createNewGame(
+            whitePlayerName = "Human",
+            blackPlayerName = "Stockfish",
+            clockConfig = ChessClockConfig(baseTimeMs = 60_000L, incrementMs = 1_000L),
+            startClockImmediately = true,
+        ).getOrThrow()
+
+        // Human plays e2-e4 after 1s -> 60_000 - 1_000 + 1_000 = 60_000
+        timeSource.nowMs = 1_000L
+        engine.submitMove("e2", "e4").getOrThrow()
+
+        // Stockfish thinks for 500ms -> 60_000 - 500 + 1_000 = 60_500, switches turn back to WHITE
+        timeSource.nowMs = 1_500L
+        val outcome = engine.requestComputerMove(EngineConfiguration.CASUAL).getOrThrow()
+        assertEquals(EngineConfiguration.CASUAL, recordedConfig)
+        assertEquals("e7e5", outcome.searchResult.bestMoveUci)
+        assertEquals(2, outcome.gameState.currentPly)
+        assertEquals("e5", outcome.gameState.lastMove?.san)
+        assertEquals(ChessSide.WHITE, outcome.gameState.position.turn)
+        assertEquals(60_500L, outcome.gameState.clock.blackRemainingMs)
+        assertTrue(outcome.gameState.clock.isRunning)
+
+        // Verify persisted state in store reflects Stockfish move
+        val persisted = store.getGame("game-vs-sf")!!
+        assertEquals(2, persisted.currentPly)
+        assertEquals("e7e5", persisted.moves.last().uci)
+
+        // Analysis returns PV from current position without mutating game state
+        val evalResult = engine.analyzeCurrentPosition(EngineSearchLimits(depth = 12, multiPv = 1)).getOrThrow()
+        assertEquals("g1f3", evalResult.bestMoveUci)
+        assertEquals(2, engine.activeGame.value?.currentPly)
+
+        engine.cancelComputerSearch().getOrThrow()
+        assertEquals(1, stubStockfish.cancelCalls)
+
+        engine.shutdownEngine()
+        assertEquals(1, stubStockfish.shutdownCalls)
+    }
+
+    @Test
+    fun illegalComputerMoveFromEngineIsRejectedWithoutMutatingGameState() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        val rogueStockfish = StubStockfishEngine(
+            onFindBestMove = { _, _ ->
+                Result.success(
+                    EngineSearchResult(
+                        bestMoveUci = "e7e1", // illegal move intentionally returned
+                        ponderMoveUci = null,
+                        variations = emptyList(),
+                        rawBestMoveLine = "bestmove e7e1",
+                    ),
+                )
+            },
+        )
+
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-illegal-sf" },
+            stockfishEngine = rogueStockfish,
+        )
+
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        engine.submitMove("e2", "e4").getOrThrow()
+
+        val result = engine.requestComputerMove(EngineConfiguration.CLUB)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is CoreError.IllegalMove)
+        // Game must remain untouched at ply 1 (Black to move)
+        assertEquals(1, engine.activeGame.value?.currentPly)
+        assertEquals(ChessSide.BLACK, engine.activeGame.value?.position?.turn)
+        assertEquals(1, store.getGame("game-illegal-sf")?.currentPly)
+    }
+
+    @Test
+    fun missingStockfishEngineReturnsUnsupportedCapability() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            stockfishEngine = null,
+        )
+        engine.createNewGame().getOrThrow()
+
+        val moveResult = engine.requestComputerMove()
+        assertTrue(moveResult.isFailure)
+        assertTrue(moveResult.exceptionOrNull() is CoreError.UnsupportedCapability)
+
+        val analysisResult = engine.analyzeCurrentPosition(EngineSearchLimits(depth = 8))
+        assertTrue(analysisResult.isFailure)
+        assertTrue(analysisResult.exceptionOrNull() is CoreError.UnsupportedCapability)
+    }
+
+    @Test
+    fun concurrentGameChangeMidSearchAbortsComputerMoveApplication() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        lateinit var engine: LocalChessGameEngine
+
+        val mutatingStockfish = StubStockfishEngine(
+            onFindBestMove = { _, _ ->
+                // Simulate player pressing undo while Stockfish is thinking
+                engine.undo().getOrThrow()
+                Result.success(
+                    EngineSearchResult(
+                        bestMoveUci = "e7e5",
+                        ponderMoveUci = null,
+                        variations = emptyList(),
+                        rawBestMoveLine = "bestmove e7e5",
+                    ),
+                )
+            },
+        )
+
+        engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-concurrent" },
+            stockfishEngine = mutatingStockfish,
+        )
+
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        engine.submitMove("e2", "e4").getOrThrow()
+
+        val result = engine.requestComputerMove(EngineConfiguration.CLUB)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is StockfishError.SearchCancelled)
+        assertEquals(0, engine.activeGame.value?.currentPly)
+        assertEquals(ChessSide.WHITE, engine.activeGame.value?.position?.turn)
     }
 }

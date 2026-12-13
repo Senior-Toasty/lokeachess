@@ -60,6 +60,12 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
+      - name: Cache Stockfish NNUE networks
+        uses: actions/cache@v4
+        with:
+          path: third_party/stockfish/src/*.nnue
+          key: stockfish-nnue-${{ hashFiles('third_party/stockfish/src/evaluate.h') }}
+
       - name: Run Rust unit tests
         run: cargo test --manifest-path rust/Cargo.toml --locked
 
@@ -68,11 +74,17 @@ jobs:
           chmod +x scripts/build_rust_android.sh
           ./scripts/build_rust_android.sh
 
+      - name: Build Stockfish for Android ABIs
+        run: |
+          chmod +x scripts/build_stockfish_android.sh
+          ./scripts/build_stockfish_android.sh
+
       - name: Verify UniFFI bindings and native libraries
         run: |
           test -f core/rust/build/generated/uniffi/kotlin/com/lokeachess/rust/uniffi/lokeachess_core.kt
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -f "core/rust/src/main/jniLibs/$abi/liblokeachess_core.so"
+            test -f "core/stockfish/src/main/jniLibs/$abi/libstockfish.so"
           done
 
       - name: Set up Gradle
@@ -83,21 +95,24 @@ jobs:
       - name: Run Android unit tests
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
+          LOKEACHESS_REQUIRE_STOCKFISH: "true"
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Run Android lint
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
+          LOKEACHESS_REQUIRE_STOCKFISH: "true"
         run: gradle lintDebug --stacktrace
 
       - name: Build debug APK
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
+          LOKEACHESS_REQUIRE_STOCKFISH: "true"
         run: gradle assembleDebug --stacktrace
 
       - name: Upload debug testing APK
         uses: actions/upload-artifact@v4
         with:
-          name: lokeachess-debug-apk
+          name: Pre release
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

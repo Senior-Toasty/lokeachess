@@ -13,6 +13,11 @@ import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.CoreError
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.rust.PgnHeaderModel
+import com.lokeachess.core.stockfish.EngineConfiguration
+import com.lokeachess.core.stockfish.EngineSearchLimits
+import com.lokeachess.core.stockfish.EngineSearchResult
+import com.lokeachess.core.stockfish.StockfishEngine
+import com.lokeachess.core.stockfish.StockfishError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +99,18 @@ interface ChessGameEngine {
     suspend fun getSettings(): GameSettings
 
     suspend fun saveSettings(settings: GameSettings)
+
+    suspend fun requestComputerMove(
+        config: EngineConfiguration = EngineConfiguration.CLUB,
+    ): Result<EngineMoveOutcome>
+
+    suspend fun analyzeCurrentPosition(
+        limits: EngineSearchLimits,
+    ): Result<EngineSearchResult>
+
+    suspend fun cancelComputerSearch(): Result<Unit>
+
+    suspend fun shutdownEngine()
 }
 
 class LocalChessGameEngine(
@@ -102,6 +119,7 @@ class LocalChessGameEngine(
     timeSource: MonotonicTimeSource,
     private val wallClockMs: () -> Long = { System.currentTimeMillis() },
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val stockfishEngine: StockfishEngine? = null,
 ) : ChessGameEngine {
 
     private val mutex = Mutex()
@@ -575,6 +593,142 @@ class LocalChessGameEngine(
 
     override suspend fun saveSettings(settings: GameSettings) {
         persistence.saveSettings(settings)
+    }
+
+    override suspend fun requestComputerMove(
+        config: EngineConfiguration,
+    ): Result<EngineMoveOutcome> {
+        val engine = stockfishEngine
+            ?: return Result.failure(
+                CoreError.UnsupportedCapability("Stockfish engine is not configured"),
+            )
+
+        val snapshot = mutex.withLock {
+            val current = _activeGame.value
+                ?: return@withLock null to Result.failure<ChessGameState>(
+                    CoreError.InvalidInput("No active game loaded"),
+                )
+            if (current.status != GameStatus.ONGOING) {
+                return@withLock null to Result.failure<ChessGameState>(
+                    CoreError.IllegalMove("Cannot request computer move: game is ${current.status}"),
+                )
+            }
+            val clockNow = clockController.currentSnapshot()
+            if (clockNow.timedOutSide != null) {
+                return@withLock null to Result.failure<ChessGameState>(
+                    CoreError.IllegalMove("${clockNow.timedOutSide.name} ran out of time"),
+                )
+            }
+            (current to clockNow) to null
+        }
+
+        val (captured, failureResult) = snapshot
+        if (captured == null) {
+            return Result.failure(failureResult!!.exceptionOrNull()!!)
+        }
+        val (gameBeforeSearch, clockNow) = captured
+
+        engine.initialize(config).getOrElse { err ->
+            return Result.failure(err)
+        }
+
+        val configuredMoveTimeMs = config.moveTimeMs
+        val effectiveConfig = if (!gameBeforeSearch.clockConfig.isUntimed && configuredMoveTimeMs != null) {
+            val sideRemaining = if (gameBeforeSearch.position.turn == ChessSide.WHITE) {
+                clockNow.whiteRemainingMs
+            } else {
+                clockNow.blackRemainingMs
+            }
+            val cappedMoveMs = if (sideRemaining < configuredMoveTimeMs) {
+                (sideRemaining * 2L / 3L).coerceAtLeast(20L)
+            } else {
+                configuredMoveTimeMs
+            }
+            config.copy(moveTimeMs = cappedMoveMs)
+        } else if (gameBeforeSearch.clockConfig.isUntimed && config.searchDepth == null && configuredMoveTimeMs == null) {
+            config.copy(moveTimeMs = 1_000L)
+        } else {
+            config
+        }
+
+        val searchResult = engine.findBestMove(
+            fen = gameBeforeSearch.position.fen,
+            config = effectiveConfig,
+            clockWhiteMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                clockNow.whiteRemainingMs
+            } else {
+                null
+            },
+            clockBlackMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                clockNow.blackRemainingMs
+            } else {
+                null
+            },
+            clockWhiteIncMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                gameBeforeSearch.clockConfig.incrementMs
+            } else {
+                null
+            },
+            clockBlackIncMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                gameBeforeSearch.clockConfig.incrementMs
+            } else {
+                null
+            },
+        ).getOrElse { err ->
+            return Result.failure(err)
+        }
+
+        // Re-acquire lock and validate Stockfish's UCI move authoritatively through Rust/Shakmaty.
+        return mutex.withLock {
+            val latest = _activeGame.value
+                ?: return@withLock Result.failure(CoreError.InvalidInput("Active game cleared during search"))
+            if (latest.gameId != gameBeforeSearch.gameId ||
+                latest.currentPly != gameBeforeSearch.currentPly ||
+                latest.position.fen != gameBeforeSearch.position.fen
+            ) {
+                return@withLock Result.failure(
+                    StockfishError.SearchCancelled("Game state changed while Stockfish was searching"),
+                )
+            }
+
+            val updatedState = submitMoveLocked(latest) { fen ->
+                rustCore.applyUciMove(fen, searchResult.bestMoveUci)
+            }.getOrElse { err ->
+                return@withLock Result.failure(err)
+            }
+
+            Result.success(
+                EngineMoveOutcome(
+                    gameState = updatedState,
+                    searchResult = searchResult,
+                ),
+            )
+        }
+    }
+
+    override suspend fun analyzeCurrentPosition(
+        limits: EngineSearchLimits,
+    ): Result<EngineSearchResult> {
+        val engine = stockfishEngine
+            ?: return Result.failure(
+                CoreError.UnsupportedCapability("Stockfish engine is not configured"),
+            )
+        val fen = mutex.withLock {
+            _activeGame.value?.position?.fen
+        } ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
+
+        engine.initialize(EngineConfiguration.ANALYSIS_DEFAULT.copy(multiPv = limits.multiPv))
+            .getOrElse { return Result.failure(it) }
+        return engine.analyzePosition(fen = fen, limits = limits)
+    }
+
+    override suspend fun cancelComputerSearch(): Result<Unit> {
+        val engine = stockfishEngine ?: return Result.success(Unit)
+        return engine.cancelSearch()
+    }
+
+    override suspend fun shutdownEngine() {
+        stockfishEngine?.shutdown()
     }
 
     private suspend fun submitMoveLocked(

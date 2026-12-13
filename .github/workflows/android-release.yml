@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   release-build:
@@ -193,6 +193,12 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
+      - name: Cache Stockfish NNUE networks
+        uses: actions/cache@v4
+        with:
+          path: third_party/stockfish/src/*.nnue
+          key: stockfish-nnue-${{ hashFiles('third_party/stockfish/src/evaluate.h') }}
+
       - name: Run Rust unit tests
         run: cargo test --manifest-path rust/Cargo.toml --locked
 
@@ -201,11 +207,17 @@ jobs:
           chmod +x scripts/build_rust_android.sh
           ./scripts/build_rust_android.sh
 
+      - name: Build Stockfish for Android ABIs
+        run: |
+          chmod +x scripts/build_stockfish_android.sh
+          ./scripts/build_stockfish_android.sh
+
       - name: Verify UniFFI bindings and native libraries
         run: |
           test -f core/rust/build/generated/uniffi/kotlin/com/lokeachess/rust/uniffi/lokeachess_core.kt
           for abi in arm64-v8a armeabi-v7a x86_64; do
             test -f "core/rust/src/main/jniLibs/$abi/liblokeachess_core.so"
+            test -f "core/stockfish/src/main/jniLibs/$abi/libstockfish.so"
           done
 
       - name: Set up Gradle
@@ -216,16 +228,19 @@ jobs:
       - name: Run Android release unit tests
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
+          LOKEACHESS_REQUIRE_STOCKFISH: "true"
         run: gradle testReleaseUnitTest --stacktrace
 
       - name: Run Android release lint
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
+          LOKEACHESS_REQUIRE_STOCKFISH: "true"
         run: gradle lintRelease --stacktrace
 
       - name: Build signed release APK
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
+          LOKEACHESS_REQUIRE_STOCKFISH: "true"
           LOKEACHESS_RELEASE_STORE_FILE: ${{ runner.temp }}/lokeachess-release.keystore
           LOKEACHESS_RELEASE_STORE_PASSWORD: ${{ steps.release_keystore.outputs.store_password }}
           LOKEACHESS_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -245,13 +260,28 @@ jobs:
             echo "Error: Release APK must not be signed with the Android Debug certificate." >&2
             exit 1
           fi
+          mkdir -p "${{ runner.temp }}/release-assets"
+          cp "$RELEASE_APK" "${{ runner.temp }}/release-assets/Release"
 
-      - name: Upload signed release APK
+      - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lokeachess-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: Release
+          path: ${{ runner.temp }}/release-assets/Release
           if-no-files-found: error
+
+      - name: Attach signed APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          ASSET="${{ runner.temp }}/release-assets/Release"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --title "Lokeachess $TAG" --generate-notes
+          fi
 
       - name: Clean up temporary release keystore
         if: always()

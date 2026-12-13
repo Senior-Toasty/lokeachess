@@ -8,6 +8,9 @@ import com.lokeachess.core.chess.game.LocalChessGameEngine
 import com.lokeachess.core.database.LokeachessDatabaseFactory
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.createChessCoreGateway
+import com.lokeachess.core.stockfish.AndroidStockfishBinaryLocator
+import com.lokeachess.core.stockfish.ProcessStockfishEngine
+import com.lokeachess.core.stockfish.StockfishEngine
 
 /**
  * Manual dependency container for application-scoped backend services.
@@ -15,6 +18,9 @@ import com.lokeachess.core.rust.createChessCoreGateway
 class AppContainer(
     applicationContext: Context? = null,
     val chessCoreGateway: ChessCoreGateway = createChessCoreGateway(),
+    val stockfishEngine: StockfishEngine? = applicationContext?.let { ctx ->
+        ProcessStockfishEngine(binaryLocator = AndroidStockfishBinaryLocator(ctx))
+    },
 ) {
     val gamePersistenceStore: GamePersistenceStore? by lazy {
         applicationContext?.let { LokeachessDatabaseFactory.createPersistenceStore(it) }
@@ -26,6 +32,7 @@ class AppContainer(
                 rustCore = chessCoreGateway,
                 persistence = store,
                 timeSource = AndroidMonotonicTimeSource(),
+                stockfishEngine = stockfishEngine,
             )
         }
     }

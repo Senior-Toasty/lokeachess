@@ -7,6 +7,17 @@ import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.stockfish.EngineSearchResult
+
+enum class OpponentMode {
+    LOCAL_TWO_PLAYER,
+    COMPUTER_STOCKFISH,
+}
+
+data class EngineMoveOutcome(
+    val gameState: ChessGameState,
+    val searchResult: EngineSearchResult,
+)
 
 enum class GameStatus {
     ONGOING,

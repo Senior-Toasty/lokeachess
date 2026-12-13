@@ -23,6 +23,7 @@ android {
 
 dependencies {
     api(project(":core:rust"))
+    api(project(":core:stockfish"))
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

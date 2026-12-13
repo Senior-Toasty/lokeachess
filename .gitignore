@@ -9,3 +9,11 @@ target/
 .idea/
 *.iml
 core/rust/src/main/jniLibs/
+core/stockfish/src/main/jniLibs/
+third_party/stockfish/src/*.nnue
+third_party/stockfish/src/*.o
+third_party/stockfish/src/syzygy/*.o
+third_party/stockfish/src/nnue/*.o
+third_party/stockfish/src/nnue/features/*.o
+third_party/stockfish/src/.depend
+third_party/stockfish/src/stockfish
