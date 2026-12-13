@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties and replace every value locally.
+# Never commit android/key.properties or any keystore file.
+# Use an absolute path to your private keystore file.
+storeFile=/absolute/path/to/lokeachess-release.jks
+storePassword=REPLACE_WITH_YOUR_KEYSTORE_PASSWORD
+keyAlias=lokeachess-release
+keyPassword=REPLACE_WITH_YOUR_KEY_PASSWORD
