@@ -628,6 +628,7 @@ class LocalChessGameEngineTest {
         assertEquals("g1f3", evalResult.bestMoveUci)
         assertEquals(2, engine.activeGame.value?.currentPly)
 
+        stubStockfish.cancelCalls = 0
         engine.cancelComputerSearch().getOrThrow()
         assertEquals(1, stubStockfish.cancelCalls)
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -389,6 +390,7 @@ class ProcessStockfishEngine(
         }
     }
 
+    @OptIn(InternalCoroutinesApi::class)
     private suspend fun executeSearchLocked(
         transport: StockfishTransport,
         fen: String,
@@ -427,7 +429,11 @@ class ProcessStockfishEngine(
         isSearching.set(true)
         _lifecycleState.value = EngineLifecycleState.SEARCHING
 
-        val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+        // The blocking read cannot complete when the job is cancelled, so the
+        // stop/close handler must run as soon as cancellation starts.
+        val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion(
+            onCancelling = true,
+        ) { cause ->
             if (cause is CancellationException) {
                 cancelRequested.set(true)
                 searchState.cancelRequested.set(true)

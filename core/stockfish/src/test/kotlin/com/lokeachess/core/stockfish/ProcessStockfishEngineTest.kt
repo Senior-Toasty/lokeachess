@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -266,7 +267,7 @@ class ProcessStockfishEngineTest {
     }
 
     @Test
-    fun cancelSearchWhenStopIsIgnoredUnblocksAfterGraceTimeoutAndRecovers() = runTest {
+    fun cancelSearchWhenStopIsIgnoredUnblocksAfterGraceTimeoutAndRecovers() = runBlocking {
         val exe = createDummyExecutable()
         val goStarted = CompletableDeferred<Unit>()
         val stopCount = AtomicInteger(0)
@@ -329,7 +330,7 @@ class ProcessStockfishEngineTest {
     }
 
     @Test
-    fun coroutineCancellationSendsStopOnceOffCallerThreadAndDoesNotHang() = runTest {
+    fun coroutineCancellationSendsStopOnceOffCallerThreadAndDoesNotHang() = runBlocking {
         val exe = createDummyExecutable()
         val goStarted = CompletableDeferred<Unit>()
         val stopSentDeferred = CompletableDeferred<String>()
@@ -378,7 +379,7 @@ class ProcessStockfishEngineTest {
     }
 
     @Test
-    fun shutdownMidSearchWhenStopIsIgnoredDoesNotHang() = runTest {
+    fun shutdownMidSearchWhenStopIsIgnoredDoesNotHang() = runBlocking {
         val exe = createDummyExecutable()
         val goStarted = CompletableDeferred<Unit>()
 
