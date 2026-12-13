@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../core/assets/palette_catalog_loader.dart';
 import '../core/bridge/rust_bridge_service.dart';
