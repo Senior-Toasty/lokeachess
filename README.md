@@ -1,3 +1,3 @@
 # Lokeachess
 
-Chess for two. Download the APK from Releases.
+Start with HANDOFF.md.
