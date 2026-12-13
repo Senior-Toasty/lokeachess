@@ -1,0 +1,164 @@
+name: Android Release CI
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Approved release version tag (e.g., v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-build:
+    name: Verify, Sign, and Publish Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 2a. Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: 2b. Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 2c. Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;27.0.12077973'
+
+      - name: 2d. Set up Rust and Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          components: clippy
+
+      - name: 2e. Install Rust Android build tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: 2f. Install flutter_rust_bridge_codegen
+        run: cargo install flutter_rust_bridge_codegen --version 2.9.0 --locked
+
+      - name: 3. Resolve dependencies
+        run: |
+          flutter pub get
+          cargo fetch --manifest-path rust/Cargo.toml
+
+      - name: Generate bridge bindings and compile Rust release libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+        run: |
+          chmod +x scripts/generate_bridge.sh scripts/build_rust_android.sh
+          ./scripts/generate_bridge.sh
+          ./scripts/build_rust_android.sh release
+
+      - name: 4. Run Flutter analysis and Rust lint
+        run: |
+          flutter analyze --fatal-infos
+          cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+
+      - name: 5. Run automated tests
+        run: |
+          cargo test --manifest-path rust/Cargo.toml
+          flutter test
+
+      - name: 6. Compile the release application
+        run: |
+          flutter build apk --release \
+            --dart-define=APP_ENV=prod \
+            --dart-define=ENABLE_VERBOSE_LOGS=false
+
+      - name: 7. Retrieve protected signing credentials
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set +x
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
+            echo "::error::Missing required release signing secrets."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+          chmod 600 "${RUNNER_TEMP}/release.keystore"
+
+      - name: 8. Sign the release APK
+        shell: bash
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set +x
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+          UNSIGNED_APK=""
+          if [[ -f "build/app/outputs/flutter-apk/app-release.apk" ]]; then
+            UNSIGNED_APK="build/app/outputs/flutter-apk/app-release.apk"
+          elif [[ -f "build/app/outputs/apk/release/app-release-unsigned.apk" ]]; then
+            UNSIGNED_APK="build/app/outputs/apk/release/app-release-unsigned.apk"
+          else
+            echo "::error::Compiled release APK not found."
+            exit 1
+          fi
+
+          ALIGNED_APK="${RUNNER_TEMP}/lokeachess-aligned.apk"
+          SIGNED_APK="build/app/outputs/flutter-apk/lokeachess-release-signed.apk"
+
+          "${BUILD_TOOLS}/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks "${RUNNER_TEMP}/release.keystore" \
+            --ks-pass env:KEYSTORE_PASS \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass env:KEY_PASS \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+      - name: 9. Verify release signing
+        shell: bash
+        run: |
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+          SIGNED_APK="build/app/outputs/flutter-apk/lokeachess-release-signed.apk"
+          VERIFY_OUTPUT="$("${BUILD_TOOLS}/apksigner" verify --verbose --print-certs "$SIGNED_APK")"
+          echo "$VERIFY_OUTPUT"
+          if echo "$VERIFY_OUTPUT" | grep -qi "CN=Android Debug"; then
+            echo "::error::Release APK must not be signed with the Android Debug certificate."
+            exit 1
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/release.keystore" "${RUNNER_TEMP}/lokeachess-aligned.apk"
+
+      - name: 10a. Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lokeachess-release-apk
+          path: build/app/outputs/flutter-apk/lokeachess-release-signed.apk
+          if-no-files-found: error
+
+      - name: 10b. Publish signed release artifact
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: Lokeachess ${{ github.event.inputs.release_tag || github.ref_name }}
+          prerelease: false
+          files: build/app/outputs/flutter-apk/lokeachess-release-signed.apk

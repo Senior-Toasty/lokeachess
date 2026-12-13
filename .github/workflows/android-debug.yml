@@ -1,0 +1,102 @@
+name: Android Debug CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'phase-*'
+      - 'feat/**'
+      - 'fix/**'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  debug-build:
+    name: Analyze, Test, and Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: 3. Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;27.0.12077973'
+
+      - name: 4. Set up Rust and Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          components: clippy
+
+      - name: Install Rust Android build tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Install flutter_rust_bridge_codegen
+        run: cargo install flutter_rust_bridge_codegen --version 2.9.0 --locked
+
+      - name: 5. Resolve dependencies
+        run: |
+          flutter pub get
+          cargo fetch --manifest-path rust/Cargo.toml
+
+      - name: Generate bridge bindings and compile Rust Android libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+        run: |
+          chmod +x scripts/generate_bridge.sh scripts/build_rust_android.sh
+          ./scripts/generate_bridge.sh
+          ./scripts/build_rust_android.sh debug
+
+      - name: 6. Run Flutter analysis and Rust lint
+        run: |
+          flutter analyze --fatal-infos
+          cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+
+      - name: 7. Run automated tests
+        run: |
+          cargo test --manifest-path rust/Cargo.toml
+          flutter test
+
+      - name: 8. Compile Android debug APK
+        run: |
+          flutter build apk --debug \
+            --dart-define=APP_ENV=dev \
+            --dart-define=ENABLE_VERBOSE_LOGS=true
+
+      - name: 9a. Upload testing APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lokeachess-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+      - name: 9b. Publish testing APK as GitHub pre-release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug-${{ github.run_number }}
+          name: Debug Testing Build #${{ github.run_number }}
+          body: Automated debug testing APK from `${{ github.ref_name }}` (`${{ github.sha }}`). Uses standard debug signing.
+          prerelease: true
+          files: build/app/outputs/flutter-apk/app-debug.apk

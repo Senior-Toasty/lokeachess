@@ -17,6 +17,21 @@
 15. Report incomplete work and known issues honestly.
 16. Do not claim a build passed without actually running it.
 
+## Team division of responsibilities
+
+- **ChatGPT (Architect & Project Coordinator)**: architecture and planning, development prompts, task coordination, reviewing agent reports, verifying completed work, managing phase progression.
+- **OpenHands (UI/UX Engineer)**: Flutter UI implementation, Google Stitch design implementation, screens and widgets, themes and visual consistency, responsive layouts, UI animations.
+- **Gem (Backend & Engineering Lead)**: Flutter foundation, Rust integration, Android configuration, application architecture, dependencies, backend logic, database infrastructure, automated testing, CI/CD, debug and release builds, signing configuration, build troubleshooting.
+- **Google AI Studio**: research and design reviews only; must not push repository changes.
+
+## Git workflow rules
+
+- Always work on a dedicated feature branch.
+- Never push directly to `main`.
+- Keep changes focused and scoped to the active phase.
+- Open a pull request with a clear summary of changes, test results, and build results.
+- Never merge your own pull request without approval.
+
 ## Release security rules
 
 - Never expose signing passwords.

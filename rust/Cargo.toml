@@ -1,0 +1,18 @@
+[package]
+name = "lokeachess_rust"
+version = "0.1.0"
+edition = "2021"
+description = "Computational core for Lokeachess, bridged to Flutter via flutter_rust_bridge."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.9.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
