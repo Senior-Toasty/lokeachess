@@ -21,12 +21,12 @@ Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle K
 
 ## Data
 - `assets/themes/palettes.json`: 340 palettes (name, category, primary, accent, background, surface, text)
-- `assets/data/puzzles.db`: SQLite, 50,000 puzzles (puzzles, themes, puzzle_themes) — NOTE: not present in this imported AI Studio workspace; verify presence on GitHub `main`/branch before Phase 4
+- `assets/data/puzzles.db`: SQLite, 50,000 puzzles (puzzles, themes, puzzle_themes) — exists in `Senior-Toasty/lokeachess` on GitHub (omitted from the AI Studio container import snapshot; do not recreate, delete, or replace it)
 - `assets/data/chess_openings.db`: SQLite, 3,690 named openings (eco, name, pgn, uci, epd). Names and moves only, no game statistics.
 
 ## Known issues and open points
 - 50,000 puzzles is not unlimited (the Lichess puzzle database is CC0).
-- `assets/data/puzzles.db` was absent in the imported AI Studio container snapshot and must be verified in the GitHub repository.
+- The AI Studio container snapshot did not include `.git` or `assets/data/puzzles.db` (and unauthenticated GitHub API access to the private `Senior-Toasty/lokeachess` repo returns HTTP 404), though the owner confirmed `assets/data/puzzles.db` already exists in the GitHub repository's `assets/data/`.
 - Explorer statistics need the Lichess API, which requires a login token.
 - shakmaty (Rust chess rules) and Stockfish are GPL-3.0. Sharing the app means sharing source under GPL.
 - The data files came from a Lichess Mobile based project (GPL-3.0). Do not copy its code.
