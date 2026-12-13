@@ -1,2 +1,3 @@
-# lokeachess
-Chess for two
+# Lokeachess
+
+Chess for two. Download the APK from Releases.
