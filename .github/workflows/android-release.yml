@@ -91,6 +91,25 @@ jobs:
           echo "Keystore size: $(wc -c < "$KEYSTORE_PATH") bytes"
           echo "Keystore header: $(head -c 8 "$KEYSTORE_PATH" | od -An -tx1 | tr -d ' \n')"
 
+          HEADER_HEX="$(head -c 4 "$KEYSTORE_PATH" | od -An -tx1 | tr -d ' \n')"
+          DER_LENGTH=0
+          case "$HEADER_HEX" in
+            3082*)
+              DER_LENGTH=$((16#${HEADER_HEX:4:4} + 4))
+              ;;
+            3081*)
+              DER_LENGTH=$((16#${HEADER_HEX:4:2} + 3))
+              ;;
+          esac
+          if (( DER_LENGTH > 0 )); then
+            ACTUAL_BYTES="$(wc -c < "$KEYSTORE_PATH")"
+            echo "DER declares $DER_LENGTH bytes; decoded file has $ACTUAL_BYTES bytes."
+            if (( ACTUAL_BYTES < DER_LENGTH )); then
+              echo "Error: decoded keystore is truncated by $((DER_LENGTH - ACTUAL_BYTES)) bytes. Re-upload the complete base64 output of 'base64 -w0 <keystore>' to the ANDROID_KEYSTORE_BASE64 secret." >&2
+              exit 1
+            fi
+          fi
+
           STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
           if ! keystore_opens "$KEYSTORE_PATH" "$STORE_PASSWORD"; then
             TRIMMED_STORE_PASSWORD="$(trim "$ANDROID_KEYSTORE_PASSWORD")"
