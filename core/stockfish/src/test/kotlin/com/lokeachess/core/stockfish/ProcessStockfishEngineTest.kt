@@ -1,16 +1,22 @@
 package com.lokeachess.core.stockfish
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProcessStockfishEngineTest {
@@ -257,5 +263,206 @@ class ProcessStockfishEngineTest {
             config = EngineConfiguration.CLUB,
         ).getOrThrow()
         assertEquals("g1f3", recoveredMove.bestMoveUci)
+    }
+
+    @Test
+    fun cancelSearchWhenStopIsIgnoredUnblocksAfterGraceTimeoutAndRecovers() = runTest {
+        val exe = createDummyExecutable()
+        val goStarted = CompletableDeferred<Unit>()
+        val stopCount = AtomicInteger(0)
+        var spawnCount = 0
+
+        val factory = object : StockfishTransportFactory {
+            override fun open(executablePath: String): StockfishTransport {
+                spawnCount += 1
+                val index = spawnCount
+                return ScriptedTransport { cmd, t ->
+                    when {
+                        cmd == "uci" -> t.emit("id name Stockfish 17.1", "uciok")
+                        cmd == "isready" -> t.emit("readyok")
+                        cmd.startsWith("go ") -> {
+                            if (index == 1) {
+                                goStarted.complete(Unit)
+                            } else {
+                                t.emit("bestmove d2d4")
+                            }
+                        }
+                        cmd == "stop" -> {
+                            stopCount.incrementAndGet()
+                            // Intentionally ignore stop: never emit bestmove
+                        }
+                    }
+                }
+            }
+        }
+
+        val engine = ProcessStockfishEngine(
+            binaryLocator = ExplicitStockfishBinaryLocator(exe),
+            transportFactory = factory,
+            stopGraceTimeoutMs = 100L,
+        )
+
+        engine.initialize(EngineConfiguration.CLUB).getOrThrow()
+        val searchJob = async {
+            engine.findBestMove(
+                fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                config = EngineConfiguration.CLUB,
+            )
+        }
+        goStarted.await()
+        engine.cancelSearch().getOrThrow()
+        engine.cancelSearch().getOrThrow()
+
+        val cancelledResult = withTimeout(5_000L) { searchJob.await() }
+        assertTrue(cancelledResult.isFailure)
+        assertTrue(cancelledResult.exceptionOrNull() is StockfishError.SearchCancelled)
+        assertEquals(1, stopCount.get())
+        assertEquals(EngineLifecycleState.STOPPED, engine.lifecycleState.value)
+
+        // Fresh initialize() spawns a clean transport after forced close
+        engine.initialize(EngineConfiguration.CLUB).getOrThrow()
+        val recovered = engine.findBestMove(
+            fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            config = EngineConfiguration.CLUB,
+        ).getOrThrow()
+        assertEquals("d2d4", recovered.bestMoveUci)
+    }
+
+    @Test
+    fun coroutineCancellationSendsStopOnceOffCallerThreadAndDoesNotHang() = runTest {
+        val exe = createDummyExecutable()
+        val goStarted = CompletableDeferred<Unit>()
+        val stopSentDeferred = CompletableDeferred<String>()
+        val stopCount = AtomicInteger(0)
+
+        val factory = object : StockfishTransportFactory {
+            override fun open(executablePath: String): StockfishTransport =
+                ScriptedTransport { cmd, t ->
+                    when {
+                        cmd == "uci" -> t.emit("id name Stockfish 17.1", "uciok")
+                        cmd == "isready" -> t.emit("readyok")
+                        cmd.startsWith("go ") -> goStarted.complete(Unit)
+                        cmd == "stop" -> {
+                            stopCount.incrementAndGet()
+                            stopSentDeferred.complete(Thread.currentThread().name)
+                            // Intentionally ignore stop to verify grace timeout unblocks
+                        }
+                    }
+                }
+        }
+
+        val engine = ProcessStockfishEngine(
+            binaryLocator = ExplicitStockfishBinaryLocator(exe),
+            transportFactory = factory,
+            ioDispatcher = Dispatchers.IO,
+            stopGraceTimeoutMs = 100L,
+        )
+
+        engine.initialize(EngineConfiguration.CLUB).getOrThrow()
+        val callerThreadName = Thread.currentThread().name
+        val searchJob = launch {
+            engine.findBestMove(
+                fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                config = EngineConfiguration.CLUB,
+            )
+        }
+        goStarted.await()
+
+        withTimeout(5_000L) {
+            searchJob.cancelAndJoin()
+        }
+        val stopThreadName = withTimeout(5_000L) { stopSentDeferred.await() }
+
+        assertEquals(1, stopCount.get())
+        assertNotEquals(callerThreadName, stopThreadName)
+    }
+
+    @Test
+    fun shutdownMidSearchWhenStopIsIgnoredDoesNotHang() = runTest {
+        val exe = createDummyExecutable()
+        val goStarted = CompletableDeferred<Unit>()
+
+        val factory = object : StockfishTransportFactory {
+            override fun open(executablePath: String): StockfishTransport =
+                ScriptedTransport { cmd, t ->
+                    when {
+                        cmd == "uci" -> t.emit("id name Stockfish 17.1", "uciok")
+                        cmd == "isready" -> t.emit("readyok")
+                        cmd.startsWith("go ") -> goStarted.complete(Unit)
+                        // Intentionally ignore stop
+                    }
+                }
+        }
+
+        val engine = ProcessStockfishEngine(
+            binaryLocator = ExplicitStockfishBinaryLocator(exe),
+            transportFactory = factory,
+            stopGraceTimeoutMs = 100L,
+        )
+
+        engine.initialize(EngineConfiguration.CLUB).getOrThrow()
+        val searchJob = launch {
+            engine.findBestMove(
+                fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                config = EngineConfiguration.CLUB,
+            )
+        }
+        goStarted.await()
+
+        withTimeout(5_000L) {
+            engine.shutdown()
+            searchJob.join()
+        }
+        assertEquals(EngineLifecycleState.STOPPED, engine.lifecycleState.value)
+    }
+
+    @Test
+    fun searchIgnoresMalformedInfoLinesAndRejectsMalformedBestMove() = runTest {
+        val exe = createDummyExecutable()
+        val searchIndex = AtomicInteger(0)
+
+        val factory = object : StockfishTransportFactory {
+            override fun open(executablePath: String): StockfishTransport =
+                ScriptedTransport { cmd, t ->
+                    when {
+                        cmd == "uci" -> t.emit("id name Stockfish 17.1", "uciok")
+                        cmd == "isready" -> t.emit("readyok")
+                        cmd.startsWith("go ") -> {
+                            if (searchIndex.incrementAndGet() == 1) {
+                                t.emit(
+                                    "info depth 12 multipv 0 score cp 99 pv e2e4",
+                                    "info depth 12 multipv 3 score cp 50 pv d2d4",
+                                    "info depth 12 multipv 1 score cp 20 pv not_a_move",
+                                    "info depth 12 multipv 1 score cp 32 pv e2e4 e7e5",
+                                    "bestmove e2e4 ponder e7e5",
+                                )
+                            } else {
+                                t.emit("bestmove garbage_token")
+                            }
+                        }
+                    }
+                }
+        }
+
+        val engine = ProcessStockfishEngine(
+            binaryLocator = ExplicitStockfishBinaryLocator(exe),
+            transportFactory = factory,
+        )
+        engine.initialize(EngineConfiguration.CLUB).getOrThrow()
+
+        val validAnalysis = engine.analyzePosition(
+            fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            limits = EngineSearchLimits(depth = 12, multiPv = 1),
+        ).getOrThrow()
+        assertEquals("e2e4", validAnalysis.bestMoveUci)
+        assertEquals(1, validAnalysis.variations.size)
+        assertEquals(EngineScore.Centipawns(32), validAnalysis.primaryVariation?.score)
+
+        val malformedResult = engine.analyzePosition(
+            fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            limits = EngineSearchLimits(depth = 12, multiPv = 1),
+        )
+        assertTrue(malformedResult.isFailure)
+        assertTrue(malformedResult.exceptionOrNull() is StockfishError.InvalidResponse)
     }
 }

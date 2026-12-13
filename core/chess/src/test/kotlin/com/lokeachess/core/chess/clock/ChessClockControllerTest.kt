@@ -116,4 +116,22 @@ class ChessClockControllerTest {
         timeSource.nowMs = 999_999L
         assertNull(clock.currentSnapshot().timedOutSide)
     }
+
+    @Test
+    fun restoreWithBothClocksExpiredPrioritizesTurnSide() {
+        val clock = ChessClockController(
+            timeSource = FakeMonotonicTimeSource(0L),
+            initialConfig = ChessClockConfig.BLITZ_5_0,
+        )
+
+        val snap = clock.restore(
+            newConfig = ChessClockConfig.BLITZ_5_0,
+            whiteMs = 0L,
+            blackMs = 0L,
+            turnSide = ChessSide.BLACK,
+            shouldRun = true,
+        )
+        assertEquals(ChessSide.BLACK, snap.timedOutSide)
+        assertFalse(snap.isRunning)
+    }
 }

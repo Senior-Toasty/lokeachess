@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -131,9 +132,21 @@ class ProcessStockfishEngine(
     private val stopGraceTimeoutMs: Long = 1_500L,
 ) : StockfishEngine {
 
+    private class ActiveSearchState(
+        val transport: StockfishTransport,
+        val cancelRequested: AtomicBoolean = AtomicBoolean(false),
+        val timedOut: AtomicBoolean = AtomicBoolean(false),
+        val stopSent: AtomicBoolean = AtomicBoolean(false),
+        val bestMoveSeen: AtomicBoolean = AtomicBoolean(false),
+        val finished: AtomicBoolean = AtomicBoolean(false),
+        val graceJob: AtomicReference<Job?> = AtomicReference(null),
+    )
+
     private val sessionMutex = Mutex()
     private val writeLock = Any()
     private val activeTransport = AtomicReference<StockfishTransport?>(null)
+    private val activeSearch = AtomicReference<ActiveSearchState?>(null)
+    private val stopScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val isSearching = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
 
@@ -151,8 +164,13 @@ class ProcessStockfishEngine(
                 if (existing != null && existing.isAlive && existingInfo != null &&
                     _lifecycleState.value == EngineLifecycleState.READY
                 ) {
-                    applyConfigIfNeededLocked(existing, config)
-                    return@withLock Result.success(existingInfo)
+                    val reconfigResult = runCatching {
+                        applyConfigIfNeededLocked(existing, config)
+                    }
+                    if (reconfigResult.isSuccess) {
+                        return@withLock Result.success(existingInfo)
+                    }
+                    resetClosedTransportLocked()
                 }
 
                 closeTransportLocked(sendQuit = false)
@@ -337,26 +355,28 @@ class ProcessStockfishEngine(
     }
 
     override suspend fun cancelSearch(): Result<Unit> = withContext(ioDispatcher) {
-        val transport = activeTransport.get() ?: return@withContext Result.success(Unit)
-        if (!isSearching.get()) {
+        val search = activeSearch.get() ?: return@withContext Result.success(Unit)
+        if (search.finished.get() || !isSearching.get()) {
             return@withContext Result.success(Unit)
         }
         cancelRequested.set(true)
-        try {
-            sendCommandLocked(transport, "stop")
+        search.cancelRequested.set(true)
+        val sendFailure = sendStopOnce(search)
+        scheduleStopGraceClose(search)
+        if (sendFailure != null) {
+            Result.failure(toStockfishError(sendFailure))
+        } else {
             Result.success(Unit)
-        } catch (t: Throwable) {
-            Result.failure(toStockfishError(t))
         }
     }
 
     override suspend fun shutdown() {
         withContext(NonCancellable + ioDispatcher) {
-            if (isSearching.get()) {
+            activeSearch.get()?.let { search ->
                 cancelRequested.set(true)
-                activeTransport.get()?.let { transport ->
-                    runCatching { sendCommandLocked(transport, "stop") }
-                }
+                search.cancelRequested.set(true)
+                sendStopOnce(search)
+                scheduleStopGraceClose(search)
             }
             sessionMutex.withLock {
                 closeTransportLocked(sendQuit = true)
@@ -401,15 +421,20 @@ class ProcessStockfishEngine(
         val searchBudgetMs = computeReadTimeoutMs(limits)
         val pvByIndex = linkedMapOf<Int, PrincipalVariation>()
 
+        val searchState = ActiveSearchState(transport = transport)
+        activeSearch.set(searchState)
         cancelRequested.set(false)
         isSearching.set(true)
         _lifecycleState.value = EngineLifecycleState.SEARCHING
 
-        val searchTimedOut = AtomicBoolean(false)
         val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
             if (cause is CancellationException) {
                 cancelRequested.set(true)
-                runCatching { sendCommandLocked(transport, "stop") }
+                searchState.cancelRequested.set(true)
+                stopScope.launch {
+                    sendStopOnce(searchState)
+                    scheduleStopGraceClose(searchState)
+                }
             }
         }
 
@@ -420,17 +445,24 @@ class ProcessStockfishEngine(
             val bestMove = withBlockingReadWatchdog(
                 timeoutMs = searchBudgetMs,
                 onTimeout = {
-                    searchTimedOut.set(true)
-                    runCatching { sendCommandLocked(transport, "stop") }
+                    searchState.timedOut.set(true)
+                    sendStopOnce(searchState)
+                    delay(stopGraceTimeoutMs)
+                    if (!searchState.finished.get()) {
+                        runCatching { transport.close() }
+                    }
                 },
             ) {
                 while (true) {
                     val line = readLineOrFail(transport)
                     when (val msg = UciProtocolCodec.parseLine(line)) {
                         is UciMessage.InfoPv -> {
-                            pvByIndex[msg.pv.multiPvIndex] = msg.pv
+                            if (msg.pv.multiPvIndex in 1..limits.multiPv) {
+                                pvByIndex[msg.pv.multiPvIndex] = msg.pv
+                            }
                         }
                         is UciMessage.BestMove -> {
+                            searchState.bestMoveSeen.set(true)
                             return@withBlockingReadWatchdog msg
                         }
                         else -> Unit
@@ -440,10 +472,10 @@ class ProcessStockfishEngine(
                 null
             }
 
-            if (searchTimedOut.get() || bestMove == null) {
+            if (searchState.timedOut.get() || bestMove == null) {
                 withContext(NonCancellable) {
                     if (bestMove == null) {
-                        drainOrResetAfterStopLocked(transport)
+                        drainOrResetAfterStopLocked(searchState)
                     } else if (transport.isAlive) {
                         _lifecycleState.value = EngineLifecycleState.READY
                     }
@@ -453,7 +485,7 @@ class ProcessStockfishEngine(
                 )
             }
 
-            if (cancelRequested.get()) {
+            if (searchState.cancelRequested.get() || cancelRequested.get()) {
                 _lifecycleState.value = EngineLifecycleState.READY
                 return Result.failure(StockfishError.SearchCancelled())
             }
@@ -483,13 +515,30 @@ class ProcessStockfishEngine(
         } catch (ce: CancellationException) {
             withContext(NonCancellable) {
                 cancelRequested.set(true)
-                drainOrResetAfterStopLocked(transport)
+                searchState.cancelRequested.set(true)
+                drainOrResetAfterStopLocked(searchState)
             }
             throw ce
         } catch (t: Throwable) {
+            if (searchState.timedOut.get()) {
+                resetClosedTransportLocked()
+                return Result.failure(
+                    StockfishError.SearchTimedOut("Stockfish search exceeded ${searchBudgetMs}ms"),
+                )
+            }
+            if (searchState.cancelRequested.get()) {
+                resetClosedTransportLocked()
+                if (currentCoroutineContext()[Job]?.isCancelled == true) {
+                    throw CancellationException("Stockfish search was cancelled", t)
+                }
+                return Result.failure(StockfishError.SearchCancelled())
+            }
             handleTransportFailureLocked(t)
             return Result.failure(toStockfishError(t))
         } finally {
+            searchState.finished.set(true)
+            searchState.graceJob.getAndSet(null)?.cancel()
+            activeSearch.compareAndSet(searchState, null)
             cancelHook?.dispose()
             isSearching.set(false)
             cancelRequested.set(false)
@@ -547,8 +596,50 @@ class ProcessStockfishEngine(
         }
     }
 
-    private suspend fun drainOrResetAfterStopLocked(transport: StockfishTransport) {
-        runCatching { sendCommandLocked(transport, "stop") }
+    private fun sendStopOnce(search: ActiveSearchState): Throwable? {
+        if (search.finished.get()) return null
+        if (!search.stopSent.compareAndSet(false, true)) return null
+        return runCatching { sendCommandLocked(search.transport, "stop") }.exceptionOrNull()
+    }
+
+    private fun scheduleStopGraceClose(search: ActiveSearchState) {
+        if (search.finished.get()) return
+        val job = stopScope.launch(Dispatchers.Default) {
+            delay(stopGraceTimeoutMs)
+            if (!search.finished.get()) {
+                runCatching { search.transport.close() }
+            }
+        }
+        if (!search.graceJob.compareAndSet(null, job)) {
+            job.cancel()
+        } else if (search.finished.get()) {
+            search.graceJob.getAndSet(null)?.cancel()
+        }
+    }
+
+    private fun resetClosedTransportLocked() {
+        closeTransportLocked(sendQuit = false)
+        activeInfo = null
+        appliedConfig = null
+        _lifecycleState.value = EngineLifecycleState.STOPPED
+    }
+
+    private suspend fun drainOrResetAfterStopLocked(searchState: ActiveSearchState) {
+        val transport = searchState.transport
+        if (searchState.bestMoveSeen.get()) {
+            if (transport.isAlive) {
+                _lifecycleState.value = EngineLifecycleState.READY
+            } else {
+                resetClosedTransportLocked()
+            }
+            return
+        }
+        if (!transport.isAlive) {
+            resetClosedTransportLocked()
+            return
+        }
+
+        sendStopOnce(searchState)
         val drainTimedOut = AtomicBoolean(false)
         val drained = runCatching {
             withBlockingReadWatchdog(
@@ -561,6 +652,7 @@ class ProcessStockfishEngine(
                 while (true) {
                     val line = transport.readLine() ?: return@withBlockingReadWatchdog false
                     if (UciProtocolCodec.parseLine(line) is UciMessage.BestMove) {
+                        searchState.bestMoveSeen.set(true)
                         return@withBlockingReadWatchdog true
                     }
                 }
@@ -572,16 +664,13 @@ class ProcessStockfishEngine(
         if (!drainTimedOut.get() && drained && transport.isAlive) {
             _lifecycleState.value = EngineLifecycleState.READY
         } else {
-            closeTransportLocked(sendQuit = false)
-            activeInfo = null
-            appliedConfig = null
-            _lifecycleState.value = EngineLifecycleState.STOPPED
+            resetClosedTransportLocked()
         }
     }
 
     private suspend fun <T> withBlockingReadWatchdog(
         timeoutMs: Long,
-        onTimeout: () -> Unit,
+        onTimeout: suspend () -> Unit,
         block: suspend CoroutineScope.() -> T,
     ): T = coroutineScope {
         val watchdog = launch(Dispatchers.Default) {

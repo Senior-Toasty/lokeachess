@@ -1,0 +1,184 @@
+package com.lokeachess.core.database.catalog
+
+import android.content.Context
+import android.database.Cursor
+import com.lokeachess.core.chess.catalog.OpeningCatalog
+import com.lokeachess.core.chess.catalog.OpeningEntry
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import java.io.Closeable
+import java.io.File
+
+/**
+ * Read-only accessor for `assets/data/chess_openings.db` using its existing schema:
+ * `openings(eco TEXT, name TEXT, pgn TEXT, uci TEXT, epd TEXT)`.
+ */
+class SqliteOpeningCatalog private constructor(
+    private val opener: ReadOnlyAssetDatabaseOpener,
+) : OpeningCatalog, Closeable {
+
+    constructor(
+        context: Context,
+        assetPath: String = DEFAULT_ASSET_PATH,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(
+        ReadOnlyAssetDatabaseOpener(
+            context = context.applicationContext,
+            assetPath = assetPath,
+            ioDispatcher = ioDispatcher,
+        ),
+    )
+
+    constructor(
+        databaseFile: File,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(
+        ReadOnlyAssetDatabaseOpener(
+            directFile = databaseFile,
+            ioDispatcher = ioDispatcher,
+        ),
+    )
+
+    override suspend fun searchOpenings(
+        query: String,
+        limit: Int,
+    ): Result<List<OpeningEntry>> {
+        val safeLimit = limit.coerceIn(1, MAX_LIMIT)
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            return opener.withReadableDatabase { db ->
+                db.rawQuery(
+                    "SELECT eco, name, pgn, uci, epd FROM openings ORDER BY eco ASC, name ASC LIMIT ?",
+                    arrayOf(safeLimit.toString()),
+                ).use { cursor ->
+                    readEntries(cursor)
+                }
+            }
+        }
+
+        val escaped = "%${ReadOnlyAssetDatabaseOpener.escapeLikePattern(trimmed)}%"
+        return opener.withReadableDatabase { db ->
+            db.rawQuery(
+                "SELECT eco, name, pgn, uci, epd FROM openings " +
+                    "WHERE eco LIKE ? ESCAPE '\\' COLLATE NOCASE " +
+                    "OR name LIKE ? ESCAPE '\\' COLLATE NOCASE " +
+                    "OR pgn LIKE ? ESCAPE '\\' COLLATE NOCASE " +
+                    "ORDER BY CASE WHEN eco LIKE ? ESCAPE '\\' COLLATE NOCASE THEN 0 ELSE 1 END, " +
+                    "LENGTH(uci) ASC, eco ASC, name ASC LIMIT ?",
+                arrayOf(escaped, escaped, escaped, escaped, safeLimit.toString()),
+            ).use { cursor ->
+                readEntries(cursor)
+            }
+        }
+    }
+
+    override suspend fun findByEco(
+        eco: String,
+        limit: Int,
+    ): Result<List<OpeningEntry>> {
+        val normalizedEco = eco.trim().uppercase()
+        if (normalizedEco.isEmpty()) {
+            return Result.success(emptyList())
+        }
+        val safeLimit = limit.coerceIn(1, MAX_LIMIT)
+        val prefix = "${ReadOnlyAssetDatabaseOpener.escapeLikePattern(normalizedEco)}%"
+        return opener.withReadableDatabase { db ->
+            db.rawQuery(
+                "SELECT eco, name, pgn, uci, epd FROM openings " +
+                    "WHERE eco LIKE ? ESCAPE '\\' COLLATE NOCASE " +
+                    "ORDER BY eco ASC, LENGTH(uci) ASC, name ASC LIMIT ?",
+                arrayOf(prefix, safeLimit.toString()),
+            ).use { cursor ->
+                readEntries(cursor)
+            }
+        }
+    }
+
+    override suspend fun findByEpd(
+        epd: String,
+        limit: Int,
+    ): Result<List<OpeningEntry>> {
+        val normalizedEpd = epd.trim()
+            .split(WHITESPACE_REGEX)
+            .filter { it.isNotEmpty() }
+            .take(4)
+            .joinToString(" ")
+        if (normalizedEpd.isEmpty()) {
+            return Result.success(emptyList())
+        }
+        val safeLimit = limit.coerceIn(1, MAX_LIMIT)
+        return opener.withReadableDatabase { db ->
+            db.rawQuery(
+                "SELECT eco, name, pgn, uci, epd FROM openings " +
+                    "WHERE epd = ? " +
+                    "ORDER BY LENGTH(uci) ASC, eco ASC, name ASC LIMIT ?",
+                arrayOf(normalizedEpd, safeLimit.toString()),
+            ).use { cursor ->
+                readEntries(cursor)
+            }
+        }
+    }
+
+    override suspend fun findByUciPrefix(
+        movesUci: List<String>,
+        limit: Int,
+    ): Result<List<OpeningEntry>> {
+        val normalizedMoves = movesUci.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val safeLimit = limit.coerceIn(1, MAX_LIMIT)
+        if (normalizedMoves.isEmpty()) {
+            return searchOpenings(query = "", limit = safeLimit)
+        }
+        val prefix = normalizedMoves.joinToString(" ")
+        val childPrefix = "${ReadOnlyAssetDatabaseOpener.escapeLikePattern(prefix)} %"
+        return opener.withReadableDatabase { db ->
+            db.rawQuery(
+                "SELECT eco, name, pgn, uci, epd FROM openings " +
+                    "WHERE uci = ? OR uci LIKE ? ESCAPE '\\' " +
+                    "ORDER BY LENGTH(uci) ASC, eco ASC, name ASC LIMIT ?",
+                arrayOf(prefix, childPrefix, safeLimit.toString()),
+            ).use { cursor ->
+                readEntries(cursor)
+            }
+        }
+    }
+
+    override fun close() {
+        opener.close()
+    }
+
+    private fun readEntries(cursor: Cursor): List<OpeningEntry> {
+        val entries = ArrayList<OpeningEntry>(cursor.count.coerceAtLeast(0))
+        val ecoIdx = cursor.getColumnIndex("eco")
+        val nameIdx = cursor.getColumnIndex("name")
+        val pgnIdx = cursor.getColumnIndex("pgn")
+        val uciIdx = cursor.getColumnIndex("uci")
+        val epdIdx = cursor.getColumnIndex("epd")
+
+        while (cursor.moveToNext()) {
+            val eco = if (ecoIdx >= 0 && !cursor.isNull(ecoIdx)) cursor.getString(ecoIdx) else ""
+            val name = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) cursor.getString(nameIdx) else ""
+            val pgn = if (pgnIdx >= 0 && !cursor.isNull(pgnIdx)) cursor.getString(pgnIdx) else ""
+            val rawUci = if (uciIdx >= 0 && !cursor.isNull(uciIdx)) cursor.getString(uciIdx) else ""
+            val epd = if (epdIdx >= 0 && !cursor.isNull(epdIdx)) cursor.getString(epdIdx) else ""
+            if (name.isBlank() || rawUci.isBlank() || epd.isBlank()) {
+                continue
+            }
+            val uciList = rawUci.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+            if (uciList.isEmpty()) continue
+            entries += OpeningEntry(
+                eco = eco.trim(),
+                name = name.trim(),
+                pgn = pgn.trim(),
+                uciMoves = uciList,
+                epd = epd.trim(),
+            )
+        }
+        return entries
+    }
+
+    companion object {
+        const val DEFAULT_ASSET_PATH = "data/chess_openings.db"
+        private const val MAX_LIMIT = 200
+        private val WHITESPACE_REGEX = Regex("\\s+")
+    }
+}

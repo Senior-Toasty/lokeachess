@@ -65,11 +65,23 @@ data class ChessGameState(
     val activeMoves: List<MoveRecord>
         get() = moves.take(currentPly)
 
+    val isHistoryLocked: Boolean
+        get() = status == GameStatus.RESIGNED ||
+            status == GameStatus.TIMEOUT ||
+            (
+                status == GameStatus.DRAW &&
+                    (
+                        drawReason == ChessDrawReason.AGREEMENT ||
+                            drawReason == ChessDrawReason.THREEFOLD_REPETITION ||
+                            drawReason == ChessDrawReason.FIFTY_MOVE_RULE
+                        )
+                )
+
     val canUndo: Boolean
-        get() = currentPly > 0
+        get() = !isHistoryLocked && currentPly > 0
 
     val canRedo: Boolean
-        get() = currentPly < moves.size
+        get() = !isHistoryLocked && currentPly < moves.size
 
     val lastMove: MoveRecord?
         get() = if (currentPly > 0) moves[currentPly - 1] else null

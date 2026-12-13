@@ -16,7 +16,9 @@ import com.lokeachess.core.rust.ChessDrawReason
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 class RoomGamePersistenceStore(
@@ -48,29 +50,53 @@ class RoomGamePersistenceStore(
     }
 
     override suspend fun getGame(gameId: String): PersistedGameSnapshot? =
-        gameDao.getGameWithMoves(gameId)?.toDomain()
+        try {
+            gameDao.getGameWithMoves(gameId)?.toDomainOrNull()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
 
     override suspend fun getLatestOngoingGame(): PersistedGameSnapshot? =
-        gameDao.getLatestOngoingGameWithMoves()?.toDomain()
+        try {
+            gameDao.getOngoingGamesWithMoves().firstNotNullOfOrNull { it.toDomainOrNull() }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
 
     override fun observeSavedGames(): Flow<List<GameSummary>> =
-        gameDao.observeAllGames().map { entities ->
-            entities.map { it.toSummary() }
-        }
+        gameDao.observeAllGames()
+            .map { entities -> entities.mapNotNull { it.toSummaryOrNull() } }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                emit(emptyList())
+            }
 
     override suspend fun deleteGame(gameId: String) {
         gameDao.deleteGameById(gameId)
     }
 
     override suspend fun getSettings(): GameSettings {
-        val entity = gameDao.getSettings() ?: return GameSettings()
+        val entity = try {
+            gameDao.getSettings()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        } ?: return GameSettings()
+
+        val defaults = GameSettings()
+        val clockConfig = toClockConfigOrNull(
+            baseTimeMs = entity.defaultBaseTimeMs,
+            incrementMs = entity.defaultIncrementMs,
+        ) ?: defaults.defaultClockConfig
         return GameSettings(
-            defaultClockConfig = ChessClockConfig(
-                baseTimeMs = entity.defaultBaseTimeMs,
-                incrementMs = entity.defaultIncrementMs,
-            ),
-            defaultWhitePlayerName = entity.defaultWhitePlayerName,
-            defaultBlackPlayerName = entity.defaultBlackPlayerName,
+            defaultClockConfig = clockConfig,
+            defaultWhitePlayerName = entity.defaultWhitePlayerName.ifBlank { defaults.defaultWhitePlayerName },
+            defaultBlackPlayerName = entity.defaultBlackPlayerName.ifBlank { defaults.defaultBlackPlayerName },
             confirmBeforeAbandon = entity.confirmBeforeAbandon,
             autoPromoteToQueen = entity.autoPromoteToQueen,
         )
@@ -133,47 +159,90 @@ private fun MoveRecord.toEntity(gameId: String): MoveEntity = MoveEntity(
     blackRemainingMsAfter = blackRemainingMsAfter,
 )
 
-private fun GameWithMoves.toDomain(): PersistedGameSnapshot = PersistedGameSnapshot(
-    gameId = game.id,
-    whitePlayerName = game.whitePlayerName,
-    blackPlayerName = game.blackPlayerName,
-    initialFen = game.initialFen,
-    currentFen = game.currentFen,
-    currentPly = game.currentPly,
-    status = GameStatus.valueOf(game.status),
-    winner = game.winnerSide?.let { ChessSide.valueOf(it) },
-    drawReason = game.drawReason?.let { ChessDrawReason.valueOf(it) },
-    clockConfig = ChessClockConfig(
+private inline fun <reified T : Enum<T>> parseEnumOrNull(raw: String): T? =
+    enumValues<T>().firstOrNull { it.name == raw }
+
+private fun toClockConfigOrNull(baseTimeMs: Long, incrementMs: Long): ChessClockConfig? =
+    if (baseTimeMs < 0L || incrementMs < 0L) {
+        null
+    } else {
+        ChessClockConfig(baseTimeMs = baseTimeMs, incrementMs = incrementMs)
+    }
+
+private fun GameWithMoves.toDomainOrNull(): PersistedGameSnapshot? {
+    if (game.id.isBlank() || game.initialFen.isBlank() || game.currentFen.isBlank()) return null
+    val status = parseEnumOrNull<GameStatus>(game.status) ?: return null
+    val winner = game.winnerSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
+    val drawReason = game.drawReason?.let { parseEnumOrNull<ChessDrawReason>(it) ?: return null }
+    val activeClockSide = game.activeClockSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
+    val clockConfig = toClockConfigOrNull(
         baseTimeMs = game.timeControlBaseMs,
         incrementMs = game.timeControlIncrementMs,
-    ),
-    whiteRemainingMs = game.whiteRemainingMs,
-    blackRemainingMs = game.blackRemainingMs,
-    activeClockSide = game.activeClockSide?.let { ChessSide.valueOf(it) },
-    isClockRunning = game.isClockRunning,
-    createdAtEpochMs = game.createdAtEpochMs,
-    updatedAtEpochMs = game.updatedAtEpochMs,
-    moves = moves.sortedBy { it.plyIndex }.map { it.toDomain() },
-)
+    ) ?: return null
+    if (game.whiteRemainingMs < 0L || game.blackRemainingMs < 0L) return null
 
-private fun MoveEntity.toDomain(): MoveRecord {
-    val captured = if (capturedSide != null && capturedRole != null) {
-        ChessPieceModel(
-            side = ChessSide.valueOf(capturedSide),
-            role = ChessPieceRole.valueOf(capturedRole),
-        )
-    } else {
-        null
+    val domainMoves = ArrayList<MoveRecord>(moves.size)
+    for (entity in moves.sortedBy { it.plyIndex }) {
+        val domainMove = entity.toDomainOrNull() ?: return null
+        domainMoves += domainMove
     }
+    domainMoves.forEachIndexed { index, move ->
+        if (move.plyIndex != index + 1) return null
+    }
+    if (game.currentPly < 0 || game.currentPly > domainMoves.size) return null
+
+    return PersistedGameSnapshot(
+        gameId = game.id,
+        whitePlayerName = game.whitePlayerName.ifBlank { "White" },
+        blackPlayerName = game.blackPlayerName.ifBlank { "Black" },
+        initialFen = game.initialFen,
+        currentFen = game.currentFen,
+        currentPly = game.currentPly,
+        status = status,
+        winner = winner,
+        drawReason = drawReason,
+        clockConfig = clockConfig,
+        whiteRemainingMs = game.whiteRemainingMs,
+        blackRemainingMs = game.blackRemainingMs,
+        activeClockSide = activeClockSide,
+        isClockRunning = game.isClockRunning,
+        createdAtEpochMs = game.createdAtEpochMs,
+        updatedAtEpochMs = game.updatedAtEpochMs,
+        moves = domainMoves,
+    )
+}
+
+private fun MoveEntity.toDomainOrNull(): MoveRecord? {
+    if (plyIndex < 1 || uci.isBlank() || san.isBlank() || fenBefore.isBlank() || fenAfter.isBlank()) {
+        return null
+    }
+    val side = parseEnumOrNull<ChessSide>(movedSide) ?: return null
+    val captured = when {
+        capturedSide == null && capturedRole == null -> null
+        capturedSide != null && capturedRole != null -> ChessPieceModel(
+            side = parseEnumOrNull<ChessSide>(capturedSide) ?: return null,
+            role = parseEnumOrNull<ChessPieceRole>(capturedRole) ?: return null,
+        )
+        else -> return null
+    }
+    val promotion = promotionRole?.let { parseEnumOrNull<ChessPieceRole>(it) ?: return null }
+    if (whiteRemainingMsBefore < 0L ||
+        blackRemainingMsBefore < 0L ||
+        whiteRemainingMsAfter < 0L ||
+        blackRemainingMsAfter < 0L
+    ) {
+        return null
+    }
+
     return MoveRecord(
         plyIndex = plyIndex,
         uci = uci,
         san = san,
         fenBefore = fenBefore,
         fenAfter = fenAfter,
-        movedSide = ChessSide.valueOf(movedSide),
+        movedSide = side,
         capturedPiece = captured,
-        promotion = promotionRole?.let { ChessPieceRole.valueOf(it) },
+        promotion = promotion,
         isCheck = isCheck,
         isCheckmate = isCheckmate,
         isCastling = isCastling,
@@ -185,20 +254,29 @@ private fun MoveEntity.toDomain(): MoveRecord {
     )
 }
 
-private fun GameEntity.toSummary(): GameSummary = GameSummary(
-    gameId = id,
-    whitePlayerName = whitePlayerName,
-    blackPlayerName = blackPlayerName,
-    currentFen = currentFen,
-    currentPly = currentPly,
-    status = GameStatus.valueOf(status),
-    winner = winnerSide?.let { ChessSide.valueOf(it) },
-    drawReason = drawReason?.let { ChessDrawReason.valueOf(it) },
-    clockConfig = ChessClockConfig(
+private fun GameEntity.toSummaryOrNull(): GameSummary? {
+    if (id.isBlank() || currentFen.isBlank() || currentPly < 0) return null
+    val parsedStatus = parseEnumOrNull<GameStatus>(status) ?: return null
+    val parsedWinner = winnerSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
+    val parsedDrawReason = drawReason?.let { parseEnumOrNull<ChessDrawReason>(it) ?: return null }
+    val clockConfig = toClockConfigOrNull(
         baseTimeMs = timeControlBaseMs,
         incrementMs = timeControlIncrementMs,
-    ),
-    whiteRemainingMs = whiteRemainingMs,
-    blackRemainingMs = blackRemainingMs,
-    updatedAtEpochMs = updatedAtEpochMs,
-)
+    ) ?: return null
+    if (whiteRemainingMs < 0L || blackRemainingMs < 0L) return null
+
+    return GameSummary(
+        gameId = id,
+        whitePlayerName = whitePlayerName.ifBlank { "White" },
+        blackPlayerName = blackPlayerName.ifBlank { "Black" },
+        currentFen = currentFen,
+        currentPly = currentPly,
+        status = parsedStatus,
+        winner = parsedWinner,
+        drawReason = parsedDrawReason,
+        clockConfig = clockConfig,
+        whiteRemainingMs = whiteRemainingMs,
+        blackRemainingMs = blackRemainingMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+}

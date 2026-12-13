@@ -29,6 +29,8 @@ import com.lokeachess.core.stockfish.StockfishError
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -486,6 +488,7 @@ class LocalChessGameEngineTest {
         override val lifecycleState: StateFlow<EngineLifecycleState> = state
         var cancelCalls = 0
         var shutdownCalls = 0
+        var newGameCalls = 0
 
         override suspend fun initialize(config: EngineConfiguration): Result<EngineInfo> {
             state.value = EngineLifecycleState.READY
@@ -501,7 +504,10 @@ class LocalChessGameEngineTest {
 
         override suspend fun configure(config: EngineConfiguration): Result<Unit> = Result.success(Unit)
 
-        override suspend fun newGame(): Result<Unit> = Result.success(Unit)
+        override suspend fun newGame(): Result<Unit> {
+            newGameCalls += 1
+            return Result.success(Unit)
+        }
 
         override suspend fun analyzePosition(
             fen: String,
@@ -727,5 +733,375 @@ class LocalChessGameEngineTest {
         assertTrue(result.exceptionOrNull() is StockfishError.SearchCancelled)
         assertEquals(0, engine.activeGame.value?.currentPly)
         assertEquals(ChessSide.WHITE, engine.activeGame.value?.position?.turn)
+    }
+
+    @Test
+    fun clockTickerFlagFallAutomaticallySavesGameAsTimeout() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-flag-fall" },
+        )
+
+        engine.createNewGame(
+            clockConfig = ChessClockConfig(baseTimeMs = 1_000L, incrementMs = 0L),
+            startClockImmediately = true,
+        ).getOrThrow()
+
+        engine.startClockTicker(backgroundScope, tickIntervalMs = 50L)
+        runCurrent()
+
+        timeSource.nowMs = 1_200L
+        advanceTimeBy(100L)
+        runCurrent()
+
+        val active = engine.activeGame.value!!
+        assertEquals(GameStatus.TIMEOUT, active.status)
+        assertEquals(ChessSide.BLACK, active.winner)
+        assertEquals(ChessSide.WHITE, active.clock.timedOutSide)
+        assertFalse(active.clock.isRunning)
+
+        val persisted = store.getGame("game-flag-fall")!!
+        assertEquals(GameStatus.TIMEOUT, persisted.status)
+        assertEquals(ChessSide.BLACK, persisted.winner)
+        engine.stopClockTicker()
+    }
+
+    @Test
+    fun restoredOngoingGameWithExpiredClockTransitionsToTimeoutAndPersists() = runTest {
+        val startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        val store = InMemoryPersistenceStore()
+        store.createGame(
+            PersistedGameSnapshot(
+                gameId = "game-expired-restore",
+                whitePlayerName = "White",
+                blackPlayerName = "Black",
+                initialFen = startFen,
+                currentFen = afterE4,
+                currentPly = 1,
+                status = GameStatus.ONGOING,
+                winner = null,
+                drawReason = null,
+                clockConfig = ChessClockConfig(baseTimeMs = 60_000L, incrementMs = 0L),
+                whiteRemainingMs = 25_000L,
+                blackRemainingMs = 0L,
+                activeClockSide = ChessSide.BLACK,
+                isClockRunning = true,
+                createdAtEpochMs = 1_000L,
+                updatedAtEpochMs = 2_000L,
+                moves = listOf(
+                    MoveRecord(
+                        plyIndex = 1,
+                        uci = "e2e4",
+                        san = "e4",
+                        fenBefore = startFen,
+                        fenAfter = afterE4,
+                        movedSide = ChessSide.WHITE,
+                        capturedPiece = null,
+                        promotion = null,
+                        isCheck = false,
+                        isCheckmate = false,
+                        isCastling = false,
+                        isEnPassant = false,
+                        whiteRemainingMsBefore = 60_000L,
+                        blackRemainingMsBefore = 60_000L,
+                        whiteRemainingMsAfter = 25_000L,
+                        blackRemainingMsAfter = 0L,
+                    ),
+                ),
+            ),
+        )
+
+        val timeSource = FakeTimeSource(50_000L)
+        val engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+        )
+
+        val restored = engine.restoreLatestOngoingGame().getOrThrow()!!
+        assertEquals(GameStatus.TIMEOUT, restored.status)
+        assertEquals(ChessSide.WHITE, restored.winner)
+        assertEquals(ChessSide.BLACK, restored.clock.timedOutSide)
+        assertFalse(restored.clock.isRunning)
+        assertTrue(restored.isHistoryLocked)
+        assertFalse(restored.canUndo)
+
+        val persistedAfter = store.getGame("game-expired-restore")!!
+        assertEquals(GameStatus.TIMEOUT, persistedAfter.status)
+        assertEquals(ChessSide.WHITE, persistedAfter.winner)
+        assertNull(store.getLatestOngoingGame())
+    }
+
+    @Test
+    fun undoRedoLockedAfterResignTimeoutAndAgreedOrClaimedDrawsButAllowedAfterCheckmateAndStalemate() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+
+        // Custom rule stub supporting claimable threefold/fifty-move, checkmate, and stalemate
+        val startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val mateFen = "mate-fen"
+        val stalemateFen = "stalemate-fen"
+        val drawClaimFen = "claim-fen"
+
+        val gateway = object : ChessCoreGateway {
+            private val base = ScriptedRuleGateway()
+            override suspend fun getMetadata() = base.getMetadata()
+            override suspend fun verifyBridge(echoToken: String) = base.verifyBridge(echoToken)
+            override suspend fun describeCapability(capability: CoreCapability) = base.describeCapability(capability)
+            override suspend fun getStandardStartFen() = Result.success(startFen)
+            override suspend fun inspectPosition(fen: String) = Result.success(buildSnapshot(fen))
+            override suspend fun applyMove(fen: String, fromSquare: String, toSquare: String, promotion: ChessPieceRole?) =
+                applyUciMove(fen, "$fromSquare$toSquare")
+
+            override suspend fun applyUciMove(fen: String, uci: String): Result<AppliedMoveModel> {
+                val after = when (fen to uci) {
+                    startFen to "h2h4" -> mateFen
+                    startFen to "a2a4" -> stalemateFen
+                    startFen to "b2b4" -> drawClaimFen
+                    else -> return base.applyUciMove(fen, uci)
+                }
+                val snap = buildSnapshot(after)
+                return Result.success(
+                    AppliedMoveModel(
+                        uci = uci,
+                        san = uci,
+                        fenBefore = fen,
+                        fenAfter = after,
+                        movedSide = ChessSide.WHITE,
+                        capturedPiece = null,
+                        promotion = null,
+                        isCheck = after == mateFen,
+                        isCheckmate = after == mateFen,
+                        isStalemate = after == stalemateFen,
+                        isCastling = false,
+                        isEnPassant = false,
+                        positionAfter = snap,
+                    ),
+                )
+            }
+
+            override suspend fun replayGameLine(initialFen: String?, movesUci: List<String>): Result<GameReplayModel> {
+                var fen = initialFen ?: startFen
+                val applied = mutableListOf<AppliedMoveModel>()
+                for (uci in movesUci) {
+                    val step = applyUciMove(fen, uci).getOrElse { return Result.failure(it) }
+                    applied += step
+                    fen = step.fenAfter
+                }
+                return Result.success(GameReplayModel(initialFen ?: startFen, buildSnapshot(fen), applied))
+            }
+
+            override suspend fun parsePgn(pgn: String) = base.parsePgn(pgn)
+            override suspend fun exportPgn(headers: List<PgnHeaderModel>, initialFen: String?, movesUci: List<String>, resultOverride: String?) =
+                base.exportPgn(headers, initialFen, movesUci, resultOverride)
+
+            private fun buildSnapshot(fen: String): ChessPositionSnapshot = when (fen) {
+                mateFen -> ChessPositionSnapshot(
+                    fen = mateFen,
+                    turn = ChessSide.BLACK,
+                    isCheck = true,
+                    isCheckmate = true,
+                    isStalemate = false,
+                    isInsufficientMaterial = false,
+                    canClaimThreefoldRepetition = false,
+                    isFivefoldRepetition = false,
+                    canClaimFiftyMoveRule = false,
+                    isSeventyFiveMoveRule = false,
+                    halfmoveClock = 0,
+                    fullmoveNumber = 1,
+                    castlingRights = "",
+                    enPassantSquare = null,
+                    pieces = emptyList(),
+                    legalMoves = emptyList(),
+                    outcome = ChessOutcome.Checkmate(ChessSide.WHITE),
+                )
+                stalemateFen -> ChessPositionSnapshot(
+                    fen = stalemateFen,
+                    turn = ChessSide.BLACK,
+                    isCheck = false,
+                    isCheckmate = false,
+                    isStalemate = true,
+                    isInsufficientMaterial = false,
+                    canClaimThreefoldRepetition = false,
+                    isFivefoldRepetition = false,
+                    canClaimFiftyMoveRule = false,
+                    isSeventyFiveMoveRule = false,
+                    halfmoveClock = 0,
+                    fullmoveNumber = 1,
+                    castlingRights = "",
+                    enPassantSquare = null,
+                    pieces = emptyList(),
+                    legalMoves = emptyList(),
+                    outcome = ChessOutcome.Draw(ChessDrawReason.STALEMATE),
+                )
+                drawClaimFen -> ChessPositionSnapshot(
+                    fen = drawClaimFen,
+                    turn = ChessSide.BLACK,
+                    isCheck = false,
+                    isCheckmate = false,
+                    isStalemate = false,
+                    isInsufficientMaterial = false,
+                    canClaimThreefoldRepetition = true,
+                    isFivefoldRepetition = false,
+                    canClaimFiftyMoveRule = true,
+                    isSeventyFiveMoveRule = false,
+                    halfmoveClock = 100,
+                    fullmoveNumber = 50,
+                    castlingRights = "",
+                    enPassantSquare = null,
+                    pieces = emptyList(),
+                    legalMoves = emptyList(),
+                    outcome = ChessOutcome.Ongoing,
+                )
+                else -> ChessPositionSnapshot(
+                    fen = fen,
+                    turn = ChessSide.WHITE,
+                    isCheck = false,
+                    isCheckmate = false,
+                    isStalemate = false,
+                    isInsufficientMaterial = false,
+                    canClaimThreefoldRepetition = false,
+                    isFivefoldRepetition = false,
+                    canClaimFiftyMoveRule = false,
+                    isSeventyFiveMoveRule = false,
+                    halfmoveClock = 0,
+                    fullmoveNumber = 1,
+                    castlingRights = "KQkq",
+                    enPassantSquare = null,
+                    pieces = emptyList(),
+                    legalMoves = emptyList(),
+                    outcome = ChessOutcome.Ongoing,
+                )
+            }
+        }
+
+        var seq = 0
+        val engine = LocalChessGameEngine(
+            rustCore = gateway,
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "g-${++seq}" },
+        )
+
+        // 1. Resign locks undo/redo
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        engine.submitMove("e2", "e4").getOrThrow()
+        engine.undo().getOrThrow()
+        engine.redo().getOrThrow()
+        val resigned = engine.resign(ChessSide.BLACK).getOrThrow()
+        assertFalse(resigned.canUndo)
+        assertFalse(resigned.canRedo)
+        assertTrue(engine.undo().exceptionOrNull() is CoreError.IllegalMove)
+
+        // 2. Timeout locks undo/redo
+        engine.createNewGame(clockConfig = ChessClockConfig.BLITZ_5_0).getOrThrow()
+        engine.submitMove("e2", "e4").getOrThrow()
+        val timedOut = engine.onTimeoutDetected(ChessSide.BLACK).getOrThrow()
+        assertFalse(timedOut.canUndo)
+        assertTrue(engine.undo().exceptionOrNull() is CoreError.IllegalMove)
+
+        // 3. Agreed draw locks undo/redo
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        engine.submitMove("e2", "e4").getOrThrow()
+        val agreed = engine.acceptDrawAgreement().getOrThrow()
+        assertFalse(agreed.canUndo)
+        assertTrue(engine.undo().exceptionOrNull() is CoreError.IllegalMove)
+
+        // 4. Threefold repetition claim locks undo/redo
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        engine.submitMove("b2", "b4").getOrThrow()
+        val threefold = engine.claimThreefoldRepetition().getOrThrow()
+        assertFalse(threefold.canUndo)
+        assertTrue(engine.undo().exceptionOrNull() is CoreError.IllegalMove)
+
+        // 5. Fifty-move claim locks undo/redo
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        engine.submitMove("b2", "b4").getOrThrow()
+        val fiftyMove = engine.claimFiftyMoveDraw().getOrThrow()
+        assertFalse(fiftyMove.canUndo)
+        assertTrue(engine.undo().exceptionOrNull() is CoreError.IllegalMove)
+
+        // 6. Checkmate leaves undo/redo unchanged
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        val mated = engine.submitMove("h2", "h4").getOrThrow()
+        assertEquals(GameStatus.CHECKMATE, mated.status)
+        assertTrue(mated.canUndo)
+        val undoneMate = engine.undo().getOrThrow()
+        assertEquals(GameStatus.ONGOING, undoneMate.status)
+        assertEquals(GameStatus.CHECKMATE, engine.redo().getOrThrow().status)
+
+        // 7. Stalemate leaves undo/redo unchanged
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        val stalemated = engine.submitMove("a2", "a4").getOrThrow()
+        assertEquals(GameStatus.DRAW, stalemated.status)
+        assertEquals(ChessDrawReason.STALEMATE, stalemated.drawReason)
+        assertTrue(stalemated.canUndo)
+        assertEquals(GameStatus.ONGOING, engine.undo().getOrThrow().status)
+        assertEquals(GameStatus.DRAW, engine.redo().getOrThrow().status)
+    }
+
+    @Test
+    fun gameEndingMidSearchPreventsComputerMoveAndSendsUcinewgameOnSwitch() = runTest {
+        val timeSource = FakeTimeSource(0L)
+        val store = InMemoryPersistenceStore()
+        lateinit var engine: LocalChessGameEngine
+
+        val stubStockfish = StubStockfishEngine(
+            onFindBestMove = { fen, _ ->
+                if (fen.contains(" b ")) {
+                    // End the game via resignation while Stockfish is searching without changing ply/FEN
+                    engine.resign(ChessSide.WHITE).getOrThrow()
+                }
+                Result.success(
+                    EngineSearchResult(
+                        bestMoveUci = "e7e5",
+                        ponderMoveUci = null,
+                        variations = emptyList(),
+                        rawBestMoveLine = "bestmove e7e5",
+                    ),
+                )
+            },
+        )
+
+        var seq = 0
+        engine = LocalChessGameEngine(
+            rustCore = ScriptedRuleGateway(),
+            persistence = store,
+            timeSource = timeSource,
+            wallClockMs = { timeSource.nowMs },
+            idGenerator = { "game-switch-${++seq}" },
+            stockfishEngine = stubStockfish,
+        )
+
+        val g1 = engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        assertEquals(0, stubStockfish.newGameCalls)
+        engine.submitMove("e2", "e4").getOrThrow()
+
+        val aborted = engine.requestComputerMove(EngineConfiguration.CLUB)
+        assertTrue(aborted.isFailure)
+        assertTrue(aborted.exceptionOrNull() is StockfishError.SearchCancelled)
+        assertEquals(GameStatus.RESIGNED, engine.activeGame.value?.status)
+        assertEquals(1, engine.activeGame.value?.currentPly)
+        assertTrue(stubStockfish.cancelCalls >= 1)
+
+        // Switching to a new game sends ucinewgame to Stockfish
+        engine.createNewGame(clockConfig = ChessClockConfig.UNTIMED).getOrThrow()
+        assertEquals(1, stubStockfish.newGameCalls)
+
+        // Switching back to the saved first game sends ucinewgame again
+        engine.loadGame(g1.gameId).getOrThrow()
+        assertEquals(2, stubStockfish.newGameCalls)
+
+        // Importing a PGN game switches games and sends ucinewgame again
+        engine.importPgn("[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *", ChessClockConfig.UNTIMED).getOrThrow()
+        assertEquals(3, stubStockfish.newGameCalls)
     }
 }

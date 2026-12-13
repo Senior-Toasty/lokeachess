@@ -246,4 +246,81 @@ class RoomGamePersistenceStoreTest {
         assertEquals(0, reloaded!!.currentPly)
         assertTrue(reloaded.moves.isEmpty())
     }
+
+    @Test
+    fun corruptRoomRowsDoNotCrashAndFallbackToValidData() = runTest {
+        val initialFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val validGame = PersistedGameSnapshot(
+            gameId = "g-valid",
+            whitePlayerName = "Alice",
+            blackPlayerName = "Bob",
+            initialFen = initialFen,
+            currentFen = initialFen,
+            currentPly = 0,
+            status = GameStatus.ONGOING,
+            winner = null,
+            drawReason = null,
+            clockConfig = ChessClockConfig.BLITZ_5_0,
+            whiteRemainingMs = 300_000L,
+            blackRemainingMs = 300_000L,
+            activeClockSide = ChessSide.WHITE,
+            isClockRunning = false,
+            createdAtEpochMs = 1_000L,
+            updatedAtEpochMs = 2_000L,
+            moves = emptyList(),
+        )
+        store.createGame(validGame)
+
+        val sqliteDb = database.openHelper.writableDatabase
+        // 1. Newer ongoing row with invalid current_ply > moves count (corrupt invariant)
+        sqliteDb.execSQL(
+            "INSERT INTO games (id, white_player_name, black_player_name, initial_fen, current_fen, " +
+                "current_ply, status, winner_side, draw_reason, time_control_base_ms, time_control_increment_ms, " +
+                "white_remaining_ms, black_remaining_ms, active_clock_side, is_clock_running, " +
+                "created_at_epoch_ms, updated_at_epoch_ms) VALUES " +
+                "('g-corrupt-ongoing', 'X', 'Y', '$initialFen', '$initialFen', 5, 'ONGOING', NULL, NULL, " +
+                "300000, 0, 300000, 300000, 'WHITE', 0, 3000, 9000)",
+        )
+        // 2. Row with unknown status enum and negative clock config
+        sqliteDb.execSQL(
+            "INSERT INTO games (id, white_player_name, black_player_name, initial_fen, current_fen, " +
+                "current_ply, status, winner_side, draw_reason, time_control_base_ms, time_control_increment_ms, " +
+                "white_remaining_ms, black_remaining_ms, active_clock_side, is_clock_running, " +
+                "created_at_epoch_ms, updated_at_epoch_ms) VALUES " +
+                "('g-corrupt-enum', 'Bad', 'Row', '$initialFen', '$initialFen', 0, 'BOGUS_STATUS', NULL, NULL, " +
+                "-100, 0, 300000, 300000, 'WHITE', 0, 3000, 10000)",
+        )
+        // 3. Valid game row referencing a corrupt move row (invalid moved_side enum)
+        store.createGame(validGame.copy(gameId = "g-corrupt-move", updatedAtEpochMs = 11_000L))
+        sqliteDb.execSQL(
+            "INSERT INTO moves (game_id, ply_index, uci, san, fen_before, fen_after, moved_side, " +
+                "is_check, is_checkmate, is_castling, is_en_passant, white_remaining_ms_before, " +
+                "black_remaining_ms_before, white_remaining_ms_after, black_remaining_ms_after) VALUES " +
+                "('g-corrupt-move', 1, 'e2e4', 'e4', '$initialFen', 'f1', 'GREEN', 0, 0, 0, 0, 100, 100, 100, 100)",
+        )
+        // 4. Corrupt settings row with negative clock base time
+        sqliteDb.execSQL(
+            "INSERT OR REPLACE INTO game_settings (id, default_base_time_ms, default_increment_ms, " +
+                "default_white_player_name, default_black_player_name, confirm_before_abandon, " +
+                "auto_promote_to_queen, updated_at_epoch_ms) VALUES (1, -5000, -10, '', 'Black', 0, 1, 5000)",
+        )
+
+        // None of the queries should throw; corrupt rows are ignored and valid fallback rows still load
+        assertNull(store.getGame("g-corrupt-ongoing"))
+        assertNull(store.getGame("g-corrupt-enum"))
+        assertNull(store.getGame("g-corrupt-move"))
+
+        val latestValid = store.getLatestOngoingGame()
+        assertNotNull(latestValid)
+        assertEquals("g-valid", latestValid!!.gameId)
+
+        val summaries = store.observeSavedGames().first()
+        assertTrue(summaries.any { it.gameId == "g-valid" })
+        assertTrue(summaries.none { it.gameId == "g-corrupt-enum" })
+
+        val safeSettings = store.getSettings()
+        assertEquals(ChessClockConfig.BLITZ_5_0, safeSettings.defaultClockConfig)
+        assertEquals("White", safeSettings.defaultWhitePlayerName)
+        assertEquals("Black", safeSettings.defaultBlackPlayerName)
+    }
 }

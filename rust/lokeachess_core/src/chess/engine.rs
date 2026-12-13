@@ -541,6 +541,41 @@ pub fn parse_pgn_game(pgn: &str) -> Result<ParsedPgnGame, LokeachessCoreError> {
     }
 }
 
+fn validate_pgn_header_key(key: &str) -> Result<&str, LokeachessCoreError> {
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(LokeachessCoreError::InvalidPgn {
+            detail: format!("Invalid PGN header key '{key}'."),
+        });
+    }
+    Ok(key)
+}
+
+fn escape_pgn_header_value(key: &str, value: &str) -> Result<String, LokeachessCoreError> {
+    if value.chars().any(|c| c.is_control()) {
+        return Err(LokeachessCoreError::InvalidPgn {
+            detail: format!("PGN header '{key}' contains illegal control characters."),
+        });
+    }
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            _ => escaped.push(ch),
+        }
+    }
+    Ok(escaped)
+}
+
+fn validate_pgn_result_tag(result: &str) -> Result<&str, LokeachessCoreError> {
+    match result {
+        "1-0" | "0-1" | "1/2-1/2" | "*" => Ok(result),
+        _ => Err(LokeachessCoreError::InvalidPgn {
+            detail: format!("Invalid PGN result tag '{result}'."),
+        }),
+    }
+}
+
 pub fn export_pgn_game(
     headers: &[PgnHeader],
     initial_fen: Option<&str>,
@@ -562,6 +597,7 @@ pub fn export_pgn_game(
             GameOutcome::Draw { .. } => "1/2-1/2".to_string(),
             GameOutcome::Ongoing => "*".to_string(),
         });
+    validate_pgn_result_tag(&result_tag)?;
 
     let mut out = String::new();
     let has_header = |k: &str| headers.iter().any(|h| h.key.eq_ignore_ascii_case(k));
@@ -576,11 +612,12 @@ pub fn export_pgn_game(
         out.push_str(&format!("[Result \"{result_tag}\"]\n"));
     } else {
         for h in headers {
-            if h.key.eq_ignore_ascii_case("Result") {
+            let valid_key = validate_pgn_header_key(&h.key)?;
+            if valid_key.eq_ignore_ascii_case("Result") {
                 continue;
             }
-            let escaped = h.value.replace('"', "\\\"");
-            out.push_str(&format!("[{} \"{}\"]\n", h.key, escaped));
+            let escaped = escape_pgn_header_value(valid_key, &h.value)?;
+            out.push_str(&format!("[{valid_key} \"{escaped}\"]\n"));
         }
         out.push_str(&format!("[Result \"{result_tag}\"]\n"));
     }

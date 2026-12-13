@@ -103,4 +103,28 @@ class UciProtocolCodecTest {
             EngineSearchLimits()
         }
     }
+
+    @Test
+    fun rejectsMalformedBestmoveAndIgnoresMalformedMultipvOrPvLines() {
+        assertThrows(StockfishError.InvalidResponse::class.java) {
+            UciProtocolCodec.parseLine("bestmove")
+        }
+        assertThrows(StockfishError.InvalidResponse::class.java) {
+            UciProtocolCodec.parseLine("bestmove ???")
+        }
+        assertThrows(StockfishError.InvalidResponse::class.java) {
+            UciProtocolCodec.parseLine("bestmove e2e4 ponder ???")
+        }
+        assertThrows(StockfishError.InvalidResponse::class.java) {
+            UciProtocolCodec.parseLine("bestmove e2e4 ponder")
+        }
+
+        // Malformed multipv / depth / pv lines must not produce a valid InfoPv
+        assertTrue(UciProtocolCodec.parseLine("info depth 10 multipv 0 score cp 20 pv e2e4") is UciMessage.Other)
+        assertTrue(UciProtocolCodec.parseLine("info depth 10 multipv -2 score cp 20 pv e2e4") is UciMessage.Other)
+        assertTrue(UciProtocolCodec.parseLine("info depth 10 multipv abc score cp 20 pv e2e4") is UciMessage.Other)
+        assertTrue(UciProtocolCodec.parseLine("info depth 0 multipv 1 score cp 20 pv e2e4") is UciMessage.Other)
+        assertTrue(UciProtocolCodec.parseLine("info depth 10 multipv 1 score cp 20 pv badmove") is UciMessage.Other)
+        assertTrue(UciProtocolCodec.parseLine("info depth ten score cp 20 pv e2e4") is UciMessage.Other)
+    }
 }

@@ -66,6 +66,7 @@ class ChessClockController(
             pausedByLifecycle = false
             timedOutSide = when {
                 newConfig.isUntimed -> null
+                turnSide == ChessSide.BLACK && blackRemainingMs <= 0L -> ChessSide.BLACK
                 whiteRemainingMs <= 0L -> ChessSide.WHITE
                 blackRemainingMs <= 0L -> ChessSide.BLACK
                 else -> null

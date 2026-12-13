@@ -55,6 +55,10 @@ interface GameDao {
     @Query("SELECT * FROM games WHERE status = 'ONGOING' ORDER BY updated_at_epoch_ms DESC LIMIT 1")
     suspend fun getLatestOngoingGameWithMoves(): GameWithMoves?
 
+    @Transaction
+    @Query("SELECT * FROM games WHERE status = 'ONGOING' ORDER BY updated_at_epoch_ms DESC")
+    suspend fun getOngoingGamesWithMoves(): List<GameWithMoves>
+
     @Query("SELECT * FROM games ORDER BY updated_at_epoch_ms DESC")
     fun observeAllGames(): Flow<List<GameEntity>>
 

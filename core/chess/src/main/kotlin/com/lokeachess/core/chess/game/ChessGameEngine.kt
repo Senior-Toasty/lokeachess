@@ -14,6 +14,7 @@ import com.lokeachess.core.rust.CoreError
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.rust.PgnHeaderModel
 import com.lokeachess.core.stockfish.EngineConfiguration
+import com.lokeachess.core.stockfish.EngineLifecycleState
 import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.EngineSearchResult
 import com.lokeachess.core.stockfish.StockfishEngine
@@ -23,9 +24,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Stable backend contract for local two-player gameplay, move validation,
@@ -124,6 +127,8 @@ class LocalChessGameEngine(
 
     private val mutex = Mutex()
     private val clockController = ChessClockController(timeSource = timeSource)
+    private var lastEngineGameId: String? = null
+    private val pendingNewGame = AtomicBoolean(false)
 
     private val _activeGame = MutableStateFlow<ChessGameState?>(null)
     override val activeGame: StateFlow<ChessGameState?> = _activeGame.asStateFlow()
@@ -136,62 +141,81 @@ class LocalChessGameEngine(
         clockConfig: ChessClockConfig,
         initialFen: String?,
         startClockImmediately: Boolean,
-    ): Result<ChessGameState> = mutex.withLock {
-        val targetFen = initialFen?.trim()?.takeIf { it.isNotEmpty() }
-            ?: rustCore.getStandardStartFen().getOrElse { return@withLock Result.failure(it) }
+    ): Result<ChessGameState> {
+        val created = mutex.withLock {
+            val targetFen = initialFen?.trim()?.takeIf { it.isNotEmpty() }
+                ?: rustCore.getStandardStartFen().getOrElse { return@withLock Result.failure(it) }
 
-        val snapshot = rustCore.inspectPosition(targetFen)
-            .getOrElse { return@withLock Result.failure(it) }
+            val snapshot = rustCore.inspectPosition(targetFen)
+                .getOrElse { return@withLock Result.failure(it) }
 
-        val nowEpoch = wallClockMs()
-        val clockSnap = clockController.reset(
-            newConfig = clockConfig,
-            startImmediately = startClockImmediately && snapshot.outcome == ChessOutcome.Ongoing,
-        )
-        val (status, winner, drawReason) = outcomeToStatus(snapshot.outcome)
-        val effectiveClock = if (status != GameStatus.ONGOING) {
-            clockController.stop()
-        } else {
-            clockController.restore(
+            val nowEpoch = wallClockMs()
+            val clockSnap = clockController.reset(
                 newConfig = clockConfig,
-                whiteMs = clockSnap.whiteRemainingMs,
-                blackMs = clockSnap.blackRemainingMs,
-                turnSide = snapshot.turn,
-                shouldRun = clockSnap.isRunning,
+                startImmediately = startClockImmediately && snapshot.outcome == ChessOutcome.Ongoing,
             )
+            val (status, winner, drawReason) = outcomeToStatus(snapshot.outcome)
+            val effectiveClock = if (status != GameStatus.ONGOING) {
+                clockController.stop()
+            } else {
+                clockController.restore(
+                    newConfig = clockConfig,
+                    whiteMs = clockSnap.whiteRemainingMs,
+                    blackMs = clockSnap.blackRemainingMs,
+                    turnSide = snapshot.turn,
+                    shouldRun = clockSnap.isRunning,
+                )
+            }
+
+            val state = ChessGameState(
+                gameId = idGenerator(),
+                whitePlayerName = sanitizePlayerName(whitePlayerName, "White"),
+                blackPlayerName = sanitizePlayerName(blackPlayerName, "Black"),
+                initialFen = snapshot.fen,
+                position = snapshot,
+                moves = emptyList(),
+                currentPly = 0,
+                status = status,
+                winner = winner,
+                drawReason = drawReason,
+                clockConfig = clockConfig,
+                clock = effectiveClock,
+                createdAtEpochMs = nowEpoch,
+                updatedAtEpochMs = nowEpoch,
+            )
+
+            persistence.createGame(state.toPersistedSnapshot())
+            _activeGame.value = state
+            onGameActivatedLocked(state.gameId)
+            Result.success(state)
         }
-
-        val state = ChessGameState(
-            gameId = idGenerator(),
-            whitePlayerName = whitePlayerName.ifBlank { "White" },
-            blackPlayerName = blackPlayerName.ifBlank { "Black" },
-            initialFen = snapshot.fen,
-            position = snapshot,
-            moves = emptyList(),
-            currentPly = 0,
-            status = status,
-            winner = winner,
-            drawReason = drawReason,
-            clockConfig = clockConfig,
-            clock = effectiveClock,
-            createdAtEpochMs = nowEpoch,
-            updatedAtEpochMs = nowEpoch,
-        )
-
-        persistence.createGame(state.toPersistedSnapshot())
-        _activeGame.value = state
-        Result.success(state)
+        if (created.isSuccess) {
+            flushPendingNewGameIfEngineReady()
+        }
+        return created
     }
 
-    override suspend fun loadGame(gameId: String): Result<ChessGameState> = mutex.withLock {
-        val stored = persistence.getGame(gameId)
-            ?: return@withLock Result.failure(CoreError.InvalidInput("Game '$gameId' was not found"))
-        restoreFromPersisted(stored)
+    override suspend fun loadGame(gameId: String): Result<ChessGameState> {
+        val loaded = mutex.withLock {
+            val stored = persistence.getGame(gameId)
+                ?: return@withLock Result.failure(CoreError.InvalidInput("Game '$gameId' was not found"))
+            restoreFromPersisted(stored)
+        }
+        if (loaded.isSuccess) {
+            flushPendingNewGameIfEngineReady()
+        }
+        return loaded
     }
 
-    override suspend fun restoreLatestOngoingGame(): Result<ChessGameState?> = mutex.withLock {
-        val stored = persistence.getLatestOngoingGame() ?: return@withLock Result.success(null)
-        restoreFromPersisted(stored).map { it }
+    override suspend fun restoreLatestOngoingGame(): Result<ChessGameState?> {
+        val restored = mutex.withLock {
+            val stored = persistence.getLatestOngoingGame() ?: return@withLock Result.success(null)
+            restoreFromPersisted(stored).map { it }
+        }
+        if (restored.getOrNull() != null) {
+            flushPendingNewGameIfEngineReady()
+        }
+        return restored
     }
 
     override suspend fun submitMove(
@@ -227,6 +251,11 @@ class LocalChessGameEngine(
         val current = _activeGame.value
             ?: return@withLock Result.failure(CoreError.InvalidInput("No active game loaded"))
 
+        if (current.isHistoryLocked) {
+            return@withLock Result.failure(
+                CoreError.IllegalMove("Cannot undo after game ended by ${current.status}"),
+            )
+        }
         if (!current.canUndo) {
             return@withLock Result.failure(CoreError.InvalidInput("No move available to undo"))
         }
@@ -265,6 +294,11 @@ class LocalChessGameEngine(
         val current = _activeGame.value
             ?: return@withLock Result.failure(CoreError.InvalidInput("No active game loaded"))
 
+        if (current.isHistoryLocked) {
+            return@withLock Result.failure(
+                CoreError.IllegalMove("Cannot redo after game ended by ${current.status}"),
+            )
+        }
         if (!current.canRedo) {
             return@withLock Result.failure(CoreError.InvalidInput("No move available to redo"))
         }
@@ -302,67 +336,80 @@ class LocalChessGameEngine(
     override suspend fun importPgn(
         pgn: String,
         clockConfig: ChessClockConfig,
-    ): Result<ChessGameState> = mutex.withLock {
-        val parsed = rustCore.parsePgn(pgn).getOrElse { return@withLock Result.failure(it) }
-        val replay = rustCore.replayGameLine(parsed.initialFen, parsed.movesUci)
-            .getOrElse { return@withLock Result.failure(it) }
+    ): Result<ChessGameState> {
+        val imported = mutex.withLock {
+            val parsed = rustCore.parsePgn(pgn).getOrElse { return@withLock Result.failure(it) }
+            val replay = rustCore.replayGameLine(parsed.initialFen, parsed.movesUci)
+                .getOrElse { return@withLock Result.failure(it) }
 
-        val headerMap = parsed.headers.associate { it.key.lowercase() to it.value }
-        val whiteName = headerMap["white"]?.takeIf { it.isNotBlank() && it != "?" } ?: "White"
-        val blackName = headerMap["black"]?.takeIf { it.isNotBlank() && it != "?" } ?: "Black"
-
-        val baseMs = clockConfig.baseTimeMs
-        val moveRecords = replay.appliedMoves.mapIndexed { index, applied ->
-            MoveRecord(
-                plyIndex = index + 1,
-                uci = applied.uci,
-                san = applied.san,
-                fenBefore = applied.fenBefore,
-                fenAfter = applied.fenAfter,
-                movedSide = applied.movedSide,
-                capturedPiece = applied.capturedPiece,
-                promotion = applied.promotion,
-                isCheck = applied.isCheck,
-                isCheckmate = applied.isCheckmate,
-                isCastling = applied.isCastling,
-                isEnPassant = applied.isEnPassant,
-                whiteRemainingMsBefore = baseMs,
-                blackRemainingMsBefore = baseMs,
-                whiteRemainingMsAfter = baseMs,
-                blackRemainingMsAfter = baseMs,
+            val headerMap = parsed.headers.associate { it.key.lowercase() to it.value }
+            val whiteName = sanitizePlayerName(
+                headerMap["white"]?.takeUnless { it == "?" }.orEmpty(),
+                "White",
             )
+            val blackName = sanitizePlayerName(
+                headerMap["black"]?.takeUnless { it == "?" }.orEmpty(),
+                "Black",
+            )
+
+            val baseMs = clockConfig.baseTimeMs
+            val moveRecords = replay.appliedMoves.mapIndexed { index, applied ->
+                MoveRecord(
+                    plyIndex = index + 1,
+                    uci = applied.uci,
+                    san = applied.san,
+                    fenBefore = applied.fenBefore,
+                    fenAfter = applied.fenAfter,
+                    movedSide = applied.movedSide,
+                    capturedPiece = applied.capturedPiece,
+                    promotion = applied.promotion,
+                    isCheck = applied.isCheck,
+                    isCheckmate = applied.isCheckmate,
+                    isCastling = applied.isCastling,
+                    isEnPassant = applied.isEnPassant,
+                    whiteRemainingMsBefore = baseMs,
+                    blackRemainingMsBefore = baseMs,
+                    whiteRemainingMsAfter = baseMs,
+                    blackRemainingMsAfter = baseMs,
+                )
+            }
+
+            val (status, winner, drawReason) = outcomeToStatus(replay.currentPosition.outcome)
+            val clockSnap = clockController.restore(
+                newConfig = clockConfig,
+                whiteMs = baseMs,
+                blackMs = baseMs,
+                turnSide = if (status == GameStatus.ONGOING) replay.currentPosition.turn else null,
+                shouldRun = false,
+            )
+            val nowEpoch = wallClockMs()
+
+            val state = ChessGameState(
+                gameId = idGenerator(),
+                whitePlayerName = whiteName,
+                blackPlayerName = blackName,
+                initialFen = replay.initialFen,
+                position = replay.currentPosition,
+                moves = moveRecords,
+                currentPly = moveRecords.size,
+                status = status,
+                winner = winner,
+                drawReason = drawReason,
+                clockConfig = clockConfig,
+                clock = clockSnap,
+                createdAtEpochMs = nowEpoch,
+                updatedAtEpochMs = nowEpoch,
+            )
+
+            persistence.createGame(state.toPersistedSnapshot())
+            _activeGame.value = state
+            onGameActivatedLocked(state.gameId)
+            Result.success(state)
         }
-
-        val (status, winner, drawReason) = outcomeToStatus(replay.currentPosition.outcome)
-        val clockSnap = clockController.restore(
-            newConfig = clockConfig,
-            whiteMs = baseMs,
-            blackMs = baseMs,
-            turnSide = if (status == GameStatus.ONGOING) replay.currentPosition.turn else null,
-            shouldRun = false,
-        )
-        val nowEpoch = wallClockMs()
-
-        val state = ChessGameState(
-            gameId = idGenerator(),
-            whitePlayerName = whiteName,
-            blackPlayerName = blackName,
-            initialFen = replay.initialFen,
-            position = replay.currentPosition,
-            moves = moveRecords,
-            currentPly = moveRecords.size,
-            status = status,
-            winner = winner,
-            drawReason = drawReason,
-            clockConfig = clockConfig,
-            clock = clockSnap,
-            createdAtEpochMs = nowEpoch,
-            updatedAtEpochMs = nowEpoch,
-        )
-
-        persistence.createGame(state.toPersistedSnapshot())
-        _activeGame.value = state
-        Result.success(state)
+        if (imported.isSuccess) {
+            flushPendingNewGameIfEngineReady()
+        }
+        return imported
     }
 
     override suspend fun exportPgn(gameId: String?): Result<String> = mutex.withLock {
@@ -453,6 +500,7 @@ class LocalChessGameEngine(
             if (current.status != GameStatus.ONGOING) {
                 return@withLock Result.success(current)
             }
+            cancelActiveSearchBestEffort()
             val snap = clockController.stop()
             val updated = current.copy(
                 status = GameStatus.TIMEOUT,
@@ -472,6 +520,7 @@ class LocalChessGameEngine(
         if (current.status != GameStatus.ONGOING) {
             return@withLock Result.failure(CoreError.IllegalMove("Game has already ended"))
         }
+        cancelActiveSearchBestEffort()
         val snap = clockController.stop()
         val updated = current.copy(
             status = GameStatus.RESIGNED,
@@ -491,6 +540,7 @@ class LocalChessGameEngine(
         if (current.status != GameStatus.ONGOING) {
             return@withLock Result.failure(CoreError.IllegalMove("Game has already ended"))
         }
+        cancelActiveSearchBestEffort()
         val snap = clockController.stop()
         val updated = current.copy(
             status = GameStatus.DRAW,
@@ -515,6 +565,7 @@ class LocalChessGameEngine(
                 CoreError.IllegalMove("Threefold repetition draw condition is not met"),
             )
         }
+        cancelActiveSearchBestEffort()
         val snap = clockController.stop()
         val updated = current.copy(
             status = GameStatus.DRAW,
@@ -539,6 +590,7 @@ class LocalChessGameEngine(
                 CoreError.IllegalMove("Fifty-move rule draw condition is not met"),
             )
         }
+        cancelActiveSearchBestEffort()
         val snap = clockController.stop()
         val updated = current.copy(
             status = GameStatus.DRAW,
@@ -554,6 +606,9 @@ class LocalChessGameEngine(
 
     override suspend fun onAppBackgrounded(): Result<ChessGameState?> = mutex.withLock {
         val current = _activeGame.value ?: return@withLock Result.success(null)
+        if (current.status != GameStatus.ONGOING) {
+            return@withLock Result.success(current)
+        }
         val snap = clockController.onAppBackgrounded()
         val updated = applyClockSnapshotAndPersist(current, snap)
         Result.success(updated)
@@ -570,7 +625,20 @@ class LocalChessGameEngine(
     }
 
     override fun startClockTicker(scope: CoroutineScope, tickIntervalMs: Long) {
-        clockController.startTicker(scope = scope, tickIntervalMs = tickIntervalMs)
+        clockController.startTicker(
+            scope = scope,
+            tickIntervalMs = tickIntervalMs,
+            onTimeout = { timedOutSide ->
+                val expectedGameId = _activeGame.value?.gameId
+                scope.launch {
+                    if (expectedGameId == null || _activeGame.value?.gameId == expectedGameId) {
+                        if (clockController.currentSnapshot().timedOutSide == timedOutSide) {
+                            onTimeoutDetected(timedOutSide)
+                        }
+                    }
+                }
+            },
+        )
     }
 
     override fun stopClockTicker() {
@@ -583,6 +651,7 @@ class LocalChessGameEngine(
         mutex.withLock {
             persistence.deleteGame(gameId)
             if (_activeGame.value?.gameId == gameId) {
+                cancelActiveSearchBestEffort()
                 clockController.stop()
                 _activeGame.value = null
             }
@@ -629,6 +698,9 @@ class LocalChessGameEngine(
         val (gameBeforeSearch, clockNow) = captured
 
         engine.initialize(config).getOrElse { err ->
+            return Result.failure(err)
+        }
+        prepareEngineForGame(engine, gameBeforeSearch.gameId).getOrElse { err ->
             return Result.failure(err)
         }
 
@@ -682,6 +754,11 @@ class LocalChessGameEngine(
         return mutex.withLock {
             val latest = _activeGame.value
                 ?: return@withLock Result.failure(CoreError.InvalidInput("Active game cleared during search"))
+            if (latest.status != GameStatus.ONGOING) {
+                return@withLock Result.failure(
+                    StockfishError.SearchCancelled("Game ended (${latest.status}) while Stockfish was searching"),
+                )
+            }
             if (latest.gameId != gameBeforeSearch.gameId ||
                 latest.currentPly != gameBeforeSearch.currentPly ||
                 latest.position.fen != gameBeforeSearch.position.fen
@@ -713,12 +790,14 @@ class LocalChessGameEngine(
             ?: return Result.failure(
                 CoreError.UnsupportedCapability("Stockfish engine is not configured"),
             )
-        val fen = mutex.withLock {
-            _activeGame.value?.position?.fen
+        val (gameId, fen) = mutex.withLock {
+            val active = _activeGame.value ?: return@withLock null
+            active.gameId to active.position.fen
         } ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
 
         engine.initialize(EngineConfiguration.ANALYSIS_DEFAULT.copy(multiPv = limits.multiPv))
             .getOrElse { return Result.failure(it) }
+        prepareEngineForGame(engine, gameId).getOrElse { return Result.failure(it) }
         return engine.analyzePosition(fen = fen, limits = limits)
     }
 
@@ -833,6 +912,26 @@ class LocalChessGameEngine(
             shouldRun = false,
         )
 
+        val timedOutOnRestore = if (stored.status == GameStatus.ONGOING) clockSnap.timedOutSide else null
+        val resolvedStatus: GameStatus
+        val resolvedWinner: ChessSide?
+        val resolvedDrawReason: ChessDrawReason?
+        val resolvedClock: ClockSnapshot
+        val resolvedUpdatedAt: Long
+        if (timedOutOnRestore != null) {
+            resolvedStatus = GameStatus.TIMEOUT
+            resolvedWinner = timedOutOnRestore.opposite()
+            resolvedDrawReason = null
+            resolvedClock = clockController.stop().copy(timedOutSide = timedOutOnRestore)
+            resolvedUpdatedAt = wallClockMs()
+        } else {
+            resolvedStatus = stored.status
+            resolvedWinner = stored.winner
+            resolvedDrawReason = stored.drawReason
+            resolvedClock = clockSnap
+            resolvedUpdatedAt = stored.updatedAtEpochMs
+        }
+
         val state = ChessGameState(
             gameId = stored.gameId,
             whitePlayerName = stored.whitePlayerName,
@@ -841,15 +940,19 @@ class LocalChessGameEngine(
             position = replay.currentPosition,
             moves = stored.moves,
             currentPly = stored.currentPly,
-            status = stored.status,
-            winner = stored.winner,
-            drawReason = stored.drawReason,
+            status = resolvedStatus,
+            winner = resolvedWinner,
+            drawReason = resolvedDrawReason,
             clockConfig = stored.clockConfig,
-            clock = clockSnap,
+            clock = resolvedClock,
             createdAtEpochMs = stored.createdAtEpochMs,
-            updatedAtEpochMs = stored.updatedAtEpochMs,
+            updatedAtEpochMs = resolvedUpdatedAt,
         )
+        if (timedOutOnRestore != null) {
+            persistence.updateGameState(state.toPersistedSnapshot())
+        }
         _activeGame.value = state
+        onGameActivatedLocked(state.gameId)
         return Result.success(state)
     }
 
@@ -858,6 +961,7 @@ class LocalChessGameEngine(
         clockSnapshot: ClockSnapshot,
     ): ChessGameState {
         val updated = if (clockSnapshot.timedOutSide != null && current.status == GameStatus.ONGOING) {
+            cancelActiveSearchBestEffort()
             current.copy(
                 status = GameStatus.TIMEOUT,
                 winner = clockSnapshot.timedOutSide.opposite(),
@@ -875,6 +979,56 @@ class LocalChessGameEngine(
         _activeGame.value = updated
         return updated
     }
+
+    private suspend fun onGameActivatedLocked(gameId: String) {
+        cancelActiveSearchBestEffort()
+        val prev = lastEngineGameId
+        if (prev != null && prev != gameId) {
+            pendingNewGame.set(true)
+            lastEngineGameId = gameId
+        }
+    }
+
+    private suspend fun flushPendingNewGameIfEngineReady() {
+        val engine = stockfishEngine ?: return
+        val lifecycle = engine.lifecycleState.value
+        if (lifecycle == EngineLifecycleState.STOPPED || lifecycle == EngineLifecycleState.FAILED) {
+            return
+        }
+        if (pendingNewGame.compareAndSet(true, false)) {
+            if (engine.newGame().isFailure) {
+                pendingNewGame.set(true)
+            }
+        }
+    }
+
+    private suspend fun prepareEngineForGame(
+        engine: StockfishEngine,
+        gameId: String,
+    ): Result<Unit> {
+        val switchedGame = mutex.withLock {
+            val prev = lastEngineGameId
+            lastEngineGameId = gameId
+            prev != null && prev != gameId
+        }
+        if (switchedGame || pendingNewGame.compareAndSet(true, false)) {
+            val res = engine.newGame()
+            if (res.isFailure) {
+                pendingNewGame.set(true)
+                return res
+            }
+            pendingNewGame.set(false)
+        }
+        return Result.success(Unit)
+    }
+
+    private suspend fun cancelActiveSearchBestEffort() {
+        val engine = stockfishEngine ?: return
+        runCatching { engine.cancelSearch() }
+    }
+
+    private fun sanitizePlayerName(raw: String, fallback: String): String =
+        raw.replace(Regex("[\\r\\n\\u0000]"), " ").trim().ifBlank { fallback }
 
     private fun outcomeToStatus(
         outcome: ChessOutcome,

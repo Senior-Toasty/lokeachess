@@ -559,4 +559,63 @@ mod tests {
             assert_eq!(promoted.san, san);
         }
     }
+
+    #[test]
+    fn pgn_export_blocks_header_injection_and_escapes_backslashes() {
+        let core = LokeachessCore::new();
+
+        let newline_err = core
+            .export_pgn(
+                vec![PgnHeader {
+                    key: "White".into(),
+                    value: "Alice\"]\n[Result \"1-0".into(),
+                }],
+                None,
+                vec!["e2e4".into()],
+                None,
+            )
+            .expect_err("newline in header value must be rejected");
+        assert!(matches!(newline_err, LokeachessCoreError::InvalidPgn { .. }));
+
+        let bad_key_err = core
+            .export_pgn(
+                vec![PgnHeader {
+                    key: "White \"x\"]\n[Site".into(),
+                    value: "Alice".into(),
+                }],
+                None,
+                vec!["e2e4".into()],
+                None,
+            )
+            .expect_err("non-alphanumeric header key must be rejected");
+        assert!(matches!(bad_key_err, LokeachessCoreError::InvalidPgn { .. }));
+
+        let bad_result_err = core
+            .export_pgn(
+                vec![],
+                None,
+                vec!["e2e4".into()],
+                Some("1-0\"]\n[White \"Hacker".into()),
+            )
+            .expect_err("malicious result_override must be rejected");
+        assert!(matches!(bad_result_err, LokeachessCoreError::InvalidPgn { .. }));
+
+        // Quotes and backslashes on a single line are safely escaped and round-trip cleanly.
+        let escaped = core
+            .export_pgn(
+                vec![PgnHeader {
+                    key: "White".into(),
+                    value: r#"Alice "The\Boss"\"#.into(),
+                }],
+                None,
+                vec!["e2e4".into()],
+                Some("*".into()),
+            )
+            .expect("single-line quotes and backslashes should escape cleanly");
+        let reparsed = core
+            .parse_pgn(escaped)
+            .expect("escaped PGN should parse back cleanly");
+        assert_eq!(reparsed.moves_uci, vec!["e2e4"]);
+        assert_eq!(reparsed.headers[0].value, r#"Alice "The\Boss"\"#);
+    }
 }

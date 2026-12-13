@@ -80,14 +80,42 @@ internal object UciProtocolCodec {
             val afterName = line.removePrefix("option name ")
             val typeIdx = afterName.indexOf(" type ")
             val name = if (typeIdx > 0) afterName.substring(0, typeIdx).trim() else afterName.trim()
-            return UciMessage.Option(name)
+            if (name.isNotEmpty()) {
+                return UciMessage.Option(name)
+            }
         }
 
-        if (line.startsWith("bestmove ")) {
+        if (line == "bestmove" || line.startsWith("bestmove ")) {
             val tokens = line.split(whitespaceRegex)
-            val best = tokens.getOrNull(1)
+            val rawBest = tokens.getOrNull(1)
                 ?: throw StockfishError.InvalidResponse("Malformed bestmove line: '$line'")
-            val ponder = if (tokens.size >= 4 && tokens[2] == "ponder") tokens[3] else null
+            val best = if (rawBest == "(none)") {
+                "(none)"
+            } else {
+                val normalized = rawBest.lowercase()
+                if (!uciMoveRegex.matches(normalized)) {
+                    throw StockfishError.InvalidResponse("Malformed bestmove token '$rawBest' in line: '$line'")
+                }
+                normalized
+            }
+            val ponder = when {
+                tokens.size == 2 -> null
+                tokens.size >= 4 && tokens[2] == "ponder" -> {
+                    val rawPonder = tokens[3]
+                    if (rawPonder == "(none)") {
+                        null
+                    } else {
+                        val normalizedPonder = rawPonder.lowercase()
+                        if (!uciMoveRegex.matches(normalizedPonder)) {
+                            throw StockfishError.InvalidResponse(
+                                "Malformed ponder token '$rawPonder' in line: '$line'",
+                            )
+                        }
+                        normalizedPonder
+                    }
+                }
+                else -> throw StockfishError.InvalidResponse("Malformed bestmove line: '$line'")
+            }
             return UciMessage.BestMove(
                 bestMoveUci = best,
                 ponderMoveUci = ponder,
@@ -112,6 +140,7 @@ internal object UciProtocolCodec {
         var depth: Int? = null
         var selDepth: Int? = null
         var multiPv = 1
+        var multiPvValid = true
         var score: EngineScore? = null
         var nodes: Long? = null
         var nps: Long? = null
@@ -126,11 +155,16 @@ internal object UciProtocolCodec {
                     i += 2
                 }
                 "seldepth" -> {
-                    selDepth = tokens.getOrNull(i + 1)?.toIntOrNull()
+                    selDepth = tokens.getOrNull(i + 1)?.toIntOrNull()?.takeIf { it >= 0 }
                     i += 2
                 }
                 "multipv" -> {
-                    multiPv = tokens.getOrNull(i + 1)?.toIntOrNull() ?: 1
+                    val parsedMultiPv = tokens.getOrNull(i + 1)?.toIntOrNull()
+                    if (parsedMultiPv == null || parsedMultiPv < 1) {
+                        multiPvValid = false
+                        break
+                    }
+                    multiPv = parsedMultiPv
                     i += 2
                 }
                 "score" -> {
@@ -147,26 +181,31 @@ internal object UciProtocolCodec {
                     }
                 }
                 "nodes" -> {
-                    nodes = tokens.getOrNull(i + 1)?.toLongOrNull()
+                    nodes = tokens.getOrNull(i + 1)?.toLongOrNull()?.takeIf { it >= 0L }
                     i += 2
                 }
                 "nps" -> {
-                    nps = tokens.getOrNull(i + 1)?.toLongOrNull()
+                    nps = tokens.getOrNull(i + 1)?.toLongOrNull()?.takeIf { it >= 0L }
                     i += 2
                 }
                 "time" -> {
-                    timeMs = tokens.getOrNull(i + 1)?.toLongOrNull()
+                    timeMs = tokens.getOrNull(i + 1)?.toLongOrNull()?.takeIf { it >= 0L }
                     i += 2
                 }
                 "pv" -> {
-                    pvMoves = tokens.subList(i + 1, tokens.size).filter { it.isNotBlank() }
+                    val rawMoves = tokens.subList(i + 1, tokens.size).filter { it.isNotBlank() }
+                    if (rawMoves.isEmpty() || rawMoves.any { !uciMoveRegex.matches(it.lowercase()) }) {
+                        return null
+                    }
+                    pvMoves = rawMoves.map { it.lowercase() }
                     break
                 }
                 else -> i += 1
             }
         }
 
-        val resolvedDepth = depth ?: return null
+        if (!multiPvValid) return null
+        val resolvedDepth = depth?.takeIf { it >= 1 } ?: return null
         val resolvedScore = score ?: return null
         if (pvMoves.isEmpty()) return null
 
