@@ -31,7 +31,7 @@ Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle K
 - shakmaty (Rust chess rules) and Stockfish are GPL-3.0. Sharing the app means sharing source under GPL.
 - The data files came from a Lichess Mobile based project (GPL-3.0). Do not copy its code.
 - No Firebase configuration or accounts exist yet.
-- Release signing GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) must be configured before `android-release.yml` can sign a release APK.
+- Release signing GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, but `ANDROID_KEYSTORE_BASE64` currently decodes to a truncated PKCS12 keystore (4455 bytes; the DER header declares 4464 bytes). Re-upload the complete base64 output of the release keystore before `android-release.yml` can sign a release APK.
 - `gradle-wrapper.jar` binary is not included; CI uses `gradle/actions/setup-gradle@v4` (`gradle-version: 8.11.1`) and local developers can run `gradle wrapper --gradle-version 8.11.1` if needed.
 - Branches fix/ci-analyzer-info-level-lints and setup/android-signing-config are from the Flutter work. Do not merge them.
 
