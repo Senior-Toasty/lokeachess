@@ -30,6 +30,7 @@ android {
 
 dependencies {
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    implementation(libs.androidx.annotation)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

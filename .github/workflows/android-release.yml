@@ -10,10 +10,14 @@ concurrency:
   group: android-release-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   release-build:
     name: Build, Verify, and Sign Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
@@ -43,13 +47,18 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Install Android NDK and Build Tools
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Verify Android toolchain
+        run: sdkmanager --list_installed
 
       - name: Set up Rust toolchain and Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -62,15 +71,22 @@ jobs:
           workspaces: "rust -> target"
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
 
       - name: Run Rust unit tests
-        run: cargo test --manifest-path rust/Cargo.toml
+        run: cargo test --manifest-path rust/Cargo.toml --locked
 
       - name: Compile Rust Android libraries and UniFFI bindings
         run: |
           chmod +x scripts/build_rust_android.sh
           ./scripts/build_rust_android.sh
+
+      - name: Verify UniFFI bindings and native libraries
+        run: |
+          test -f core/rust/build/generated/uniffi/kotlin/com/lokeachess/rust/uniffi/lokeachess_core.kt
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -f "core/rust/src/main/jniLibs/$abi/liblokeachess_core.so"
+          done
 
       - name: Materialize release keystore in temporary runner directory
         env:

@@ -59,28 +59,35 @@ fi
 rm -rf "$UNIFFI_OUT_DIR"
 mkdir -p "$UNIFFI_OUT_DIR"
 
-cargo run \
-  --manifest-path "$MANIFEST_PATH" \
-  -p uniffi-bindgen \
-  -- generate \
-  --library "$HOST_LIB" \
-  --language kotlin \
-  --config "$UNIFFI_CONFIG" \
-  --out-dir "$UNIFFI_OUT_DIR"
+# uniffi-bindgen runs `cargo metadata` in its working directory, so run it from
+# the Rust workspace root rather than the repository root.
+(
+  cd "$RUST_DIR"
+  cargo run \
+    --manifest-path "$MANIFEST_PATH" \
+    -p uniffi-bindgen \
+    -- generate \
+    --library "$HOST_LIB" \
+    --language kotlin \
+    --config "$UNIFFI_CONFIG" \
+    --out-dir "$UNIFFI_OUT_DIR"
+)
 
 # 3. Cross-compile Android native shared libraries via cargo-ndk (minSdk 24).
 rm -rf "$JNI_LIBS_DIR"
 mkdir -p "$JNI_LIBS_DIR"
 
-cargo ndk \
-  -t arm64-v8a \
-  -t armeabi-v7a \
-  -t x86_64 \
-  -p 24 \
-  -o "$JNI_LIBS_DIR" \
-  build \
-  --manifest-path "$MANIFEST_PATH" \
-  -p lokeachess_core \
-  --release
+(
+  cd "$RUST_DIR"
+  cargo ndk \
+    -t arm64-v8a \
+    -t armeabi-v7a \
+    -t x86_64 \
+    --platform 24 \
+    -o "$JNI_LIBS_DIR" \
+    build \
+    -p lokeachess_core \
+    --release
+)
 
 echo "Rust Android build and UniFFI Kotlin binding generation complete."
