@@ -6,3 +6,6 @@ local.properties
 build/
 .gradle/
 target/
+.idea/
+*.iml
+core/rust/src/main/jniLibs/

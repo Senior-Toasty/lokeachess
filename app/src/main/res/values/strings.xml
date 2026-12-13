@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lokeachess</string>
+    <string name="foundation_title">Lokeachess Foundation</string>
+    <string name="foundation_subtitle">Phase 1: Kotlin, Jetpack Compose, and Rust UniFFI runtime check</string>
+    <string name="rust_core_section_title">Rust Core Status</string>
+    <string name="rust_core_loading">Inspecting native Rust core…</string>
+    <string name="rust_core_capabilities_title">Registered Core Boundaries</string>
+    <string name="rust_core_verify_button">Verify UniFFI Bridge</string>
+</resources>

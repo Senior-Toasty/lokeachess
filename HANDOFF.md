@@ -17,19 +17,22 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - Lots of themes
 
 ## Current state
-No app code and no CI. Documents and data only. The earlier Flutter foundation is saved on branch backup/flutter-foundation for reference; do not merge it.
+Phase 1 native Kotlin (Jetpack Compose, Material 3, Navigation Compose, Gradle Kotlin DSL) and Rust (`lokeachess_core` + `uniffi-bindgen` 0.28.3) modular foundation and GitHub Actions CI workflows (`.github/workflows/android-debug.yml`, `.github/workflows/android-release.yml`) are authored. Compilation, UniFFI binding generation, Android Lint, unit tests, and APK builds still require execution in GitHub Actions or a local Android/Rust toolchain (the AI Studio container lacks JDK, Android SDK/NDK, Rust/Cargo, and `.git`). The earlier Flutter foundation remains untouched on branch `backup/flutter-foundation`; do not merge it.
 
 ## Data
 - `assets/themes/palettes.json`: 340 palettes (name, category, primary, accent, background, surface, text)
-- `assets/data/puzzles.db`: SQLite, 50,000 puzzles (puzzles, themes, puzzle_themes)
+- `assets/data/puzzles.db`: SQLite, 50,000 puzzles (puzzles, themes, puzzle_themes) — NOTE: not present in this imported AI Studio workspace; verify presence on GitHub `main`/branch before Phase 4
 - `assets/data/chess_openings.db`: SQLite, 3,690 named openings (eco, name, pgn, uci, epd). Names and moves only, no game statistics.
 
 ## Known issues and open points
 - 50,000 puzzles is not unlimited (the Lichess puzzle database is CC0).
+- `assets/data/puzzles.db` was absent in the imported AI Studio container snapshot and must be verified in the GitHub repository.
 - Explorer statistics need the Lichess API, which requires a login token.
 - shakmaty (Rust chess rules) and Stockfish are GPL-3.0. Sharing the app means sharing source under GPL.
 - The data files came from a Lichess Mobile based project (GPL-3.0). Do not copy its code.
 - No Firebase configuration or accounts exist yet.
+- Release signing GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) must be configured before `android-release.yml` can sign a release APK.
+- `gradle-wrapper.jar` binary is not included; CI uses `gradle/actions/setup-gradle@v4` (`gradle-version: 8.11.1`) and local developers can run `gradle wrapper --gradle-version 8.11.1` if needed.
 - Branches fix/ci-analyzer-info-level-lints and setup/android-signing-config are from the Flutter work. Do not merge them.
 
 ## Team Structure & Who Does What

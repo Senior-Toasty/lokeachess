@@ -1,0 +1,3 @@
+[bindings.kotlin]
+package_name = "com.lokeachess.rust.uniffi"
+cdylib_name = "lokeachess_core"
