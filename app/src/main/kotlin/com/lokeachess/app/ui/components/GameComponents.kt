@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lokeachess.app.data.PieceStyle
@@ -79,12 +80,20 @@ fun CapturedPiecesRow(
     modifier: Modifier = Modifier,
 ) {
     if (captured.isEmpty()) return
+    val visible = captured.take(6)
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-        captured.forEach { piece ->
+        visible.forEach { piece ->
             ChessPieceArt(
                 piece = piece,
                 style = pieceStyle,
                 modifier = Modifier.size(16.dp),
+            )
+        }
+        if (captured.size > visible.size) {
+            Text(
+                text = "+${captured.size - visible.size}",
+                style = LokeType.MonoSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -141,6 +150,7 @@ fun PlayerBar(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (subtitle != null) {
@@ -153,6 +163,7 @@ fun PlayerBar(
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     CapturedPiecesRow(captured = captured, pieceStyle = pieceStyle)
