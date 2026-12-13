@@ -47,6 +47,7 @@ jobs:
           fi
 
       - name: Materialize and validate release keystore
+        id: release_keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -63,26 +64,26 @@ jobs:
           BASE64_VALUE="${BASE64_VALUE%\'}"
           BASE64_VALUE="${BASE64_VALUE#\'}"
 
+          trim() {
+            printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+          }
+
           decode_base64() {
             printf '%s' "$1" | tr -d ' \t\r\n' | base64 --decode
           }
 
           keystore_opens() {
-            keytool -list -keystore "$1" -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1
+            keytool -list -keystore "$1" -storepass "$2" >/dev/null 2>&1
           }
 
           decode_base64 "$BASE64_VALUE" > "$KEYSTORE_PATH"
-          if ! keystore_opens "$KEYSTORE_PATH"; then
-            echo "Decoded value is not a readable keystore; trying one additional base64 decode."
-            if decode_base64 "$(cat "$KEYSTORE_PATH")" > "$KEYSTORE_PATH.second" 2>/dev/null \
-              && keystore_opens "$KEYSTORE_PATH.second"; then
+          if ! keystore_opens "$KEYSTORE_PATH" "$ANDROID_KEYSTORE_PASSWORD"; then
+            echo "Decoded value is not readable with ANDROID_KEYSTORE_PASSWORD; trying one additional base64 decode."
+            if base64 --decode "$KEYSTORE_PATH" > "$KEYSTORE_PATH.second" 2>/dev/null \
+              && keystore_opens "$KEYSTORE_PATH.second" "$ANDROID_KEYSTORE_PASSWORD"; then
               mv "$KEYSTORE_PATH.second" "$KEYSTORE_PATH"
             else
               rm -f "$KEYSTORE_PATH.second"
-              echo "Error: ANDROID_KEYSTORE_BASE64 does not decode to a keystore readable with ANDROID_KEYSTORE_PASSWORD." >&2
-              echo "Decoded size: $(wc -c < "$KEYSTORE_PATH") bytes" >&2
-              echo "Decoded header: $(head -c 8 "$KEYSTORE_PATH" | od -An -tx1 | tr -d ' \n')" >&2
-              exit 1
             fi
           fi
 
@@ -90,17 +91,60 @@ jobs:
           echo "Keystore size: $(wc -c < "$KEYSTORE_PATH") bytes"
           echo "Keystore header: $(head -c 8 "$KEYSTORE_PATH" | od -An -tx1 | tr -d ' \n')"
 
-          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+          STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          if ! keystore_opens "$KEYSTORE_PATH" "$STORE_PASSWORD"; then
+            TRIMMED_STORE_PASSWORD="$(trim "$ANDROID_KEYSTORE_PASSWORD")"
+            if [[ -n "$TRIMMED_STORE_PASSWORD" ]] && keystore_opens "$KEYSTORE_PATH" "$TRIMMED_STORE_PASSWORD"; then
+              STORE_PASSWORD="$TRIMMED_STORE_PASSWORD"
+              echo "Note: ignored leading/trailing whitespace in ANDROID_KEYSTORE_PASSWORD."
+            elif keystore_opens "$KEYSTORE_PATH" "$ANDROID_KEY_PASSWORD"; then
+              STORE_PASSWORD="$ANDROID_KEY_PASSWORD"
+              echo "Warning: ANDROID_KEYSTORE_PASSWORD does not open the keystore; using ANDROID_KEY_PASSWORD as the store password."
+            elif [[ -n "$(trim "$ANDROID_KEY_PASSWORD")" ]] && keystore_opens "$KEYSTORE_PATH" "$(trim "$ANDROID_KEY_PASSWORD")"; then
+              STORE_PASSWORD="$(trim "$ANDROID_KEY_PASSWORD")"
+              echo "Warning: ANDROID_KEYSTORE_PASSWORD does not open the keystore; using trimmed ANDROID_KEY_PASSWORD as the store password."
+            else
+              echo "Error: Neither ANDROID_KEYSTORE_PASSWORD nor ANDROID_KEY_PASSWORD opens the uploaded keystore." >&2
+              echo "keytool reported:" >&2
+              KEYTOOL_ERROR="$(keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>&1 | head -n 3 || true)"
+              if [[ -n "$KEYTOOL_ERROR" ]]; then
+                echo "$KEYTOOL_ERROR" >&2
+              fi
+              exit 1
+            fi
+          fi
+
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
             echo "Error: ANDROID_KEY_ALIAS was not found in the release keystore." >&2
             exit 1
           fi
 
-          if ! keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$KEYSTORE_PATH" \
-            -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null 2>&1; then
-            echo "Error: ANDROID_KEY_PASSWORD cannot unlock the release key." >&2
-            exit 1
+          key_unlocks() {
+            keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$KEYSTORE_PATH" \
+              -storepass "$STORE_PASSWORD" -keypass "$1" >/dev/null 2>&1
+          }
+
+          KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+          if ! key_unlocks "$KEY_PASSWORD"; then
+            TRIMMED_KEY_PASSWORD="$(trim "$ANDROID_KEY_PASSWORD")"
+            if [[ -n "$TRIMMED_KEY_PASSWORD" ]] && key_unlocks "$TRIMMED_KEY_PASSWORD"; then
+              KEY_PASSWORD="$TRIMMED_KEY_PASSWORD"
+              echo "Note: ignored leading/trailing whitespace in ANDROID_KEY_PASSWORD."
+            elif key_unlocks "$STORE_PASSWORD"; then
+              KEY_PASSWORD="$STORE_PASSWORD"
+              echo "Note: ANDROID_KEY_PASSWORD does not unlock the key; using the store password for the key."
+            else
+              echo "Error: ANDROID_KEY_PASSWORD cannot unlock the release key." >&2
+              exit 1
+            fi
           fi
 
+          echo "::add-mask::$STORE_PASSWORD"
+          echo "::add-mask::$KEY_PASSWORD"
+          {
+            echo "store_password=$STORE_PASSWORD"
+            echo "key_password=$KEY_PASSWORD"
+          } >> "$GITHUB_OUTPUT"
           echo "Release keystore, password, alias and key password are valid."
 
       - name: Set up Android SDK
@@ -159,9 +203,9 @@ jobs:
       - name: Build signed release APK
         env:
           LOKEACHESS_RELEASE_STORE_FILE: ${{ runner.temp }}/lokeachess-release.keystore
-          LOKEACHESS_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          LOKEACHESS_RELEASE_STORE_PASSWORD: ${{ steps.release_keystore.outputs.store_password }}
           LOKEACHESS_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          LOKEACHESS_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          LOKEACHESS_RELEASE_KEY_PASSWORD: ${{ steps.release_keystore.outputs.key_password }}
         run: gradle assembleRelease --stacktrace
 
       - name: Verify release APK signature
