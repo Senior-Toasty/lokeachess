@@ -15,8 +15,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -230,7 +230,7 @@ private fun ControlPill(
                 size = 36,
             )
             LokeIconButton(
-                icon = if (state.soundEnabled) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                icon = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                 contentDescription = if (state.soundEnabled) "Mute clock" else "Unmute clock",
                 onClick = onToggleSound,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

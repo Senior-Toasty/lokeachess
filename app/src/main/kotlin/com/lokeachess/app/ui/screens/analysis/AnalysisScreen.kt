@@ -17,7 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FirstPage
-import androidx.compose.material.icons.filled.LastPage
+import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -327,7 +327,7 @@ private fun PlaybackControls(
             modifier = Modifier.weight(1f),
         )
         PlaybackButton(
-            icon = Icons.Filled.LastPage,
+            icon = Icons.AutoMirrored.Filled.LastPage,
             description = "Last move",
             onClick = onLast,
             enabled = canStepForward,
