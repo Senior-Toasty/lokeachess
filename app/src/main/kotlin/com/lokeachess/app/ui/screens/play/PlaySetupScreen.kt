@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -34,19 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
-import com.lokeachess.app.data.TimeControls
 import com.lokeachess.app.ui.components.TimeControlPicker
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
-import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeTopBar
 import com.lokeachess.core.designsystem.components.LokeToggleRow
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
-import com.lokeachess.core.designsystem.theme.PillShape
 
 @Composable
 fun PlaySetupScreen(
@@ -149,30 +147,25 @@ fun PlaySetupScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        LokeSegmentedPills(
-                            options = state.sideOptions,
-                            selectedIndex = state.sideIndex,
-                            onSelect = onSelectSide,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    TimeControlCard(
-                        label = state.timeControlLabel,
-                        onClick = { showTimePicker = true },
+                    SetupChoiceCard(
+                        label = "Play as",
+                        options = state.sideOptions,
+                        selectedIndex = state.sideIndex,
+                        onSelect = onSelectSide,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    SetupMenu(
+                    SetupChoiceCard(
                         label = "Variant",
                         options = com.lokeachess.core.rust.ChessVariant.entries.map { it.displayName },
                         selectedIndex = state.variantIndex,
                         onSelect = onSelectVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    TimeControlCard(
+                        label = state.timeControlLabel,
+                        onClick = { showTimePicker = true },
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -249,7 +242,7 @@ fun PlaySetupScreen(
 }
 
 @Composable
-private fun SetupMenu(
+private fun SetupChoiceCard(
     label: String,
     options: List<String>,
     selectedIndex: Int,
@@ -260,30 +253,45 @@ private fun SetupMenu(
     Box(modifier = modifier) {
         Surface(
             onClick = { expanded = true },
-            shape = PillShape,
-            color = LocalLokeTints.current.washLilac,
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Row(
+                modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = options.getOrElse(selectedIndex) { options.firstOrNull().orEmpty() },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = options.getOrElse(selectedIndex) { options.firstOrNull().orEmpty() },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = "Change",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEachIndexed { index, item ->
                 DropdownMenuItem(
-                    text = { Text(text = item, style = MaterialTheme.typography.bodyMedium) },
+                    text = { Text(text = item, style = MaterialTheme.typography.bodyLarge) },
                     onClick = {
                         onSelect(index)
                         expanded = false
                     },
+                    modifier = Modifier.heightIn(min = 56.dp),
                 )
             }
         }
@@ -299,8 +307,8 @@ private fun TimeControlCard(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = LocalLokeTints.current.washButter,
-        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.heightIn(min = 64.dp),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),
