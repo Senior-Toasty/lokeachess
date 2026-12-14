@@ -1,6 +1,7 @@
 package com.lokeachess.app.ui.screens.more
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,31 +11,39 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.BuildConfig
 import com.lokeachess.app.CrashLogger
 import com.lokeachess.app.data.BoardPalette
-import com.lokeachess.app.data.BoardPalettes
 import com.lokeachess.app.data.toBoardColors
 import com.lokeachess.app.ui.components.MiniBoard
 import com.lokeachess.app.ui.components.ScreenSurface
@@ -57,7 +66,6 @@ fun ThemeScreen(
     onMoveSounds: (Boolean) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
-    onToggleShowAll: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -65,6 +73,22 @@ fun ThemeScreen(
     val preferences = state.preferences
     val selected = state.selectedPalette
     val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var expandedCategories by remember(selected.id) { mutableStateOf(setOf(selected.category)) }
+    val filteredPalettes = remember(state.palettes, query) {
+        val term = query.trim()
+        if (term.isBlank()) {
+            state.palettes
+        } else {
+            state.palettes.filter {
+                it.name.contains(term, ignoreCase = true) ||
+                    it.category.contains(term, ignoreCase = true)
+            }
+        }
+    }
+    val groupedPalettes = remember(filteredPalettes) {
+        filteredPalettes.groupBy { it.category }
+    }
 
     ScreenSurface(modifier = modifier) {
         LazyVerticalGrid(
@@ -152,51 +176,79 @@ fun ThemeScreen(
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                LokeSectionLabel(text = "Board palette")
-            }
-
-            itemsIndexed(BoardPalettes.builtIn) { index, palette ->
-                PaletteTile(
-                    palette = palette,
-                    selected = palette.id == preferences.boardPaletteId,
-                    tint = listOf(tints.washMint, tints.washLilac, tints.washButter, tints.washBlush)[index % 4],
-                    onClick = { onSelectPalette(palette.id) },
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.large,
+                    leadingIcon = {
+                        Icon(imageVector = Icons.Filled.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(imageVector = Icons.Filled.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    placeholder = { Text("Search ${state.palettes.size} palette themes") },
                 )
             }
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                val additional = state.additionalPalettes
-                if (additional.isNotEmpty()) {
-                    Surface(
-                        onClick = onToggleShowAll,
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+            groupedPalettes.forEach { (category, palettes) ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = "header-$category") {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        LokeSectionLabel(text = category)
                         Text(
-                            text = if (state.showAllPalettes) {
-                                "Hide the ${additional.size} palette themes"
-                            } else {
-                                "Browse all ${additional.size} palette themes"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            text = "${palettes.size}",
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-            }
-
-            if (state.showAllPalettes) {
-                items(state.additionalPalettes) { palette ->
+                val expanded = query.isNotBlank() || category in expandedCategories
+                val visible = if (expanded) palettes else palettes.take(8)
+                items(visible, key = { it.id }) { palette ->
                     PaletteTile(
                         palette = palette,
                         selected = palette.id == preferences.boardPaletteId,
                         tint = MaterialTheme.colorScheme.surfaceContainerLow,
                         onClick = { onSelectPalette(palette.id) },
+                    )
+                }
+                if (!expanded && palettes.size > visible.size) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "more-$category") {
+                        Surface(
+                            onClick = { expandedCategories = expandedCategories + category },
+                            shape = MaterialTheme.shapes.medium,
+                            color = tints.washLilac,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        ) {
+                            Text(
+                                text = "Show all ${palettes.size} $category themes",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (groupedPalettes.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = "No palettes match “$query”.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -462,7 +514,7 @@ private fun PaletteTile(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = palette.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -470,6 +522,17 @@ private fun PaletteTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(palette.primary, palette.accent, palette.background, palette.surface, palette.text)
+                        .forEach { color ->
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(color),
+                            )
+                        }
+                }
                 Text(
                     text = if (selected) "Active" else palette.category,
                     style = MaterialTheme.typography.bodySmall,

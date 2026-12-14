@@ -25,14 +25,10 @@ data class ThemeUiState(
     val gameSettings: GameSettings = GameSettings(),
     val previewPieces: List<BoardPieceModel> = emptyList(),
     val coreVersion: String? = null,
-    val showAllPalettes: Boolean = false,
     val errorMessage: String? = null,
 ) {
     val selectedPalette: BoardPalette
         get() = palettes.firstOrNull { it.id == preferences.boardPaletteId } ?: palettes.first()
-
-    val additionalPalettes: List<BoardPalette>
-        get() = palettes.drop(BoardPalettes.builtIn.size)
 }
 
 class ThemeViewModel(
@@ -94,10 +90,6 @@ class ThemeViewModel(
             engine.saveSettings(updated)
             _state.update { it.copy(gameSettings = updated) }
         }
-    }
-
-    fun toggleShowAllPalettes() {
-        _state.update { it.copy(showAllPalettes = !it.showAllPalettes) }
     }
 
     fun reset() = preferencesRepository.reset()

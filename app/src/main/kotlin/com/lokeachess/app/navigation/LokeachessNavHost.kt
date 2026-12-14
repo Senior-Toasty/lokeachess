@@ -226,7 +226,6 @@ fun LokeachessNavHost(
                     onMoveSounds = vm::setMoveSounds,
                     onSetOrientation = vm::setBoardOrientationMode,
                     onSymmetricPieces = vm::setSymmetricPieceOrientation,
-                    onToggleShowAll = vm::toggleShowAllPalettes,
                     onReset = vm::reset,
                 )
             }
