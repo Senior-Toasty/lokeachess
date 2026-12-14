@@ -1,6 +1,7 @@
 package com.lokeachess.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * Lokeachess colour tokens. Values come from the Stitch reference design system
@@ -123,4 +124,53 @@ data class BoardColors(
     val blackPieceFill: Color,
     val pieceOutline: Color,
     val blackPieceOutline: Color = Color(0xFFF8FAF7),
+    val whitePieceShade: Color = lerp(whitePieceFill, blackPieceFill, 0.22f),
+    val whitePieceHighlight: Color = lerp(whitePieceFill, Color.White, 0.65f),
+    val blackPieceShade: Color = lerp(blackPieceFill, Color.Black, 0.40f),
+    val blackPieceHighlight: Color = lerp(blackPieceFill, whitePieceFill, 0.38f),
 )
+
+/**
+ * Theme-derived Staunty piece colours. White pieces use a pale tint of the
+ * palette primary; black pieces use a deep tint, with matching shade and
+ * highlight tones for the vector gradients.
+ */
+data class ThemedPieceColors(
+    val whiteFill: Color,
+    val blackFill: Color,
+    val outline: Color,
+    val blackOutline: Color,
+    val whiteShade: Color,
+    val whiteHighlight: Color,
+    val blackShade: Color,
+    val blackHighlight: Color,
+)
+
+fun themedPieceColors(primary: Color): ThemedPieceColors {
+    val whiteFill = lerp(primary, Color.White, 0.88f)
+    val blackFill = lerp(primary, Color.Black, 0.82f)
+    return ThemedPieceColors(
+        whiteFill = whiteFill,
+        blackFill = blackFill,
+        outline = lerp(blackFill, Color.Black, 0.45f),
+        blackOutline = lerp(whiteFill, Color.White, 0.45f),
+        whiteShade = lerp(whiteFill, blackFill, 0.24f),
+        whiteHighlight = lerp(whiteFill, Color.White, 0.70f),
+        blackShade = lerp(blackFill, Color.Black, 0.42f),
+        blackHighlight = lerp(blackFill, primary, 0.45f),
+    )
+}
+
+fun BoardColors.withThemedPieces(primary: Color): BoardColors {
+    val pieces = themedPieceColors(primary)
+    return copy(
+        whitePieceFill = pieces.whiteFill,
+        blackPieceFill = pieces.blackFill,
+        pieceOutline = pieces.outline,
+        blackPieceOutline = pieces.blackOutline,
+        whitePieceShade = pieces.whiteShade,
+        whitePieceHighlight = pieces.whiteHighlight,
+        blackPieceShade = pieces.blackShade,
+        blackPieceHighlight = pieces.blackHighlight,
+    )
+}

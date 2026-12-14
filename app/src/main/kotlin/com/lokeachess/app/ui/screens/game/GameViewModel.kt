@@ -18,6 +18,7 @@ import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.StockfishError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +78,15 @@ class GameViewModel(
 
     private val soundPlayer = MoveSoundPlayer()
     private var computerMoveInFlight = false
+
+    private suspend fun <T> safeEngineCall(block: suspend () -> Result<T>): Result<T> =
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
 
     private val _state = MutableStateFlow(GameUiState())
     val state: StateFlow<GameUiState> = _state.asStateFlow()
@@ -173,7 +183,7 @@ class GameViewModel(
             return
         }
         viewModelScope.launch {
-            var result = engine.undo()
+            var result = safeEngineCall { engine.undo() }
             if (result.isSuccess && _state.value.isComputerGame) {
                 var guard = 0
                 while (result.isSuccess &&
@@ -181,7 +191,7 @@ class GameViewModel(
                     engine.activeGame.value?.position?.turn != _state.value.playerSide &&
                     guard < 2
                 ) {
-                    result = engine.undo()
+                    result = safeEngineCall { engine.undo() }
                     guard++
                 }
             }
@@ -199,7 +209,7 @@ class GameViewModel(
             return
         }
         viewModelScope.launch {
-            engine.redo().onSuccess {
+            safeEngineCall { engine.redo() }.onSuccess {
                 clearSelection()
                 _state.update { it.copy(practiceFeedback = null, hintMove = null) }
                 maybePlayComputerMove()
@@ -211,10 +221,12 @@ class GameViewModel(
         val current = _state.value
         if (!current.canHint) return
         viewModelScope.launch {
-            engine.analyzeCurrentPosition(
-                EngineSearchLimits(depth = 12, multiPv = 1),
-                _state.value.session.difficulty.engineConfig(),
-            )
+            safeEngineCall {
+                engine.analyzeCurrentPosition(
+                    EngineSearchLimits(depth = 12, multiPv = 1),
+                    _state.value.session.difficulty.engineConfig(),
+                )
+            }
                 .onSuccess { result ->
                     val move = parseUciMove(result.bestMoveUci)
                     if (move == null) {
@@ -236,28 +248,28 @@ class GameViewModel(
 
     fun resign(side: ChessSide) {
         viewModelScope.launch {
-            engine.resign(side).onFailure(::showError)
+            safeEngineCall { engine.resign(side) }.onFailure(::showError)
         }
     }
 
     fun acceptDraw() {
-        viewModelScope.launch { engine.acceptDrawAgreement().onFailure(::showError) }
+        viewModelScope.launch { safeEngineCall { engine.acceptDrawAgreement() }.onFailure(::showError) }
     }
 
     fun claimThreefold() {
-        viewModelScope.launch { engine.claimThreefoldRepetition().onFailure(::showError) }
+        viewModelScope.launch { safeEngineCall { engine.claimThreefoldRepetition() }.onFailure(::showError) }
     }
 
     fun claimFiftyMove() {
-        viewModelScope.launch { engine.claimFiftyMoveDraw().onFailure(::showError) }
+        viewModelScope.launch { safeEngineCall { engine.claimFiftyMoveDraw() }.onFailure(::showError) }
     }
 
     fun pauseClock() {
-        viewModelScope.launch { engine.pauseClock().onFailure(::showError) }
+        viewModelScope.launch { safeEngineCall { engine.pauseClock() }.onFailure(::showError) }
     }
 
     fun resumeClock() {
-        viewModelScope.launch { engine.resumeClock().onFailure(::showError) }
+        viewModelScope.launch { safeEngineCall { engine.resumeClock() }.onFailure(::showError) }
     }
 
     fun toggleFlip() {
@@ -304,12 +316,12 @@ class GameViewModel(
     }
 
     fun onAppBackgrounded() {
-        viewModelScope.launch { engine.onAppBackgrounded() }
+        viewModelScope.launch { safeEngineCall { engine.onAppBackgrounded() }.onFailure(::showError) }
     }
 
     fun onAppForegrounded() {
         viewModelScope.launch {
-            engine.onAppForegrounded()
+            safeEngineCall { engine.onAppForegrounded() }.onFailure(::showError)
             maybePlayComputerMove()
         }
     }
@@ -369,14 +381,16 @@ class GameViewModel(
             val practice = _state.value.session.practiceMode && _state.value.isPlayerTurn
             val before = engine.activeGame.value
             val bestMove = if (practice) {
-                engine.analyzeCurrentPosition(
-                    EngineSearchLimits(depth = 10, multiPv = 1),
-                    _state.value.session.difficulty.engineConfig(),
-                ).getOrNull()
+                safeEngineCall {
+                    engine.analyzeCurrentPosition(
+                        EngineSearchLimits(depth = 10, multiPv = 1),
+                        _state.value.session.difficulty.engineConfig(),
+                    )
+                }.getOrNull()
             } else {
                 null
             }
-            engine.submitMove(from, to, promotion).onSuccess { updated ->
+            safeEngineCall { engine.submitMove(from, to, promotion) }.onSuccess { updated ->
                 if (preferences.state.value.moveSounds) soundPlayer.playMove()
                 val feedback = practiceFeedback(before, updated, bestMove?.bestMoveUci)
                 _state.update { it.copy(practiceFeedback = feedback, hintMove = null) }
@@ -402,7 +416,7 @@ class GameViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isComputerThinking = true, errorMessage = null) }
             val config = session.difficulty.engineConfig().copy(presetName = session.difficulty.displayName)
-            val result = engine.requestComputerMove(config)
+            val result = safeEngineCall { engine.requestComputerMove(config) }
             computerMoveInFlight = false
             _state.update { it.copy(isComputerThinking = false) }
             result.onFailure { error ->
@@ -421,7 +435,7 @@ class GameViewModel(
         val game = engine.activeGame.value ?: return
         val moves = game.position.legalMoves
         if (moves.isEmpty()) return
-        engine.submitUciMove(moves.random().uci).onFailure(::showError)
+        safeEngineCall { engine.submitUciMove(moves.random().uci) }.onFailure(::showError)
     }
 
     private suspend fun createGameForSession() {
@@ -437,15 +451,19 @@ class GameViewModel(
             whiteName = game?.whitePlayerName ?: "Player 1"
             blackName = game?.blackPlayerName ?: "Player 2"
         }
-        engine.createNewGame(
-            whitePlayerName = whiteName,
-            blackPlayerName = blackName,
-            clockConfig = session.clockConfig,
-            initialFen = session.fromPositionFen.takeIf { session.variant == com.lokeachess.core.rust.ChessVariant.FROM_POSITION },
-            startClockImmediately = true,
-            variant = session.variant,
-            difficulty = session.difficulty,
-        ).onSuccess {
+        safeEngineCall {
+            engine.createNewGame(
+                whitePlayerName = whiteName,
+                blackPlayerName = blackName,
+                clockConfig = session.clockConfig,
+                initialFen = session.fromPositionFen.takeIf {
+                    session.variant == com.lokeachess.core.rust.ChessVariant.FROM_POSITION
+                },
+                startClockImmediately = true,
+                variant = session.variant,
+                difficulty = session.difficulty,
+            )
+        }.onSuccess {
             _state.update { it.copy(practiceFeedback = null, hintMove = null) }
             clearSelection()
             maybePlayComputerMove()
@@ -453,6 +471,7 @@ class GameViewModel(
     }
 
     private fun showError(error: Throwable) {
+        android.util.Log.w("LokeachessGame", "Game operation failed", error)
         _state.update { it.copy(errorMessage = error.message ?: "Something went wrong") }
     }
 

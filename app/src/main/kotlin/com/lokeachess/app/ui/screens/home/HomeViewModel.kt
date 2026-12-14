@@ -18,6 +18,7 @@ import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.stockfish.DifficultyLevel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +66,15 @@ class HomeViewModel(
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
     private var refreshJob: Job? = null
+
+    private suspend fun <T> safeEngineCall(block: suspend () -> Result<T>): Result<T> =
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
 
     init {
         viewModelScope.launch {
@@ -127,7 +137,8 @@ class HomeViewModel(
 
     fun startQuickMatch(onGameReady: () -> Unit) {
         val current = _state.value
-        if (current.hasOngoingGame) {
+        val session = sessionRepository.session.value
+        if (current.hasOngoingGame && session.mode == PlayMode.VS_COMPUTER) {
             onGameReady()
             return
         }
@@ -135,19 +146,20 @@ class HomeViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val preset = TimeControls.byId(current.selectedTimeControlId)
-            val session = sessionRepository.session.value
             val difficulty = session.difficulty
             val settings = engine.getSettings()
             val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
                 ?: ChessVariant.STANDARD
-            engine.createNewGame(
-                whitePlayerName = "You",
-                blackPlayerName = difficulty.displayName,
-                clockConfig = preset.config,
-                startClockImmediately = true,
-                variant = variant,
-                difficulty = difficulty,
-            ).onSuccess {
+            safeEngineCall {
+                engine.createNewGame(
+                    whitePlayerName = "You",
+                    blackPlayerName = difficulty.displayName,
+                    clockConfig = preset.config,
+                    startClockImmediately = true,
+                    variant = variant,
+                    difficulty = difficulty,
+                )
+            }.onSuccess {
                 sessionRepository.startComputerGame(
                     playerSide = ChessSide.WHITE,
                     clockConfig = preset.config,
@@ -171,7 +183,8 @@ class HomeViewModel(
 
     fun startOverTheBoard(onGameReady: () -> Unit) {
         val current = _state.value
-        if (current.hasOngoingGame) {
+        val session = sessionRepository.session.value
+        if (current.hasOngoingGame && session.mode == PlayMode.OVER_THE_BOARD) {
             onGameReady()
             return
         }
@@ -182,14 +195,16 @@ class HomeViewModel(
             val preset = TimeControls.byId(current.selectedTimeControlId)
             val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
                 ?: ChessVariant.STANDARD
-            engine.createNewGame(
-                whitePlayerName = settings.defaultWhitePlayerName,
-                blackPlayerName = settings.defaultBlackPlayerName,
-                clockConfig = preset.config,
-                startClockImmediately = true,
-                variant = variant,
-                difficulty = settings.defaultDifficulty,
-            ).onSuccess {
+            safeEngineCall {
+                engine.createNewGame(
+                    whitePlayerName = settings.defaultWhitePlayerName,
+                    blackPlayerName = settings.defaultBlackPlayerName,
+                    clockConfig = preset.config,
+                    startClockImmediately = true,
+                    variant = variant,
+                    difficulty = settings.defaultDifficulty,
+                )
+            }.onSuccess {
                 sessionRepository.startOverTheBoardGame(
                     clockConfig = preset.config,
                     variant = variant,

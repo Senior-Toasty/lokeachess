@@ -1,6 +1,5 @@
 package com.lokeachess.app.data
 
-import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -72,8 +71,16 @@ class BoardPalettesTest {
             ),
         )
         val colors = AppPreferences().toBoardColors(palettes.single())
-        assertEquals(0xFF1E2024.toInt(), colors.pieceOutline.toArgb())
-        assertEquals(0xFFF8FAF7.toInt(), colors.blackPieceOutline.toArgb())
+        assertTrue(
+            "white piece outline should be darker than the fill",
+            BoardPalettes.relativeLuminance(colors.pieceOutline) <
+                BoardPalettes.relativeLuminance(colors.whitePieceFill),
+        )
+        assertTrue(
+            "black piece outline should be lighter than the fill",
+            BoardPalettes.relativeLuminance(colors.blackPieceOutline) >
+                BoardPalettes.relativeLuminance(colors.blackPieceFill),
+        )
     }
 
     @Test

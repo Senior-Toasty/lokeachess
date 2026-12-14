@@ -186,4 +186,4 @@ fun defaultBoardColors(darkTheme: Boolean): BoardColors = BoardColors(
     whitePieceFill = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
     blackPieceFill = androidx.compose.ui.graphics.Color(0xFF1E2024),
     pieceOutline = androidx.compose.ui.graphics.Color(0xFF1E2024),
-)
+).withThemedPieces(LokeachessColors.LightPrimary)

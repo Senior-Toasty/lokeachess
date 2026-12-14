@@ -1,5 +1,6 @@
 package com.lokeachess.app.ui.screens.more
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.BuildConfig
+import com.lokeachess.app.CrashLogger
 import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.BoardPalettes
 import com.lokeachess.app.data.toBoardColors
@@ -61,6 +64,7 @@ fun ThemeScreen(
     val tints = LocalLokeTints.current
     val preferences = state.preferences
     val selected = state.selectedPalette
+    val context = LocalContext.current
 
     ScreenSurface(modifier = modifier) {
         LazyVerticalGrid(
@@ -326,6 +330,43 @@ fun ThemeScreen(
                             checked = preferences.moveSounds,
                             onCheckedChange = onMoveSounds,
                             modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Surface(
+                    onClick = {
+                        if (!CrashLogger.shareLatest(context)) {
+                            Toast.makeText(context, "No crash logs recorded", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(LokeSpacing.Lg),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Diagnostics",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Share the most recent crash log",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = "Share",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }

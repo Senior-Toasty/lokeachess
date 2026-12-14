@@ -159,6 +159,7 @@ fun ChessBoard(
                             if (piece != null) {
                                 Box(
                                     modifier = Modifier
+                                        .align(Alignment.Center)
                                         .fillMaxSize(0.82f)
                                         .border(
                                             3.dp,
@@ -169,6 +170,7 @@ fun ChessBoard(
                             } else {
                                 Box(
                                     modifier = Modifier
+                                        .align(Alignment.Center)
                                         .fillMaxSize(0.28f)
                                         .clip(CircleShape)
                                         .background(boardColors.legalDestination),

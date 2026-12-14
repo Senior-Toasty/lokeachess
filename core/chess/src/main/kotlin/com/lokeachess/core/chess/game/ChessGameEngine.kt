@@ -145,6 +145,20 @@ class LocalChessGameEngine(
     private var lastEngineGameId: String? = null
     private val pendingNewGame = AtomicBoolean(false)
 
+    private suspend fun <T> guardEngine(block: suspend () -> Result<T>): Result<T> =
+        try {
+            block()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(
+                StockfishError.CommunicationError(
+                    "Engine operation failed: ${t.message ?: t.javaClass.simpleName}",
+                    t,
+                ),
+            )
+        }
+
     private val _activeGame = MutableStateFlow<ChessGameState?>(null)
     override val activeGame: StateFlow<ChessGameState?> = _activeGame.asStateFlow()
 
@@ -801,10 +815,10 @@ class LocalChessGameEngine(
             chess960 = gameBeforeSearch.variant == ChessVariant.CHESS960,
         )
 
-        engine.initialize(baseConfig).getOrElse { err ->
+        guardEngine { engine.initialize(baseConfig) }.getOrElse { err ->
             return Result.failure(err)
         }
-        prepareEngineForGame(engine, gameBeforeSearch.gameId).getOrElse { err ->
+        guardEngine { prepareEngineForGame(engine, gameBeforeSearch.gameId) }.getOrElse { err ->
             return Result.failure(err)
         }
 
@@ -827,30 +841,32 @@ class LocalChessGameEngine(
             baseConfig
         }
 
-        val searchResult = engine.findBestMove(
-            fen = gameBeforeSearch.position.fen,
-            config = effectiveConfig,
-            clockWhiteMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
-                clockNow.whiteRemainingMs
-            } else {
-                null
-            },
-            clockBlackMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
-                clockNow.blackRemainingMs
-            } else {
-                null
-            },
-            clockWhiteIncMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
-                gameBeforeSearch.clockConfig.incrementMs
-            } else {
-                null
-            },
-            clockBlackIncMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
-                gameBeforeSearch.clockConfig.incrementMs
-            } else {
-                null
-            },
-        ).getOrElse { err ->
+        val searchResult = guardEngine {
+            engine.findBestMove(
+                fen = gameBeforeSearch.position.fen,
+                config = effectiveConfig,
+                clockWhiteMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                    clockNow.whiteRemainingMs
+                } else {
+                    null
+                },
+                clockBlackMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                    clockNow.blackRemainingMs
+                } else {
+                    null
+                },
+                clockWhiteIncMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                    gameBeforeSearch.clockConfig.incrementMs
+                } else {
+                    null
+                },
+                clockBlackIncMs = if (!gameBeforeSearch.clockConfig.isUntimed && effectiveConfig.moveTimeMs == null) {
+                    gameBeforeSearch.clockConfig.incrementMs
+                } else {
+                    null
+                },
+            )
+        }.getOrElse { err ->
             return Result.failure(err)
         }
 
@@ -900,15 +916,17 @@ class LocalChessGameEngine(
             Triple(active.gameId, active.position.fen, active.variant)
         } ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
 
-        engine.initialize(
-            (config ?: EngineConfiguration.ANALYSIS_DEFAULT).copy(
-                multiPv = limits.multiPv,
-                uciVariant = variant.uciVariant,
-                chess960 = variant == ChessVariant.CHESS960,
-            ),
-        ).getOrElse { return Result.failure(it) }
-        prepareEngineForGame(engine, gameId).getOrElse { return Result.failure(it) }
-        return engine.analyzePosition(fen = fen, limits = limits)
+        guardEngine {
+            engine.initialize(
+                (config ?: EngineConfiguration.ANALYSIS_DEFAULT).copy(
+                    multiPv = limits.multiPv,
+                    uciVariant = variant.uciVariant,
+                    chess960 = variant == ChessVariant.CHESS960,
+                ),
+            )
+        }.getOrElse { return Result.failure(it) }
+        guardEngine { prepareEngineForGame(engine, gameId) }.getOrElse { return Result.failure(it) }
+        return guardEngine { engine.analyzePosition(fen = fen, limits = limits) }
     }
 
     override suspend fun cancelComputerSearch(): Result<Unit> {

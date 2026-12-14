@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -156,9 +155,8 @@ fun PlaySetupScreen(
                             options = state.sideOptions,
                             selectedIndex = state.sideIndex,
                             onSelect = onSelectSide,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(modifier = Modifier.weight(1f))
                         TimeControlMenu(
                             selectedIndex = state.timeIndex,
                             onSelect = onSelectTime,

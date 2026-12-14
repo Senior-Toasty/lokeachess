@@ -143,6 +143,8 @@ fun LokeSegmentedPills(
                     Text(
                         text = option,
                         style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }

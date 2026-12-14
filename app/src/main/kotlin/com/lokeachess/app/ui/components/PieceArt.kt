@@ -556,8 +556,10 @@ fun ChessPieceArt(
     val isWhite = piece.side == ChessSide.WHITE
     val base = fillOverride ?: if (isWhite) board.whitePieceFill else board.blackPieceFill
     val outline = if (isWhite) board.pieceOutline else board.blackPieceOutline
-    val highlight = lerp(base, Color.White, if (isWhite) 0.72f else 0.5f)
-    val shade = lerp(base, Color.Black, 0.62f)
+    val highlight = fillOverride?.let { lerp(it, Color.White, 0.62f) }
+        ?: if (isWhite) board.whitePieceHighlight else board.blackPieceHighlight
+    val shade = fillOverride?.let { lerp(it, Color.Black, 0.48f) }
+        ?: if (isWhite) board.whitePieceShade else board.blackPieceShade
 
     Canvas(modifier = modifier) {
         val scale = size.minDimension / vector.size

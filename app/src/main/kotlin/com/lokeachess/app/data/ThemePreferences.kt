@@ -5,6 +5,7 @@ import com.lokeachess.core.designsystem.theme.LokeTheme
 import com.lokeachess.core.designsystem.theme.LokeachessColors
 import com.lokeachess.core.designsystem.theme.defaultBoardColors
 import com.lokeachess.core.designsystem.theme.lokeThemeFromTokens
+import com.lokeachess.core.designsystem.theme.withThemedPieces
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -263,7 +264,7 @@ fun AppPreferences.toBoardColors(palette: BoardPalette): com.lokeachess.core.des
         coordinateOnDark = if (darkLuminance > 0.4f) Color(0x99000000) else Color(0xCCFFFFFF),
         pieceOutline = Color(0xFF1E2024),
         blackPieceOutline = Color(0xFFF8FAF7),
-    )
+    ).withThemedPieces(palette.primary)
 }
 
 val LocalAppPreferences = androidx.compose.runtime.staticCompositionLocalOf { AppPreferences() }

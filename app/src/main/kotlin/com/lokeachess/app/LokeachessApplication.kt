@@ -8,6 +8,7 @@ class LokeachessApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogger.install(this)
         appContainer = AppContainer(applicationContext = this)
     }
 }
