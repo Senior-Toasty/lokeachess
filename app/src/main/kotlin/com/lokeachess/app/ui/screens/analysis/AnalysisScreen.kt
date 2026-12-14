@@ -203,6 +203,13 @@ fun AnalysisScreen(
                         classificationBadges = badges,
                         arrows = allArrows,
                         circles = userCircles,
+                        explosionSquares = if (game.variant == com.lokeachess.core.rust.ChessVariant.ATOMIC) {
+                            com.lokeachess.app.ui.components.BoardGeometry.atomicExplosionSquares(
+                                state.analysisAtPly(state.viewingPly)?.move?.uci,
+                            )
+                        } else {
+                            emptySet()
+                        },
                         drawMode = drawMode,
                         onDrawArrow = { from, to ->
                             userArrows = userArrows + BoardArrow(

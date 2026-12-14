@@ -63,6 +63,22 @@ object BoardGeometry {
 
     fun kingSquare(pieces: List<BoardPieceModel>, side: com.lokeachess.core.rust.ChessSide): String? =
         pieces.firstOrNull { it.piece.side == side && it.piece.role == ChessPieceRole.KING }?.square
+
+    /**
+     * Atomic chess explodes the destination square and all eight neighbours.
+     */
+    fun atomicExplosionSquares(uci: String?): Set<String> {
+        if (uci == null || uci.length < 4) return emptySet()
+        val destination = uci.substring(2, 4)
+        val (file, rank) = parseSquare(destination) ?: return emptySet()
+        return buildSet {
+            for (fileOffset in -1..1) {
+                for (rankOffset in -1..1) {
+                    squareName(file + fileOffset, rank + rankOffset)?.let(::add)
+                }
+            }
+        }
+    }
 }
 
 data class MovePair(

@@ -244,6 +244,7 @@ fun LokeachessNavHost(
                 GameScreen(
                     state = state,
                     onSquareClick = vm::onSquareClick,
+                    onPocketClick = vm::onPocketClick,
                     onChoosePromotion = vm::choosePromotion,
                     onCancelPromotion = vm::cancelPromotion,
                     onUndo = vm::undo,

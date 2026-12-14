@@ -67,6 +67,7 @@ import com.lokeachess.core.rust.ChessSide
 fun GameScreen(
     state: GameUiState,
     onSquareClick: (String) -> Unit,
+    onPocketClick: (com.lokeachess.core.rust.ChessPieceRole) -> Unit,
     onChoosePromotion: (com.lokeachess.core.rust.ChessPieceRole) -> Unit,
     onCancelPromotion: () -> Unit,
     onUndo: () -> Unit,
@@ -149,6 +150,11 @@ fun GameScreen(
                     hintSquare = state.hintMove?.first,
                     hintTargetSquare = state.hintMove?.second,
                     enabled = state.canInteract,
+                    explosionSquares = if (game.variant == com.lokeachess.core.rust.ChessVariant.ATOMIC) {
+                        com.lokeachess.app.ui.components.BoardGeometry.atomicExplosionSquares(game.lastMove?.uci)
+                    } else {
+                        emptySet()
+                    },
                 )
             }
 
@@ -194,6 +200,7 @@ fun GameScreen(
                             onShowResign = { showResignDialog = true },
                             onShowReset = { showResetDialog = true },
                             onStartNewGame = onStartNewGame,
+                            onPocketClick = onPocketClick,
                         )
                     }
                 }
@@ -221,8 +228,19 @@ fun GameScreen(
                         subtitle = playerSubtitle(game, topSide, state),
                         captured = capturesFor(game, topSide),
                         lowTime = isLowTime(clockSnapshot, topSide),
+                        checksRemaining = if (game.variant == com.lokeachess.core.rust.ChessVariant.THREE_CHECK) {
+                            game.position.remainingChecksWhite.takeIf { topSide == ChessSide.WHITE }
+                                ?: game.position.remainingChecksBlack.takeIf { topSide == ChessSide.BLACK }
+                        } else {
+                            null
+                        },
                     )
-                    PocketRow(pieces = pocketsFor(game, topSide))
+                    PocketRow(
+                        pieces = pocketsFor(game, topSide),
+                        selectedRole = state.selectedPocketRole,
+                        enabled = state.canInteract && game.position.turn == topSide,
+                        onPieceClick = onPocketClick,
+                    )
                     board(Modifier.fillMaxWidth())
                     PlayerBar(
                         name = playerName(game, bottomSide),
@@ -232,8 +250,19 @@ fun GameScreen(
                         subtitle = playerSubtitle(game, bottomSide, state),
                         captured = capturesFor(game, bottomSide),
                         lowTime = isLowTime(clockSnapshot, bottomSide),
+                        checksRemaining = if (game.variant == com.lokeachess.core.rust.ChessVariant.THREE_CHECK) {
+                            game.position.remainingChecksWhite.takeIf { bottomSide == ChessSide.WHITE }
+                                ?: game.position.remainingChecksBlack.takeIf { bottomSide == ChessSide.BLACK }
+                        } else {
+                            null
+                        },
                     )
-                    PocketRow(pieces = pocketsFor(game, bottomSide))
+                    PocketRow(
+                        pieces = pocketsFor(game, bottomSide),
+                        selectedRole = state.selectedPocketRole,
+                        enabled = state.canInteract && game.position.turn == bottomSide,
+                        onPieceClick = onPocketClick,
+                    )
                     if (state.isComputerThinking) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -412,6 +441,7 @@ private fun GamePanel(
     onShowResign: () -> Unit,
     onShowReset: () -> Unit,
     onStartNewGame: () -> Unit,
+    onPocketClick: (com.lokeachess.core.rust.ChessPieceRole) -> Unit,
 ) {
     val preferences = LocalAppPreferences.current
     PlayerBar(
@@ -422,8 +452,19 @@ private fun GamePanel(
         subtitle = playerSubtitle(game, topSide, state),
         captured = capturesFor(game, topSide),
         lowTime = isLowTime(clock, topSide),
+        checksRemaining = if (game.variant == com.lokeachess.core.rust.ChessVariant.THREE_CHECK) {
+            game.position.remainingChecksWhite.takeIf { topSide == ChessSide.WHITE }
+                ?: game.position.remainingChecksBlack.takeIf { topSide == ChessSide.BLACK }
+        } else {
+            null
+        },
     )
-    PocketRow(pieces = pocketsFor(game, topSide))
+    PocketRow(
+        pieces = pocketsFor(game, topSide),
+        selectedRole = state.selectedPocketRole,
+        enabled = state.canInteract && game.position.turn == topSide,
+        onPieceClick = onPocketClick,
+    )
     if (state.isComputerThinking) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -445,8 +486,19 @@ private fun GamePanel(
         subtitle = playerSubtitle(game, bottomSide, state),
         captured = capturesFor(game, bottomSide),
         lowTime = isLowTime(clock, bottomSide),
+        checksRemaining = if (game.variant == com.lokeachess.core.rust.ChessVariant.THREE_CHECK) {
+            game.position.remainingChecksWhite.takeIf { bottomSide == ChessSide.WHITE }
+                ?: game.position.remainingChecksBlack.takeIf { bottomSide == ChessSide.BLACK }
+        } else {
+            null
+        },
     )
-    PocketRow(pieces = pocketsFor(game, bottomSide))
+    PocketRow(
+        pieces = pocketsFor(game, bottomSide),
+        selectedRole = state.selectedPocketRole,
+        enabled = state.canInteract && game.position.turn == bottomSide,
+        onPieceClick = onPocketClick,
+    )
     GameStatusArea(game = game, onStartNewGame = onStartNewGame)
     GameActionStrip(
         state = state,
@@ -672,13 +724,12 @@ private fun playerSubtitle(game: ChessGameState, side: ChessSide, state: GameUiS
     } else {
         game.position.remainingChecksBlack
     }
-    val checksSuffix = checks?.let { " · $it checks left" }.orEmpty()
     return when {
-        game.status != GameStatus.ONGOING -> "Game over$checksSuffix"
-        game.position.turn != side -> "Waiting$checksSuffix"
-        state.isComputerGame && side != state.playerSide -> "Thinking$checksSuffix"
-        state.isComputerGame -> "Your turn$checksSuffix"
-        else -> "Your turn · Move ${game.position.fullmoveNumber}$checksSuffix"
+        game.status != GameStatus.ONGOING -> "Game over"
+        game.position.turn != side -> "Waiting"
+        state.isComputerGame && side != state.playerSide -> "Thinking"
+        state.isComputerGame -> "Your turn"
+        else -> "Your turn · Move ${game.position.fullmoveNumber}"
     }
 }
 

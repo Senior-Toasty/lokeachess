@@ -12,6 +12,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardGeometryTest {
+    @Test
+    fun atomicExplosionCoversDestinationAndNeighbours() {
+        assertEquals(
+            setOf("e4", "d3", "e3", "f3", "d4", "f4", "d5", "e5", "f5"),
+            BoardGeometry.atomicExplosionSquares("d2e4"),
+        )
+        assertEquals(emptySet<String>(), BoardGeometry.atomicExplosionSquares(null))
+    }
+
 
     @Test
     fun squareNamesRoundTrip() {

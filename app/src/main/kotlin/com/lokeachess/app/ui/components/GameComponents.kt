@@ -52,6 +52,9 @@ import com.lokeachess.core.rust.PocketPieceModel
 fun PocketRow(
     pieces: List<PocketPieceModel>,
     modifier: Modifier = Modifier,
+    selectedRole: ChessPieceRole? = null,
+    enabled: Boolean = false,
+    onPieceClick: ((ChessPieceRole) -> Unit)? = null,
 ) {
     val visible = pieces.filter { it.count > 0 }
     if (visible.isEmpty()) return
@@ -61,18 +64,34 @@ fun PocketRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         visible.forEach { pocket ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChessPieceArt(
-                    piece = ChessPieceModel(side = pocket.side, role = pocket.role),
-                    modifier = Modifier.size(18.dp),
-                )
-                if (pocket.count > 1) {
-                    Text(
-                        text = pocket.count.toString(),
-                        style = LokeType.MonoSmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            val selected = pocket.role == selectedRole
+            val content: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ChessPieceArt(
+                        piece = ChessPieceModel(side = pocket.side, role = pocket.role),
+                        modifier = Modifier.size(22.dp),
                     )
+                    if (pocket.count > 1) {
+                        Text(
+                            text = pocket.count.toString(),
+                            style = LokeType.MonoSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+            }
+            if (enabled && onPieceClick != null) {
+                Surface(
+                    onClick = { onPieceClick(pocket.role) },
+                    shape = PillShape,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                ) { content() }
+            } else {
+                content()
             }
         }
     }
@@ -146,6 +165,7 @@ fun PlayerBar(
     subtitle: String? = null,
     captured: List<ChessPieceModel> = emptyList(),
     lowTime: Boolean = false,
+    checksRemaining: Int? = null,
 ) {
     val container by animateColorAsState(
         targetValue = if (active) {
@@ -200,6 +220,19 @@ fun PlayerBar(
                         )
                     }
                     CapturedPiecesRow(captured = captured)
+                }
+            }
+            if (checksRemaining != null) {
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                ) {
+                    Text(
+                        text = "$checksRemaining checks",
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                 }
             }
             if (clockText != null) {

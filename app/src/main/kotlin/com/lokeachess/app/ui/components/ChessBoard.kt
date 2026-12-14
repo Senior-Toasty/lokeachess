@@ -1,6 +1,8 @@
 package com.lokeachess.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,21 +10,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -34,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 import com.lokeachess.core.chess.analysis.MoveClassification
 import com.lokeachess.core.designsystem.theme.BoardColors
 import com.lokeachess.core.designsystem.theme.BoardShape
@@ -68,14 +80,49 @@ fun ChessBoard(
     onDrawArrow: ((String, String) -> Unit)? = null,
     onDrawCircle: ((String) -> Unit)? = null,
     badgeSize: Dp = 20.dp,
+    animatePieces: Boolean = true,
+    explosionSquares: Set<String> = emptySet(),
 ) {
     val orientation = if (flipped) "Black" else "White"
-    Box(
+    var previousPieces by remember { mutableStateOf(pieces) }
+    var translations by remember { mutableStateOf<List<PieceTranslation>>(emptyList()) }
+    var fadingPieces by remember { mutableStateOf<List<FadingPiece>>(emptyList()) }
+    val animationProgress = remember { Animatable(1f) }
+
+    LaunchedEffect(pieces, animatePieces) {
+        if (!animatePieces) {
+            previousPieces = pieces
+            translations = emptyList()
+            fadingPieces = emptyList()
+            return@LaunchedEffect
+        }
+        val (nextTranslations, nextFades) = preparePieceAnimations(previousPieces, pieces)
+        previousPieces = pieces
+        if (nextTranslations.isEmpty() && nextFades.isEmpty()) {
+            translations = emptyList()
+            fadingPieces = emptyList()
+            return@LaunchedEffect
+        }
+        translations = nextTranslations
+        fadingPieces = nextFades
+        animationProgress.snapTo(0f)
+        animationProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
+        )
+        translations = emptyList()
+        fadingPieces = emptyList()
+    }
+
+    val hiddenSquares = translations.map { it.toSquare }.toSet() + fadingPieces.map { it.square }.toSet()
+    BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
             .clip(BoardShape)
             .semantics { contentDescription = "Chessboard, $orientation at the bottom" },
     ) {
+        val boardSide = if (maxWidth < maxHeight) maxWidth else maxHeight
+        val cell = boardSide / BoardGeometry.BOARD_SIDE
         Column(modifier = Modifier.fillMaxSize()) {
             repeat(BoardGeometry.BOARD_SIDE) { row ->
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -166,7 +213,7 @@ fun ChessBoard(
                                     ),
                             )
                         }
-                        if (piece != null) {
+                        if (piece != null && square !in hiddenSquares) {
                             ChessPieceArt(
                                 piece = piece,
                                 modifier = Modifier
@@ -232,6 +279,43 @@ fun ChessBoard(
             }
         }
 
+        translations.forEach { translation ->
+            val from = BoardGeometry.renderPosition(translation.fromSquare, flipped) ?: return@forEach
+            val to = BoardGeometry.renderPosition(translation.toSquare, flipped) ?: return@forEach
+            val progress = animationProgress.value
+            val x = cell * (from.second + 0.5f + (to.second - from.second) * progress)
+            val y = cell * (from.first + 0.5f + (to.first - from.first) * progress)
+            ChessPieceArt(
+                piece = translation.piece.piece,
+                modifier = Modifier
+                    .offset(x = x - cell / 2f, y = y - cell / 2f)
+                    .size(cell)
+                    .padding(3.dp),
+            )
+        }
+        fadingPieces.forEach { fading ->
+            val position = BoardGeometry.renderPosition(fading.square, flipped) ?: return@forEach
+            ChessPieceArt(
+                piece = fading.piece.piece,
+                modifier = Modifier
+                    .offset(
+                        x = cell * (position.second + 0.5f) - cell / 2f,
+                        y = cell * (position.first + 0.5f) - cell / 2f,
+                    )
+                    .size(cell)
+                    .padding(3.dp)
+                    .alpha((1f - animationProgress.value).coerceIn(0f, 1f)),
+            )
+        }
+
+        if (explosionSquares.isNotEmpty()) {
+            AtomicExplosionOverlay(
+                squares = explosionSquares,
+                flipped = flipped,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
         if (arrows.isNotEmpty() || circles.isNotEmpty()) {
             BoardAnnotationsOverlay(
                 arrows = arrows,
@@ -283,6 +367,128 @@ private fun squareAt(position: Offset, boardSize: Int, flipped: Boolean): String
     val row = (position.y / cell).toInt().coerceIn(0, BoardGeometry.BOARD_SIDE - 1)
     return BoardGeometry.squareAtRenderPosition(row, column, flipped)
 }
+
+internal data class PieceTranslation(
+    val piece: BoardPieceModel,
+    val fromSquare: String,
+    val toSquare: String,
+)
+
+internal data class FadingPiece(
+    val piece: BoardPieceModel,
+    val square: String,
+)
+
+internal fun preparePieceAnimations(
+    oldPieces: List<BoardPieceModel>,
+    newPieces: List<BoardPieceModel>,
+): Pair<List<PieceTranslation>, List<FadingPiece>> {
+    val oldBySquare = oldPieces.associateBy { it.square }
+    val newBySquare = newPieces.associateBy { it.square }
+    val availableOld = oldBySquare
+        .filter { (square, piece) -> newBySquare[square]?.samePiece(piece) != true }
+        .toMutableMap()
+    val translations = mutableListOf<PieceTranslation>()
+
+    newBySquare.forEach { (square, piece) ->
+        if (oldBySquare[square]?.samePiece(piece) == true) return@forEach
+        val candidate = availableOld.entries
+            .filter { it.value.samePiece(piece) }
+            .minByOrNull { (fromSquare, _) ->
+                val from = BoardGeometry.parseSquare(fromSquare)
+                val to = BoardGeometry.parseSquare(square)
+                if (from == null || to == null) Int.MAX_VALUE
+                else {
+                    val fileDelta = from.first - to.first
+                    val rankDelta = from.second - to.second
+                    fileDelta * fileDelta + rankDelta * rankDelta
+                }
+            }
+        if (candidate != null) {
+            availableOld.remove(candidate.key)
+            translations += PieceTranslation(piece = piece, fromSquare = candidate.key, toSquare = square)
+        }
+    }
+
+    val fades = availableOld.map { (square, piece) -> FadingPiece(piece = piece, square = square) }
+    return translations to fades
+}
+
+private fun BoardPieceModel.samePiece(other: BoardPieceModel): Boolean =
+    piece.side == other.piece.side && piece.role == other.piece.role
+
+@Composable
+private fun AtomicExplosionOverlay(
+    squares: Set<String>,
+    flipped: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(squares) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = 600))
+    }
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val boardSize = size.minDimension
+        val cell = boardSize / BoardGeometry.BOARD_SIDE
+        val t = progress.value
+        if (t >= 1f) return@Canvas
+        squares.forEach { square ->
+            val center = BoardGeometry.squareCenter(square, flipped, boardSize) ?: return@forEach
+            val maxRadius = cell * 0.75f
+            val flash = (t / 0.3f).coerceIn(0f, 1f)
+            if (t < 0.3f) {
+                drawCircle(
+                    color = Color(1f, 1f, 0.82f, (1f - flash) * 0.88f),
+                    radius = maxRadius * 0.55f * flash,
+                    center = center,
+                )
+            }
+            val fire = (1f - t * 1.65f).coerceIn(0f, 1f)
+            if (fire > 0f) {
+                val radius = maxRadius * 0.75f * easeOut(t * 1.8f)
+                drawCircle(Color(1f, 0.27f, 0f, fire * 0.88f), radius, center)
+                drawCircle(Color(1f, 0.84f, 0f, fire * 0.78f), radius * 0.52f, center)
+            }
+            val ring = (0.70f - t * 0.90f).coerceIn(0f, 1f)
+            if (ring > 0f) {
+                drawCircle(
+                    color = Color(1f, 0.41f, 0f, ring),
+                    radius = maxRadius * 0.96f * t,
+                    center = center,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = maxRadius * 0.15f * (1f - t * 0.6f),
+                    ),
+                )
+            }
+            repeat(12) { index ->
+                val angle = index * (Math.PI / 6.0)
+                val speed = 0.55f + (index % 4) * 0.13f
+                val delay = (index % 4) * 0.04f
+                val particleT = ((t - delay) / (1f - delay)).coerceIn(0f, 1f)
+                if (particleT <= 0f) return@repeat
+                val distance = maxRadius * speed * easeOut(particleT)
+                val particleRadius = maxRadius * 0.11f * (1f - particleT * 0.45f)
+                val color = when (index % 4) {
+                    0 -> Color(1f, 0.24f, 0f)
+                    1 -> Color(1f, 0.76f, 0f)
+                    2 -> Color(1f, 0.49f, 0.08f)
+                    else -> Color(0.84f, 0.12f, 0f)
+                }
+                drawCircle(
+                    color = color.copy(alpha = 1f - particleT),
+                    radius = particleRadius,
+                    center = Offset(
+                        x = center.x + cos(angle).toFloat() * distance,
+                        y = center.y + sin(angle).toFloat() * distance,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+private fun easeOut(value: Float): Float = 1f - (1f - value.coerceIn(0f, 1f)) * (1f - value.coerceIn(0f, 1f))
 
 /**
  * Decorative board crop used by the home hero, puzzle strip and theme preview.

@@ -30,6 +30,7 @@ data class GameUiState(
     val clock: ClockSnapshot? = null,
     val session: PlaySession = PlaySession(),
     val selectedSquare: String? = null,
+    val selectedPocketRole: ChessPieceRole? = null,
     val legalDestinations: Set<String> = emptySet(),
     val pendingPromotion: PendingPromotion? = null,
     val isComputerThinking: Boolean = false,
@@ -100,6 +101,7 @@ class GameViewModel(
                         game = game,
                         isLoading = false,
                         selectedSquare = if (plyChanged) null else current.selectedSquare,
+                        selectedPocketRole = if (plyChanged) null else current.selectedPocketRole,
                         legalDestinations = if (plyChanged) emptySet() else current.legalDestinations,
                     )
                 }
@@ -138,10 +140,41 @@ class GameViewModel(
         }
     }
 
+    fun onPocketClick(role: ChessPieceRole) {
+        val current = _state.value
+        val game = current.game ?: return
+        if (!current.canInteract || current.pendingPromotion != null) return
+        if (game.variant != com.lokeachess.core.rust.ChessVariant.CRAZYHOUSE) return
+        val pocket = game.position.pockets.firstOrNull {
+            it.side == game.position.turn && it.role == role && it.count > 0
+        } ?: return
+        val destinations = game.position.legalMoves
+            .filter { it.isDrop && dropRole(it.uci) == pocket.role }
+            .map { it.toSquare }
+            .toSet()
+        _state.update {
+            it.copy(
+                selectedSquare = null,
+                selectedPocketRole = if (destinations.isEmpty()) null else role,
+                legalDestinations = destinations,
+            )
+        }
+    }
+
     fun onSquareClick(square: String) {
         val current = _state.value
         val game = current.game ?: return
         if (!current.canInteract || current.pendingPromotion != null) return
+
+        val pocketRole = current.selectedPocketRole
+        if (pocketRole != null) {
+            if (square in current.legalDestinations) {
+                submitDrop(pocketRole, square)
+            } else {
+                clearSelection()
+            }
+            return
+        }
 
         val selected = current.selectedSquare
         if (selected == null) {
@@ -347,7 +380,13 @@ class GameViewModel(
     }
 
     private fun clearSelection() {
-        _state.update { it.copy(selectedSquare = null, legalDestinations = emptySet()) }
+        _state.update {
+            it.copy(
+                selectedSquare = null,
+                selectedPocketRole = null,
+                legalDestinations = emptySet(),
+            )
+        }
     }
 
     private fun practiceFeedback(
@@ -368,12 +407,37 @@ class GameViewModel(
         return uci.substring(0, 2) to uci.substring(2, 4)
     }
 
+    private fun submitDrop(role: ChessPieceRole, toSquare: String) {
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    selectedSquare = null,
+                    selectedPocketRole = null,
+                    legalDestinations = emptySet(),
+                    errorMessage = null,
+                )
+            }
+            safeEngineCall { engine.submitUciMove("${role.name.first()}@$toSquare") }
+                .onSuccess {
+                    if (preferences.state.value.moveSounds) soundPlayer.playMove()
+                    maybePlayComputerMove()
+                }
+                .onFailure(::showError)
+        }
+    }
+
+    private fun dropRole(uci: String): ChessPieceRole? =
+        uci.firstOrNull()?.let { letter ->
+            ChessPieceRole.entries.firstOrNull { it.name.first() == letter.uppercaseChar() }
+        }
+
     private fun submitMove(from: String, to: String, promotion: ChessPieceRole?) {
         viewModelScope.launch {
             _state.update {
                 it.copy(
                     pendingPromotion = null,
                     selectedSquare = null,
+                    selectedPocketRole = null,
                     legalDestinations = emptySet(),
                     errorMessage = null,
                 )
