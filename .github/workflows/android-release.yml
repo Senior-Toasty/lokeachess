@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to attach the APK to (defaults to manual-<run number>)"
+        required: false
+        type: string
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -271,16 +276,23 @@ jobs:
           if-no-files-found: error
 
       - name: Attach signed APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
           ASSET="${{ runner.temp }}/release-assets/Release"
+          CREATE_ARGS=()
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${RELEASE_TAG:-manual-${GITHUB_RUN_NUMBER}}"
+            CREATE_ARGS=(--target "$GITHUB_SHA")
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
           else
-            gh release create "$TAG" "$ASSET" --title "Lokeachess $TAG" --generate-notes
+            gh release create "$TAG" "$ASSET" --title "Lokeachess $TAG" --generate-notes "${CREATE_ARGS[@]}"
           fi
 
       - name: Clean up temporary release keystore
