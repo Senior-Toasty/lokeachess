@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
+import com.lokeachess.core.chess.analysis.MoveClassification
 import com.lokeachess.core.designsystem.theme.PillShape
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
@@ -247,9 +249,14 @@ data class MovePairRow(
     val blackSan: String?,
     val whitePly: Int,
     val blackPly: Int?,
+    val whiteClassification: MoveClassification? = null,
+    val blackClassification: MoveClassification? = null,
 )
 
-fun movePairs(moves: List<String>): List<MovePairRow> {
+fun movePairs(
+    moves: List<String>,
+    classifications: List<MoveClassification?> = emptyList(),
+): List<MovePairRow> {
     val rows = mutableListOf<MovePairRow>()
     var index = 0
     var number = 1
@@ -260,6 +267,8 @@ fun movePairs(moves: List<String>): List<MovePairRow> {
             blackSan = moves.getOrNull(index + 1),
             whitePly = index + 1,
             blackPly = if (index + 1 < moves.size) index + 2 else null,
+            whiteClassification = classifications.getOrNull(index),
+            blackClassification = classifications.getOrNull(index + 1),
         )
         index += 2
         number += 1
@@ -276,8 +285,9 @@ fun MoveList(
     currentPly: Int,
     onPlySelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    classifications: List<MoveClassification?> = emptyList(),
 ) {
-    val rows = movePairs(moves)
+    val rows = movePairs(moves, classifications)
     Column(modifier = modifier.fillMaxWidth()) {
         rows.forEach { row ->
             Row(
@@ -294,12 +304,14 @@ fun MoveList(
                 )
                 MoveCell(
                     san = row.whiteSan,
+                    classification = row.whiteClassification,
                     selected = currentPly == row.whitePly,
                     onClick = { onPlySelected(row.whitePly) },
                     modifier = Modifier.weight(1f),
                 )
                 MoveCell(
                     san = row.blackSan,
+                    classification = row.blackClassification,
                     selected = row.blackPly != null && currentPly == row.blackPly,
                     onClick = { row.blackPly?.let(onPlySelected) },
                     modifier = Modifier.weight(1f),
@@ -312,6 +324,7 @@ fun MoveList(
 @Composable
 private fun MoveCell(
     san: String?,
+    classification: MoveClassification?,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -325,12 +338,23 @@ private fun MoveCell(
         onClick = onClick,
         enabled = san != null,
     ) {
-        Box(contentAlignment = Alignment.CenterStart) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (classification != null) {
+                ClassificationBadge(
+                    classification = classification,
+                    size = 13.dp,
+                )
+            }
             Text(
                 text = san ?: "",
                 style = LokeType.MonoSmall,
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

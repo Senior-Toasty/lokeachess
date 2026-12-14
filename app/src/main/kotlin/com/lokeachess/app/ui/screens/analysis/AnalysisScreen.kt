@@ -16,14 +16,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,10 +43,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
+import com.lokeachess.app.ui.components.BoardArrow
+import com.lokeachess.app.ui.components.BoardCircle
 import com.lokeachess.app.ui.components.ChessBoard
+import com.lokeachess.app.ui.components.ClassificationBadge
 import com.lokeachess.app.ui.components.EvaluationBar
 import com.lokeachess.app.ui.components.MoveList
 import com.lokeachess.app.ui.components.ScreenSurface
+import com.lokeachess.app.ui.components.classificationLabel
+import com.lokeachess.core.chess.analysis.MoveClassification
 import com.lokeachess.core.designsystem.components.LokeEmptyState
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
@@ -47,6 +60,7 @@ import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.designsystem.theme.PillShape
+import com.lokeachess.core.rust.ChessSide
 import kotlinx.coroutines.delay
 
 @Composable
@@ -55,12 +69,25 @@ fun AnalysisScreen(
     onViewPly: (Int) -> Unit,
     onRefresh: () -> Unit,
     onOpenPlay: () -> Unit,
+    onStartReview: () -> Unit,
+    onCancelReview: () -> Unit,
+    onToggleEvaluation: () -> Unit,
+    onToggleFlip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val preferences = LocalAppPreferences.current
     val tints = LocalLokeTints.current
     var isPlaying by remember { mutableStateOf(false) }
+    var drawMode by remember { mutableStateOf(false) }
+    var userArrows by remember { mutableStateOf<List<BoardArrow>>(emptyList()) }
+    var userCircles by remember { mutableStateOf<List<BoardCircle>>(emptyList()) }
+    val annotationColor = MaterialTheme.colorScheme.tertiary
     val lastPly = state.moveCount
+
+    LaunchedEffect(state.viewingPly) {
+        userArrows = emptyList()
+        userCircles = emptyList()
+    }
 
     LaunchedEffect(isPlaying, state.viewingPly, lastPly) {
         if (isPlaying) {
@@ -104,13 +131,15 @@ fun AnalysisScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Surface(shape = PillShape, color = tints.washMint) {
-                    Text(
-                        text = state.evaluationText,
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                if (state.showEvaluation) {
+                    Surface(shape = PillShape, color = tints.washMint) {
+                        Text(
+                            text = state.evaluationText,
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
 
@@ -136,28 +165,120 @@ fun AnalysisScreen(
                 return@Column
             }
 
+            val currentAnalysis = state.analysisAtPly(state.viewingPly)
+            val badgeSquare = currentAnalysis?.move?.uci
+                ?.takeIf { it.length >= 4 && it[1] != '@' }
+                ?.substring(2, 4)
+            val badges = if (badgeSquare != null && currentAnalysis.classification != null) {
+                mapOf(badgeSquare to currentAnalysis.classification)
+            } else {
+                emptyMap()
+            }
+            val engineArrows = if (state.showEvaluation) state.arrows else emptyList()
+            val allArrows = engineArrows + userArrows
+
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val boardSize = (maxWidth - 44.dp).coerceAtLeast(120.dp)
+                val showBar = state.showEvaluation
+                val boardSize = (maxWidth - if (showBar) 44.dp else 0.dp).coerceAtLeast(120.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    EvaluationBar(
-                        whiteFraction = state.whiteFraction,
-                        label = state.evaluationText,
-                        modifier = Modifier.height(boardSize),
-                    )
+                    if (showBar) {
+                        EvaluationBar(
+                            whiteFraction = state.whiteFraction,
+                            label = state.evaluationText,
+                            modifier = Modifier.height(boardSize),
+                        )
+                    }
                     ChessBoard(
                         pieces = position.pieces,
                         onSquareClick = {},
                         enabled = false,
-                        flipped = false,
+                        flipped = state.flipped,
                         lastMoveSquares = state.lastMoveSquares,
                         showCoordinates = preferences.showCoordinates,
                         highlightLegalMoves = false,
-                                                modifier = Modifier.weight(1f),
+                        classificationBadges = badges,
+                        arrows = allArrows,
+                        circles = userCircles,
+                        drawMode = drawMode,
+                        onDrawArrow = { from, to ->
+                            userArrows = userArrows + BoardArrow(
+                                from = from,
+                                to = to,
+                                color = annotationColor,
+                                widthDp = 3f,
+                                alpha = 0.9f,
+                            )
+                        },
+                        onDrawCircle = { square ->
+                            userCircles = userCircles + BoardCircle(
+                                square = square,
+                                color = annotationColor,
+                                widthDp = 3f,
+                                alpha = 0.9f,
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnalysisToggle(
+                    label = if (drawMode) "Drawing" else "Draw",
+                    active = drawMode,
+                    icon = Icons.Filled.Edit,
+                    onClick = { drawMode = !drawMode },
+                    modifier = Modifier.weight(1f),
+                )
+                AnalysisToggle(
+                    label = "Clear",
+                    active = false,
+                    icon = Icons.Filled.Clear,
+                    onClick = {
+                        userArrows = emptyList()
+                        userCircles = emptyList()
+                    },
+                    enabled = userArrows.isNotEmpty() || userCircles.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                )
+                AnalysisToggle(
+                    label = "Flip",
+                    active = state.flipped,
+                    icon = Icons.Filled.SwapVert,
+                    onClick = onToggleFlip,
+                    modifier = Modifier.weight(1f),
+                )
+                AnalysisToggle(
+                    label = "Eval",
+                    active = state.showEvaluation,
+                    icon = if (state.showEvaluation) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                    onClick = onToggleEvaluation,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (drawMode) {
+                Text(
+                    text = "Drag between squares to draw an arrow, tap a square to draw a circle. Annotations clear on the next move.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            ReviewStatusCard(
+                state = state,
+                onStartReview = onStartReview,
+                onCancelReview = onCancelReview,
+            )
+
+            if (state.analyses.isNotEmpty()) {
+                ReviewSummaryCard(summary = state.reviewSummary)
             }
 
             Surface(
@@ -225,6 +346,7 @@ fun AnalysisScreen(
                             moves = state.sanMoves,
                             currentPly = state.viewingPly,
                             onPlySelected = onViewPly,
+                            classifications = state.classifications,
                         )
                     }
                 }
@@ -267,6 +389,161 @@ fun AnalysisScreen(
                 text = "Reload game",
                 onClick = onRefresh,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewStatusCard(
+    state: AnalysisUiState,
+    onStartReview: () -> Unit,
+    onCancelReview: () -> Unit,
+) {
+    val message = when {
+        state.isReviewing -> "Analyzing position ${state.reviewCompleted} of ${state.reviewTotal}"
+        state.reviewMessage != null -> state.reviewMessage
+        state.analyses.isNotEmpty() -> "Review complete · ${state.reviewSummary.total} moves classified"
+        else -> "Run the engine review to classify every move."
+    }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(LokeSpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.isReviewing) {
+                    TextButton(onClick = onCancelReview) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(text = "Cancel", modifier = Modifier.padding(start = 4.dp))
+                    }
+                } else if (state.analyses.isEmpty()) {
+                    TextButton(onClick = onStartReview) {
+                        Text(text = "Analyze game")
+                    }
+                }
+            }
+            if (state.isReviewing) {
+                LinearProgressIndicator(
+                    progress = { state.reviewProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewSummaryCard(summary: ReviewSummary) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(LokeSpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LokeSectionLabel(text = "Review summary")
+                Text(
+                    text = "White / Black",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MoveClassification.entries.forEach { classification ->
+                val white = summary.count(ChessSide.WHITE, classification)
+                val black = summary.count(ChessSide.BLACK, classification)
+                if (white == 0 && black == 0) return@forEach
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ClassificationBadge(classification = classification, size = 16.dp)
+                    Text(
+                        text = classificationLabel(classification),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "$white / $black",
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            val average = listOfNotNull(
+                summary.whiteAverageDrop?.let { "White ${"%.1f".format(it)} pp" },
+                summary.blackAverageDrop?.let { "Black ${"%.1f".format(it)} pp" },
+            ).joinToString(" · ")
+            if (average.isNotBlank()) {
+                Text(
+                    text = "Average win-probability drop: $average",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalysisToggle(
+    label: String,
+    active: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = PillShape,
+        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.height(40.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(start = 4.dp),
+                maxLines = 1,
             )
         }
     }

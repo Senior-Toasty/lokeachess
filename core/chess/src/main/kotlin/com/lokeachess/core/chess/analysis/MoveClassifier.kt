@@ -25,6 +25,7 @@ data class EngineVariationEvaluation(
     val moveUci: String,
     val score: EngineScore,
     val depth: Int? = null,
+    val pvMovesUci: List<String> = emptyList(),
 )
 
 data class PositionEvaluation(

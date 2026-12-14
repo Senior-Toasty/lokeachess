@@ -1,10 +1,14 @@
 package com.lokeachess.app.ui.screens.analysis
 
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.lokeachess.app.ui.components.formatSanLine
+import com.lokeachess.app.ui.components.BoardArrow
 import com.lokeachess.app.ui.components.formatEvaluation
+import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.app.ui.components.whiteEvaluationFraction
+import com.lokeachess.core.chess.analysis.MoveClassification
+import com.lokeachess.core.chess.analysis.PositionEvaluation
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.ChessGameState
@@ -12,9 +16,8 @@ import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.stockfish.EngineConfiguration
-import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.StockfishEngine
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +27,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ReviewSummary(
+    val white: Map<MoveClassification, Int> = emptyMap(),
+    val black: Map<MoveClassification, Int> = emptyMap(),
+    val whiteAverageDrop: Double? = null,
+    val blackAverageDrop: Double? = null,
+) {
+    fun count(side: ChessSide, classification: MoveClassification): Int =
+        (if (side == ChessSide.WHITE) white else black)[classification] ?: 0
+
+    val total: Int get() = white.values.sum() + black.values.sum()
+}
 
 data class AnalysisUiState(
     val isLoading: Boolean = true,
@@ -39,11 +55,28 @@ data class AnalysisUiState(
     val engineMessage: String? = null,
     val errorMessage: String? = null,
     val openingName: String? = null,
+    val analyses: List<MoveAnalysis> = emptyList(),
+    val isReviewing: Boolean = false,
+    val reviewCompleted: Int = 0,
+    val reviewTotal: Int = 0,
+    val reviewMessage: String? = null,
+    val arrows: List<BoardArrow> = emptyList(),
+    val showEvaluation: Boolean = true,
+    val flipped: Boolean = false,
+    val reviewSummary: ReviewSummary = ReviewSummary(),
 ) {
     val moveCount: Int get() = game?.currentPly ?: 0
 
     val sanMoves: List<String>
         get() = game?.moves?.take(game.currentPly)?.map { it.san }.orEmpty()
+
+    val classifications: List<MoveClassification?>
+        get() = analyses.map { it.classification }
+
+    fun analysisAtPly(ply: Int): MoveAnalysis? = analyses.firstOrNull { it.ply == ply }
+
+    val reviewProgress: Float
+        get() = if (reviewTotal <= 0) 0f else (reviewCompleted.toFloat() / reviewTotal).coerceIn(0f, 1f)
 }
 
 class AnalysisViewModel(
@@ -59,13 +92,13 @@ class AnalysisViewModel(
     private var analysisJob: Job? = null
     private var viewJob: Job? = null
     private var engineInitialized = false
-    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cleanupScope = kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun load() {
         viewJob?.cancel()
         analysisJob?.cancel()
         viewJob = viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
+            _state.update { it.copy(isLoading = true, errorMessage = null, isReviewing = false) }
             val game = engine.activeGame.value
                 ?: engine.restoreLatestOngoingGame().getOrNull()
                 ?: engine.observeSavedGames().firstOrNull()?.firstOrNull()?.let { summary ->
@@ -84,6 +117,7 @@ class AnalysisViewModel(
             }
             _state.update { it.copy(isLoading = false, game = game) }
             viewPly(game.currentPly)
+            startReview()
         }
     }
 
@@ -118,16 +152,10 @@ class AnalysisViewModel(
                         viewingPly = clamped,
                         position = position,
                         lastMoveSquares = lastMove,
-                        evaluationText = "0.0",
-                        whiteFraction = 0.5f,
-                        principalVariation = "",
-                        depth = null,
-                        isAnalyzing = true,
-                        engineMessage = null,
                         openingName = openingName,
                     )
                 }
-                analyze(position)
+                applyCurrentAnalysis()
             }.onFailure { error ->
                 _state.update {
                     it.copy(
@@ -139,70 +167,193 @@ class AnalysisViewModel(
         }
     }
 
-    fun stopEngine() {
-        viewJob?.cancel()
-        analysisJob?.cancel()
-        viewModelScope.launch { stockfishEngine.cancelSearch() }
-    }
-
-    private fun analyze(position: ChessPositionSnapshot) {
+    fun startReview() {
+        val game = _state.value.game ?: return
+        if (game.currentPly == 0) {
+            _state.update { it.copy(isReviewing = false, reviewMessage = "No moves to review.") }
+            return
+        }
         analysisJob?.cancel()
         analysisJob = viewModelScope.launch {
-            stockfishEngine.cancelSearch()
-            engine.cancelComputerSearch()
-            if (!engineInitialized) {
-                stockfishEngine.initialize(EngineConfiguration.ANALYSIS_DEFAULT).onFailure { error ->
-                    _state.update {
-                        it.copy(
-                            isAnalyzing = false,
-                            engineMessage = "Stockfish unavailable: ${error.message ?: "not installed"}",
-                        )
-                    }
-                    return@launch
-                }
-                engineInitialized = true
+            _state.update {
+                it.copy(
+                    isReviewing = true,
+                    reviewCompleted = 0,
+                    reviewTotal = game.currentPly + 1,
+                    reviewMessage = "Analyzing game…",
+                    errorMessage = null,
+                )
             }
-            stockfishEngine.analyzePosition(
-                fen = position.fen,
-                limits = EngineSearchLimits(depth = 12, multiPv = 2),
-            ).onSuccess { result ->
-                val primary = result.primaryVariation
-                val sideToMoveIsWhite = position.turn == ChessSide.WHITE
-                val evaluation = primary?.let { formatEvaluation(it.score, sideToMoveIsWhite) } ?: "0.0"
-                val fraction = primary?.let { whiteEvaluationFraction(it.score, sideToMoveIsWhite) } ?: 0.5f
-                val pvSan = primary?.pvMovesUci?.take(8)?.let { pv ->
-                    chessCore.replayGameLine(position.fen, pv).getOrNull()
-                        ?.appliedMoves
-                        ?.map { it.san }
-                }.orEmpty()
+            try {
+                if (!engineInitialized) {
+                    stockfishEngine.initialize(EngineConfiguration.ANALYSIS_DEFAULT).onFailure { error ->
+                        _state.update {
+                            it.copy(
+                                isReviewing = false,
+                                isAnalyzing = false,
+                                engineMessage = "Stockfish unavailable: ${error.message ?: "not installed"}",
+                            )
+                        }
+                        return@launch
+                    }
+                    engineInitialized = true
+                }
+                val analyzer = GameAnalyzer(
+                    stockfishEngine = stockfishEngine,
+                    chessCore = chessCore,
+                    openingCatalog = openingCatalog,
+                )
+                val results = analyzer.analyze(
+                    game = game,
+                    depth = ANALYSIS_DEPTH,
+                    multiPv = ANALYSIS_MULTI_PV,
+                    onProgress = { completed, total ->
+                        _state.update { it.copy(reviewCompleted = completed, reviewTotal = total) }
+                    },
+                )
                 _state.update {
                     it.copy(
-                        isAnalyzing = false,
-                        evaluationText = evaluation,
-                        whiteFraction = fraction,
-                        principalVariation = formatSanLine(
-                            sanMoves = pvSan,
-                            startingFullMove = position.fullmoveNumber,
-                            whiteToMove = sideToMoveIsWhite,
-                        ),
-                        depth = primary?.depth,
-                        engineMessage = null,
+                        analyses = results,
+                        isReviewing = false,
+                        reviewMessage = null,
+                        reviewSummary = summarize(results),
                     )
                 }
-            }.onFailure { error ->
+                applyCurrentAnalysis()
+            } catch (cancelled: CancellationException) {
                 _state.update {
                     it.copy(
+                        isReviewing = false,
                         isAnalyzing = false,
-                        engineMessage = "Stockfish unavailable: ${error.message ?: "search failed"}",
+                        reviewMessage = "Analysis cancelled.",
                     )
+                }
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
+                        isReviewing = false,
+                        isAnalyzing = false,
+                        engineMessage = "Stockfish unavailable: ${t.message ?: "search failed"}",
+                    )
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    stockfishEngine.cancelSearch()
                 }
             }
         }
+    }
+
+    fun cancelReview() {
+        analysisJob?.cancel()
+        analysisJob = null
+        _state.update {
+            it.copy(
+                isReviewing = false,
+                isAnalyzing = false,
+                reviewMessage = "Analysis cancelled.",
+            )
+        }
+        viewModelScope.launch { stockfishEngine.cancelSearch() }
+    }
+
+    fun toggleEvaluation() {
+        _state.update { it.copy(showEvaluation = !it.showEvaluation) }
+    }
+
+    fun toggleFlip() {
+        _state.update { it.copy(flipped = !it.flipped) }
+    }
+
+    fun stopEngine() {
+        viewJob?.cancel()
+        analysisJob?.cancel()
+        cleanupScope.launch { stockfishEngine.cancelSearch() }
+    }
+
+    private suspend fun applyCurrentAnalysis() {
+        val current = _state.value
+        val ply = current.viewingPly
+        val position = current.position ?: return
+        val analysis = current.analysisAtPly(ply)
+        val evaluation = if (ply == 0) {
+            current.analyses.firstOrNull()?.before
+        } else {
+            analysis?.after
+        }
+        val sideToMoveIsWhite = position.turn == ChessSide.WHITE
+        val evaluationText = evaluation?.score?.let { formatEvaluation(it, sideToMoveIsWhite) } ?: "0.0"
+        val fraction = evaluation?.score?.let { whiteEvaluationFraction(it, sideToMoveIsWhite) } ?: 0.5f
+        val principal = evaluation?.variations?.firstOrNull()
+        val pvSan = principal?.pvMovesUci?.take(8)?.let { pv ->
+            chessCore.replayGameLine(position.fen, pv).getOrNull()
+                ?.appliedMoves
+                ?.map { it.san }
+        }.orEmpty()
+        val arrows = arrowsFor(evaluation)
+        _state.update {
+            it.copy(
+                evaluationText = evaluationText,
+                whiteFraction = fraction,
+                principalVariation = formatSanLine(
+                    sanMoves = pvSan,
+                    startingFullMove = position.fullmoveNumber,
+                    whiteToMove = sideToMoveIsWhite,
+                ),
+                depth = evaluation?.depth,
+                isAnalyzing = current.isReviewing && analysis == null && ply != 0,
+                engineMessage = null,
+                arrows = arrows,
+            )
+        }
+    }
+
+    private fun arrowsFor(evaluation: PositionEvaluation?): List<BoardArrow> {
+        val variations = evaluation?.variations.orEmpty().filter { it.moveUci.length >= 4 }
+        return variations.mapIndexed { index, variation ->
+            val primary = index == 0
+            BoardArrow(
+                from = variation.moveUci.take(2),
+                to = variation.moveUci.substring(2, 4),
+                color = if (primary) Color(0xFF3B82F6) else Color(0xFF60A5FA),
+                widthDp = if (primary) 3.5f else 2.5f,
+                alpha = if (primary) 0.78f else (0.46f - index * 0.08f).coerceAtLeast(0.18f),
+            )
+        }
+    }
+
+    private fun summarize(analyses: List<MoveAnalysis>): ReviewSummary {
+        val whiteCounts = mutableMapOf<MoveClassification, Int>()
+        val blackCounts = mutableMapOf<MoveClassification, Int>()
+        val whiteDrops = mutableListOf<Double>()
+        val blackDrops = mutableListOf<Double>()
+        analyses.forEach { analysis ->
+            val classification = analysis.classification ?: return@forEach
+            if (analysis.move.movedSide == ChessSide.WHITE) {
+                whiteCounts[classification] = (whiteCounts[classification] ?: 0) + 1
+                analysis.winProbabilityDrop?.let { whiteDrops += it }
+            } else {
+                blackCounts[classification] = (blackCounts[classification] ?: 0) + 1
+                analysis.winProbabilityDrop?.let { blackDrops += it }
+            }
+        }
+        return ReviewSummary(
+            white = whiteCounts,
+            black = blackCounts,
+            whiteAverageDrop = whiteDrops.takeIf { it.isNotEmpty() }?.average(),
+            blackAverageDrop = blackDrops.takeIf { it.isNotEmpty() }?.average(),
+        )
     }
 
     override fun onCleared() {
         analysisJob?.cancel()
         cleanupScope.launch { stockfishEngine.cancelSearch() }
         super.onCleared()
+    }
+
+    private companion object {
+        const val ANALYSIS_DEPTH = 12
+        const val ANALYSIS_MULTI_PV = 3
     }
 }

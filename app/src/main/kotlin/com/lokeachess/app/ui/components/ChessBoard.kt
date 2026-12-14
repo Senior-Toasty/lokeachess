@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,12 +24,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lokeachess.core.chess.analysis.MoveClassification
 import com.lokeachess.core.designsystem.theme.BoardColors
 import com.lokeachess.core.designsystem.theme.BoardShape
 import com.lokeachess.core.designsystem.theme.LocalBoardColors
@@ -54,68 +61,80 @@ fun ChessBoard(
     highlightLegalMoves: Boolean = true,
     enabled: Boolean = true,
     boardColors: BoardColors = LocalBoardColors.current,
+    classificationBadges: Map<String, MoveClassification> = emptyMap(),
+    arrows: List<BoardArrow> = emptyList(),
+    circles: List<BoardCircle> = emptyList(),
+    drawMode: Boolean = false,
+    onDrawArrow: ((String, String) -> Unit)? = null,
+    onDrawCircle: ((String) -> Unit)? = null,
+    badgeSize: Dp = 20.dp,
 ) {
     val orientation = if (flipped) "Black" else "White"
-    Column(
+    Box(
         modifier = modifier
             .aspectRatio(1f)
             .clip(BoardShape)
             .semantics { contentDescription = "Chessboard, $orientation at the bottom" },
     ) {
-        repeat(BoardGeometry.BOARD_SIDE) { row ->
-            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                repeat(BoardGeometry.BOARD_SIDE) { column ->
-                    val square = BoardGeometry.squareAtRenderPosition(row, column, flipped) ?: return@repeat
-                    val coordinates = BoardGeometry.parseSquare(square)
-                    val isLight = coordinates != null && (coordinates.first + coordinates.second) % 2 == 1
-                    val piece = BoardGeometry.pieceAt(pieces, square)
-                    val isSelected = square == selectedSquare
-                    val isDestination = square in legalDestinations
-                    val isLastMove = square in lastMoveSquares
-                    val isHint = square == hintSquare || square == hintTargetSquare
-                    val isCheck = square == checkSquare
+        Column(modifier = Modifier.fillMaxSize()) {
+            repeat(BoardGeometry.BOARD_SIDE) { row ->
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    repeat(BoardGeometry.BOARD_SIDE) { column ->
+                        val square = BoardGeometry.squareAtRenderPosition(row, column, flipped) ?: return@repeat
+                        val coordinates = BoardGeometry.parseSquare(square)
+                        val isLight = coordinates != null && (coordinates.first + coordinates.second) % 2 == 1
+                        val piece = BoardGeometry.pieceAt(pieces, square)
+                        val isSelected = square == selectedSquare
+                        val isDestination = square in legalDestinations
+                        val isLastMove = square in lastMoveSquares
+                        val isHint = square == hintSquare || square == hintTargetSquare
+                        val isCheck = square == checkSquare
 
-                    val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare
-                    val overlayTarget = when {
-                        isSelected -> boardColors.selection
-                        isHint -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
-                        isLastMove -> boardColors.lastMove
-                        else -> Color.Transparent
-                    }
-                    val overlayColor by animateColorAsState(
-                        targetValue = overlayTarget,
-                        animationSpec = tween(durationMillis = 100),
-                        label = "square-overlay",
-                    )
+                        val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare
+                        val overlayTarget = when {
+                            isSelected -> boardColors.selection
+                            isHint -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
+                            isLastMove -> boardColors.lastMove
+                            else -> Color.Transparent
+                        }
+                        val overlayColor by animateColorAsState(
+                            targetValue = overlayTarget,
+                            animationSpec = tween(durationMillis = 100),
+                            label = "square-overlay",
+                        )
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(squareColor)
-                            .background(overlayColor)
-                            .clickable(
-                                enabled = enabled,
-                                onClickLabel = if (piece != null) {
-                                    "Select ${pieceDisplayName(piece)} on $square"
-                                } else {
-                                    "Play to $square"
-                                },
-                            ) { onSquareClick(square) }
-                            .semantics {
-                                contentDescription = buildString {
-                                    append(square)
-                                    if (piece != null) {
-                                        append(", ")
-                                        append(pieceDisplayName(piece))
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(squareColor)
+                                .background(overlayColor)
+                                .clickable(
+                                    enabled = enabled && !drawMode,
+                                    onClickLabel = if (piece != null) {
+                                        "Select ${pieceDisplayName(piece)} on $square"
+                                    } else {
+                                        "Play to $square"
+                                    },
+                                ) { onSquareClick(square) }
+                                .semantics {
+                                    contentDescription = buildString {
+                                        append(square)
+                                        if (piece != null) {
+                                            append(", ")
+                                            append(pieceDisplayName(piece))
+                                        }
+                                        if (isSelected) append(", selected")
+                                        if (isDestination) append(", legal destination")
+                                        if (isHint) append(", hint")
+                                        if (isCheck) append(", in check")
+                                        classificationBadges[square]?.let {
+                                            append(", ")
+                                            append(classificationLabel(it))
+                                        }
                                     }
-                                    if (isSelected) append(", selected")
-                                    if (isDestination) append(", legal destination")
-                                    if (isHint) append(", hint")
-                                    if (isCheck) append(", in check")
-                                }
-                            },
-                    ) {
+                                },
+                        ) {
                         if (isCheck) {
                             Box(
                                 modifier = Modifier
@@ -198,11 +217,71 @@ fun ChessBoard(
                                 textAlign = TextAlign.End,
                             )
                         }
+                        classificationBadges[square]?.let { classification ->
+                            ClassificationBadge(
+                                classification = classification,
+                                size = badgeSize,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp),
+                            )
+                        }
+                        }
                     }
                 }
             }
         }
+
+        if (arrows.isNotEmpty() || circles.isNotEmpty()) {
+            BoardAnnotationsOverlay(
+                arrows = arrows,
+                circles = circles,
+                flipped = flipped,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
+        if (drawMode && (onDrawArrow != null || onDrawCircle != null)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(drawMode, flipped) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val startSquare = squareAt(down.position, size.width, flipped)
+                            var currentSquare = startSquare
+                            var dragged = false
+                            var change = down
+                            while (change.pressed) {
+                                val event = awaitPointerEvent()
+                                change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.positionChanged()) {
+                                    dragged = true
+                                    currentSquare = squareAt(change.position, size.width, flipped)
+                                    change.consume()
+                                }
+                            }
+                            if (startSquare != null) {
+                                if (dragged && currentSquare != null && currentSquare != startSquare) {
+                                    onDrawArrow?.invoke(startSquare, currentSquare)
+                                } else {
+                                    onDrawCircle?.invoke(startSquare)
+                                }
+                            }
+                        }
+                    },
+            )
+        }
     }
+}
+
+private fun squareAt(position: Offset, boardSize: Int, flipped: Boolean): String? {
+    if (boardSize <= 0) return null
+    val cell = boardSize / BoardGeometry.BOARD_SIDE.toFloat()
+    val column = (position.x / cell).toInt().coerceIn(0, BoardGeometry.BOARD_SIDE - 1)
+    val row = (position.y / cell).toInt().coerceIn(0, BoardGeometry.BOARD_SIDE - 1)
+    return BoardGeometry.squareAtRenderPosition(row, column, flipped)
 }
 
 /**
