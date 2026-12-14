@@ -35,10 +35,11 @@ gradle testDebugUnitTest lintDebug assembleDebug
 
 ## Stockfish Integration & Native Compilation
 
-Lokeachess integrates Stockfish 17.1 via UCI protocol (`:core:stockfish`, `ProcessStockfishEngine`, `AndroidStockfishBinaryLocator`).
+Lokeachess integrates Stockfish 17.1 and Fairy-Stockfish 14 via the UCI protocol (`:core:stockfish`, `ProcessStockfishEngine`, `AndroidStockfishBinaryLocator`).
 
 - **ABIs Supported**: `arm64-v8a`, `armeabi-v7a`, `x86_64` (target API 24).
-- **Cross-Compilation Script**: `scripts/build_stockfish_android.sh` uses Android NDK r27 `COMP=ndk` with API 24 clang++ compilers and `llvm-strip`.
-- **Packaging Rule**: `app/build.gradle.kts` enforces `packaging { jniLibs { useLegacyPackaging = true } }` so AGP extracts `libstockfish.so` into `applicationInfo.nativeLibraryDir` with execute permissions.
+- **Cross-Compilation Scripts**: `scripts/build_stockfish_android.sh` and `scripts/build_fairy_stockfish_android.sh` use Android NDK r27 `COMP=ndk` with API 24 clang++ compilers and `llvm-strip`. Run the official build first, then the Fairy build.
+- **Binary Selection**: `AndroidStockfishBinaryLocator` picks `libfairy_stockfish.so` for negative Skill Levels (levels 1–2) or non-standard variants, and `libstockfish.so` for standard levels 3–12.
+- **Packaging Rule**: `app/build.gradle.kts` enforces `packaging { jniLibs { useLegacyPackaging = true } }` so AGP extracts both engine binaries into `applicationInfo.nativeLibraryDir` with execute permissions.
 - **Verification**: `UciProtocolCodecTest` and `ProcessStockfishEngineTest` provide deterministic JVM unit tests for UCI codec formatting, difficulty configuration presets, multi-PV analysis, cancellation, and crash recovery.
 
