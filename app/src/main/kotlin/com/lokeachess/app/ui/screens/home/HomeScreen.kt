@@ -30,6 +30,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +41,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.TimeControls
+import com.lokeachess.app.ui.components.TimeControlPicker
+import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.app.ui.components.MiniBoard
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.app.ui.components.ScreenSurface
@@ -52,7 +58,7 @@ import com.lokeachess.core.rust.ChessSide
 @Composable
 fun HomeScreen(
     state: HomeUiState,
-    onSelectTimeControl: (String) -> Unit,
+    onSelectTimeControl: (ChessClockConfig) -> Unit,
     onStartQuickMatch: () -> Unit,
     onContinueGame: () -> Unit,
     onOpenComputer: () -> Unit,
@@ -62,6 +68,7 @@ fun HomeScreen(
     onOpenOpenings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showTimePicker by remember { mutableStateOf(false) }
     ScreenSurface(modifier = modifier) {
         if (state.isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -90,6 +97,7 @@ fun HomeScreen(
                                 state = state,
                                 boardPieces = state.boardPieces,
                                 onSelectTimeControl = onSelectTimeControl,
+                                onOpenTimePicker = { showTimePicker = true },
                                 onStart = if (state.hasOngoingGame) onContinueGame else onStartQuickMatch,
                             )
                             ModeTiles(
@@ -112,6 +120,7 @@ fun HomeScreen(
                         state = state,
                         boardPieces = state.boardPieces,
                         onSelectTimeControl = onSelectTimeControl,
+                        onOpenTimePicker = { showTimePicker = true },
                         onStart = if (state.hasOngoingGame) onContinueGame else onStartQuickMatch,
                     )
                     ModeTiles(
@@ -137,6 +146,12 @@ fun HomeScreen(
             }
         }
     }
+    TimeControlPicker(
+        visible = showTimePicker,
+        current = state.selectedTimeConfig,
+        onSelect = onSelectTimeControl,
+        onDismiss = { showTimePicker = false },
+    )
 }
 
 @Composable
@@ -195,7 +210,8 @@ private fun HomeHeader(streak: Int) {
 private fun HeroCard(
     state: HomeUiState,
     boardPieces: List<com.lokeachess.core.rust.BoardPieceModel>,
-    onSelectTimeControl: (String) -> Unit,
+    onSelectTimeControl: (ChessClockConfig) -> Unit,
+    onOpenTimePicker: () -> Unit,
     onStart: () -> Unit,
 ) {
     val tints = LocalLokeTints.current
@@ -240,10 +256,9 @@ private fun HeroCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md)) {
                 if (state.hasOngoingGame) {
-                    val preset = state.activeGame?.let { TimeControls.find(it.clockConfig) }
                     Surface(shape = com.lokeachess.core.designsystem.theme.PillShape, color = tints.washButter) {
                         Text(
-                            text = preset?.displayName ?: "Untimed game",
+                            text = state.activeGame?.let { TimeControls.displayName(it.clockConfig) } ?: "Unlimited",
                             style = LokeType.MonoSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -254,12 +269,23 @@ private fun HeroCard(
                         TimeControls.quickMatch.forEach { preset ->
                             LokePillChip(
                                 text = preset.label,
-                                selected = preset.id == state.selectedTimeControlId,
-                                onClick = { onSelectTimeControl(preset.id) },
+                                selected = preset.config == state.selectedTimeConfig,
+                                onClick = { onSelectTimeControl(preset.config) },
                                 mono = true,
                             )
                         }
+                        LokePillChip(
+                            text = "More",
+                            selected = TimeControls.find(state.selectedTimeConfig) == null,
+                            onClick = onOpenTimePicker,
+                            mono = true,
+                        )
                     }
+                    Text(
+                        text = "Time control · ${TimeControls.displayName(state.selectedTimeConfig)}",
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 LokePrimaryButton(
                     text = if (state.hasOngoingGame) "Continue match" else "Start quick match",

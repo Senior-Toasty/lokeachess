@@ -6,6 +6,7 @@ import com.lokeachess.app.data.PaletteAssetLoader
 import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.PuzzleProgressStore
 import com.lokeachess.app.data.ThemePreferencesRepository
+import com.lokeachess.app.data.TimeControlPreferences
 import com.lokeachess.app.data.openings.ExplorerPreferencesRepository
 import com.lokeachess.app.data.openings.OpeningExplorerApi
 import com.lokeachess.app.data.openings.OpeningExplorerRepository
@@ -74,6 +75,8 @@ class AppContainer(
     val paletteLoader: PaletteAssetLoader = PaletteAssetLoader(applicationContext)
 
     val playSessionRepository: PlaySessionRepository = PlaySessionRepository(applicationContext)
+
+    val timeControlPreferences: TimeControlPreferences = TimeControlPreferences(applicationContext)
 
     val puzzleProgressStore: PuzzleProgressStore = PuzzleProgressStore(applicationContext)
 

@@ -35,12 +35,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.data.TimeControls
+import com.lokeachess.app.ui.components.TimeControlPicker
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeTopBar
 import com.lokeachess.core.designsystem.components.LokeToggleRow
+import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -50,7 +52,7 @@ import com.lokeachess.core.designsystem.theme.PillShape
 fun PlaySetupScreen(
     state: PlaySetupUiState,
     onSelectSide: (Int) -> Unit,
-    onSelectTime: (Int) -> Unit,
+    onSelectTime: (ChessClockConfig) -> Unit,
     onSelectVariant: (Int) -> Unit,
     onSelectDifficulty: (Int) -> Unit,
     onPracticeMode: (Boolean) -> Unit,
@@ -61,6 +63,7 @@ fun PlaySetupScreen(
 ) {
     val tints = LocalLokeTints.current
     val preferences = LocalAppPreferences.current
+    var showTimePicker by remember { mutableStateOf(false) }
 
     ScreenSurface(modifier = modifier) {
         Column(
@@ -157,11 +160,13 @@ fun PlaySetupScreen(
                             onSelect = onSelectSide,
                             modifier = Modifier.weight(1f),
                         )
-                        TimeControlMenu(
-                            selectedIndex = state.timeIndex,
-                            onSelect = onSelectTime,
-                        )
                     }
+
+                    TimeControlCard(
+                        label = state.timeControlLabel,
+                        onClick = { showTimePicker = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     SetupMenu(
                         label = "Variant",
@@ -234,6 +239,13 @@ fun PlaySetupScreen(
             }
         }
     }
+
+    TimeControlPicker(
+        visible = showTimePicker,
+        current = state.timeConfig,
+        onSelect = onSelectTime,
+        onDismiss = { showTimePicker = false },
+    )
 }
 
 @Composable
@@ -279,40 +291,39 @@ private fun SetupMenu(
 }
 
 @Composable
-private fun TimeControlMenu(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
+private fun TimeControlCard(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val preset = TimeControls.presets[selectedIndex]
-    Box {
-        Surface(
-            onClick = { expanded = true },
-            shape = PillShape,
-            color = LocalLokeTints.current.washButter,
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = LocalLokeTints.current.washButter,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = preset.displayName,
-                style = LokeType.MonoSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            TimeControls.presets.forEachIndexed { index, item ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = item.displayName,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                    onClick = {
-                        onSelect(index)
-                        expanded = false
-                    },
+            Column {
+                Text(
+                    text = "Time control",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = label,
+                    style = LokeType.MonoMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
+            Text(
+                text = "Change",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

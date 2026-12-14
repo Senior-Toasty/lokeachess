@@ -25,8 +25,9 @@ class TimeControlsTest {
         assertTrue(ids.contains("bullet_1_0"))
         assertTrue(ids.contains("blitz_3_2"))
         assertTrue(ids.contains("rapid_10_0"))
+        assertTrue(ids.contains("classical_30_20"))
         assertTrue(ids.contains("untimed"))
-        assertEquals(6, TimeControls.presets.size)
+        assertEquals(14, TimeControls.presets.size)
     }
 
     @Test
@@ -41,7 +42,16 @@ class TimeControlsTest {
     fun untimedPresetIsFlagged() {
         val untimed = TimeControls.byId("untimed")
         assertTrue(untimed.config.isUntimed)
-        assertEquals("Untimed", untimed.displayName)
+        assertEquals("Unlimited", untimed.displayName)
+    }
+
+    @Test
+    fun customControlsUseQuarterMinuteStepsAndRejectZeroZero() {
+        assertEquals(15_000L, TimeControls.sanitizeCustom(10_000L, 2_000L).baseTimeMs)
+        assertEquals(75_000L, TimeControls.sanitizeCustom(70_000L, 0L).baseTimeMs)
+        assertTrue(TimeControls.sanitizeCustom(0L, 5_000L).isUntimed)
+        assertEquals("0.25+0", TimeControls.displayName(ChessClockConfig(15_000L, 0L)))
+        assertEquals("1.5+2", TimeControls.displayName(ChessClockConfig(90_000L, 2_000L)))
     }
 
     @Test

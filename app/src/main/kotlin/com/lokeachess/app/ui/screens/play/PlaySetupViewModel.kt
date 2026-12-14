@@ -3,8 +3,9 @@ package com.lokeachess.app.ui.screens.play
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokeachess.app.data.PlaySessionRepository
-import com.lokeachess.app.data.TimeControlPreset
+import com.lokeachess.app.data.TimeControlPreferences
 import com.lokeachess.app.data.TimeControls
+import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessCoreGateway
@@ -20,7 +21,7 @@ import kotlin.random.Random
 
 data class PlaySetupUiState(
     val sideIndex: Int = 0,
-    val timeIndex: Int = 3,
+    val timeConfig: ChessClockConfig = ChessClockConfig.RAPID_10_0,
     val variantIndex: Int = 0,
     val difficultyIndex: Int = DifficultyLevel.DEFAULT.level - 1,
     val practiceMode: Boolean = false,
@@ -30,7 +31,7 @@ data class PlaySetupUiState(
     val errorMessage: String? = null,
     val previewPieces: List<BoardPieceModel> = emptyList(),
 ) {
-    val timeControl: TimeControlPreset get() = TimeControls.presets[timeIndex.coerceIn(TimeControls.presets.indices)]
+    val timeControlLabel: String get() = TimeControls.displayName(timeConfig)
     val sideOptions: List<String> get() = listOf("White", "Black", "Random")
     val variant: ChessVariant get() = ChessVariant.entries[variantIndex.coerceIn(ChessVariant.entries.indices)]
     val difficulty: DifficultyLevel get() =
@@ -44,16 +45,14 @@ class PlaySetupViewModel(
     private val engine: ChessGameEngine,
     private val chessCore: ChessCoreGateway,
     private val sessionRepository: PlaySessionRepository,
+    private val timeControlPreferences: TimeControlPreferences,
 ) : ViewModel() {
 
     private val initialSession = sessionRepository.session.value
     private val _state = MutableStateFlow(
         PlaySetupUiState(
             sideIndex = if (initialSession.playerSide == ChessSide.BLACK) 1 else 0,
-            timeIndex = TimeControls.presets.indexOfFirst {
-                it.config.baseTimeMs == initialSession.clockConfig.baseTimeMs &&
-                    it.config.incrementMs == initialSession.clockConfig.incrementMs
-            }.coerceAtLeast(0),
+            timeConfig = timeControlPreferences.config.value,
             variantIndex = ChessVariant.entries.indexOf(initialSession.variant).coerceAtLeast(0),
             difficultyIndex = initialSession.difficulty.level - 1,
             practiceMode = initialSession.practiceMode,
@@ -90,10 +89,9 @@ class PlaySetupViewModel(
         updateAndPersist { it.copy(sideIndex = index.coerceIn(0, 2), errorMessage = null) }
     }
 
-    fun selectTime(index: Int) {
-        updateAndPersist {
-            it.copy(timeIndex = index.coerceIn(TimeControls.presets.indices), errorMessage = null)
-        }
+    fun selectTime(config: ChessClockConfig) {
+        timeControlPreferences.setConfig(config)
+        updateAndPersist { it.copy(timeConfig = timeControlPreferences.config.value, errorMessage = null) }
     }
 
     fun selectVariant(index: Int) {
@@ -164,7 +162,7 @@ class PlaySetupViewModel(
             engine.createNewGame(
                 whitePlayerName = whiteName,
                 blackPlayerName = blackName,
-                clockConfig = current.timeControl.config,
+                clockConfig = current.timeConfig,
                 initialFen = initialFen,
                 startClockImmediately = true,
                 variant = current.variant,
@@ -172,7 +170,7 @@ class PlaySetupViewModel(
             ).onSuccess {
                 sessionRepository.startComputerGame(
                     playerSide = playerSide,
-                    clockConfig = current.timeControl.config,
+                    clockConfig = current.timeConfig,
                     variant = current.variant,
                     difficulty = current.difficulty,
                     practiceMode = current.practiceMode,
@@ -200,7 +198,7 @@ class PlaySetupViewModel(
                 1 -> ChessSide.BLACK
                 else -> ChessSide.WHITE
             },
-            clockConfig = next.timeControl.config,
+            clockConfig = next.timeConfig,
             variant = next.variant,
             difficulty = next.difficulty,
             practiceMode = next.practiceMode,

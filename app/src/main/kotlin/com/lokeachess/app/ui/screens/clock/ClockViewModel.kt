@@ -4,9 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokeachess.app.data.MoveSoundPlayer
 import com.lokeachess.app.data.ThemePreferencesRepository
-import com.lokeachess.app.data.TimeControlPreset
+import com.lokeachess.app.data.TimeControlPreferences
 import com.lokeachess.app.data.TimeControls
 import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource
+import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.clock.ChessClockController
 import com.lokeachess.core.chess.clock.ClockSnapshot
 import com.lokeachess.core.rust.ChessSide
@@ -16,11 +17,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 data class ClockUiState(
-    val selectedPresetIndex: Int = 1,
+    val timeConfig: ChessClockConfig = ChessClockConfig.BLITZ_3_2,
     val moveCount: Int = 0,
     val soundEnabled: Boolean = true,
 ) {
-    val preset: TimeControlPreset get() = TimeControls.presets[selectedPresetIndex]
+    val timeControlLabel: String get() = TimeControls.displayName(timeConfig)
 }
 
 /**
@@ -29,27 +30,32 @@ data class ClockUiState(
  */
 class ClockViewModel(
     private val preferences: ThemePreferencesRepository,
+    private val timeControlPreferences: TimeControlPreferences,
 ) : ViewModel() {
 
     private val controller = ChessClockController(timeSource = AndroidMonotonicTimeSource())
     private val soundPlayer = MoveSoundPlayer()
 
     private val _state = MutableStateFlow(
-        ClockUiState(soundEnabled = preferences.state.value.moveSounds),
+        ClockUiState(
+            timeConfig = timeControlPreferences.config.value,
+            soundEnabled = preferences.state.value.moveSounds,
+        ),
     )
     val state: StateFlow<ClockUiState> = _state.asStateFlow()
 
     val clock: StateFlow<ClockSnapshot> = controller.clockFlow
 
     init {
-        controller.reset(_state.value.preset.config, startImmediately = false)
+        controller.reset(_state.value.timeConfig, startImmediately = false)
         controller.startTicker(viewModelScope, tickIntervalMs = 100L)
     }
 
-    fun selectPreset(index: Int) {
-        val clamped = index.coerceIn(TimeControls.presets.indices)
-        _state.update { it.copy(selectedPresetIndex = clamped, moveCount = 0) }
-        controller.reset(TimeControls.presets[clamped].config, startImmediately = false)
+    fun selectTime(config: ChessClockConfig) {
+        timeControlPreferences.setConfig(config)
+        val remembered = timeControlPreferences.config.value
+        _state.update { it.copy(timeConfig = remembered, moveCount = 0) }
+        controller.reset(remembered, startImmediately = false)
     }
 
     fun togglePause() {
@@ -63,7 +69,7 @@ class ClockViewModel(
 
     fun reset() {
         _state.update { it.copy(moveCount = 0) }
-        controller.reset(_state.value.preset.config, startImmediately = false)
+        controller.reset(_state.value.timeConfig, startImmediately = false)
     }
 
     fun tapClock(side: ChessSide) {

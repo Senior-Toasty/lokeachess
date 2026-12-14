@@ -6,12 +6,14 @@ import com.lokeachess.app.data.DailyPuzzle
 import com.lokeachess.app.data.PlayMode
 import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.PuzzleProgressStore
+import com.lokeachess.app.data.TimeControlPreferences
 import com.lokeachess.app.data.TimeControls
 import com.lokeachess.app.ui.components.formatPuzzleTheme
 import com.lokeachess.core.chess.catalog.PuzzleCatalog
 import com.lokeachess.core.chess.catalog.PuzzleEntry
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.ChessGameState
+import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessCoreGateway
@@ -37,7 +39,7 @@ data class HomeUiState(
     val dailyPuzzleDetail: String = "",
     val dailyPuzzlePieces: List<BoardPieceModel> = emptyList(),
     val streak: Int = 0,
-    val selectedTimeControlId: String = "rapid_10_0",
+    val selectedTimeConfig: ChessClockConfig = ChessClockConfig.RAPID_10_0,
     val opponentName: String = DifficultyLevel.DEFAULT.displayName,
     val yourTurn: Boolean = true,
 ) {
@@ -61,9 +63,12 @@ class HomeViewModel(
     private val puzzleCatalog: PuzzleCatalog,
     private val progressStore: PuzzleProgressStore,
     private val sessionRepository: PlaySessionRepository,
+    private val timeControlPreferences: TimeControlPreferences,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(HomeUiState())
+    private val _state = MutableStateFlow(
+        HomeUiState(selectedTimeConfig = timeControlPreferences.config.value),
+    )
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
     private var refreshJob: Job? = null
 
@@ -131,8 +136,9 @@ class HomeViewModel(
         }
     }
 
-    fun selectTimeControl(id: String) {
-        _state.update { it.copy(selectedTimeControlId = id) }
+    fun selectTimeControl(config: ChessClockConfig) {
+        timeControlPreferences.setConfig(config)
+        _state.update { it.copy(selectedTimeConfig = timeControlPreferences.config.value) }
     }
 
     fun startQuickMatch(onGameReady: () -> Unit) {
@@ -145,7 +151,7 @@ class HomeViewModel(
         if (current.isStarting) return
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
-            val preset = TimeControls.byId(current.selectedTimeControlId)
+            val clockConfig = current.selectedTimeConfig
             val difficulty = session.difficulty
             val settings = engine.getSettings()
             val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
@@ -154,7 +160,7 @@ class HomeViewModel(
                 engine.createNewGame(
                     whitePlayerName = "You",
                     blackPlayerName = difficulty.displayName,
-                    clockConfig = preset.config,
+                    clockConfig = clockConfig,
                     startClockImmediately = true,
                     variant = variant,
                     difficulty = difficulty,
@@ -162,7 +168,7 @@ class HomeViewModel(
             }.onSuccess {
                 sessionRepository.startComputerGame(
                     playerSide = ChessSide.WHITE,
-                    clockConfig = preset.config,
+                    clockConfig = clockConfig,
                     variant = variant,
                     difficulty = difficulty,
                     practiceMode = session.practiceMode,
@@ -192,21 +198,21 @@ class HomeViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val settings = engine.getSettings()
-            val preset = TimeControls.byId(current.selectedTimeControlId)
+            val clockConfig = current.selectedTimeConfig
             val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
                 ?: ChessVariant.STANDARD
             safeEngineCall {
                 engine.createNewGame(
                     whitePlayerName = settings.defaultWhitePlayerName,
                     blackPlayerName = settings.defaultBlackPlayerName,
-                    clockConfig = preset.config,
+                    clockConfig = clockConfig,
                     startClockImmediately = true,
                     variant = variant,
                     difficulty = settings.defaultDifficulty,
                 )
             }.onSuccess {
                 sessionRepository.startOverTheBoardGame(
-                    clockConfig = preset.config,
+                    clockConfig = clockConfig,
                     variant = variant,
                     difficulty = settings.defaultDifficulty,
                 )

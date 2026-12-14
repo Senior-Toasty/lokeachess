@@ -104,6 +104,7 @@ fun LokeachessNavHost(
                             puzzleCatalog = appContainer.puzzleCatalog,
                             progressStore = appContainer.puzzleProgressStore,
                             sessionRepository = appContainer.playSessionRepository,
+                            timeControlPreferences = appContainer.timeControlPreferences,
                         )
                     },
                 )
@@ -135,6 +136,7 @@ fun LokeachessNavHost(
                             engine = appContainer.chessGameEngine,
                             chessCore = appContainer.chessCoreGateway,
                             sessionRepository = appContainer.playSessionRepository,
+                            timeControlPreferences = appContainer.timeControlPreferences,
                         )
                     },
                 )
@@ -265,7 +267,10 @@ fun LokeachessNavHost(
             composable<LokeachessDestination.ChessClock> {
                 val vm: ClockViewModel = viewModel(
                     factory = viewModelFactory {
-                        ClockViewModel(preferences = appContainer.themePreferences)
+                        ClockViewModel(
+                            preferences = appContainer.themePreferences,
+                            timeControlPreferences = appContainer.timeControlPreferences,
+                        )
                     },
                 )
                 val state by vm.state.collectAsStateWithLifecycle()
@@ -276,7 +281,7 @@ fun LokeachessNavHost(
                     onTogglePause = vm::togglePause,
                     onReset = vm::reset,
                     onTapClock = vm::tapClock,
-                    onSelectPreset = vm::selectPreset,
+                    onSelectTime = vm::selectTime,
                     onToggleSound = vm::toggleSound,
                     onBack = { navController.popBackStack() },
                 )

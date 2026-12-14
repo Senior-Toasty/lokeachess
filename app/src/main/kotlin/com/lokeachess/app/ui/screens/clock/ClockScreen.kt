@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lokeachess.app.data.TimeControls
+import com.lokeachess.app.ui.components.TimeControlPicker
+import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.app.data.formatClock
 import com.lokeachess.app.ui.components.FocusedSurface
 import com.lokeachess.core.chess.clock.ClockSnapshot
@@ -51,11 +53,12 @@ fun ClockScreen(
     onTogglePause: () -> Unit,
     onReset: () -> Unit,
     onTapClock: (ChessSide) -> Unit,
-    onSelectPreset: (Int) -> Unit,
+    onSelectTime: (ChessClockConfig) -> Unit,
     onToggleSound: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showTimePicker by remember { mutableStateOf(false) }
     FocusedSurface(modifier = modifier) {
         Column(
             modifier = Modifier
@@ -76,7 +79,7 @@ fun ClockScreen(
                 clock = clock,
                 onTogglePause = onTogglePause,
                 onReset = onReset,
-                onSelectPreset = onSelectPreset,
+                onOpenTimePicker = { showTimePicker = true },
                 onToggleSound = onToggleSound,
                 onBack = onBack,
             )
@@ -90,6 +93,12 @@ fun ClockScreen(
             )
         }
     }
+    TimeControlPicker(
+        visible = showTimePicker,
+        current = state.timeConfig,
+        onSelect = onSelectTime,
+        onDismiss = { showTimePicker = false },
+    )
 }
 
 @Composable
@@ -192,7 +201,7 @@ private fun ControlPill(
     clock: ClockSnapshot,
     onTogglePause: () -> Unit,
     onReset: () -> Unit,
-    onSelectPreset: (Int) -> Unit,
+    onOpenTimePicker: () -> Unit,
     onToggleSound: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -221,7 +230,18 @@ private fun ControlPill(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 size = 40,
             )
-            PresetMenu(selectedIndex = state.selectedPresetIndex, onSelect = onSelectPreset)
+            Surface(
+                onClick = onOpenTimePicker,
+                shape = PillShape,
+                color = LocalLokeTints.current.washButter,
+            ) {
+                Text(
+                    text = state.timeControlLabel,
+                    style = LokeType.MonoSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
             LokeIconButton(
                 icon = Icons.Filled.RestartAlt,
                 contentDescription = "Reset clock",
@@ -236,40 +256,6 @@ private fun ControlPill(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 size = 36,
             )
-        }
-    }
-}
-
-@Composable
-private fun PresetMenu(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val preset = TimeControls.presets[selectedIndex]
-    Box {
-        Surface(
-            onClick = { expanded = true },
-            shape = PillShape,
-            color = LocalLokeTints.current.washButter,
-        ) {
-            Text(
-                text = preset.displayName,
-                style = LokeType.MonoSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            TimeControls.presets.forEachIndexed { index, item ->
-                DropdownMenuItem(
-                    text = { Text(text = item.displayName, style = MaterialTheme.typography.bodyMedium) },
-                    onClick = {
-                        onSelect(index)
-                        expanded = false
-                    },
-                )
-            }
         }
     }
 }
