@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -76,7 +75,6 @@ fun ClockPill(
 @Composable
 fun CapturedPiecesRow(
     captured: List<ChessPieceModel>,
-    pieceStyle: PieceStyle,
     modifier: Modifier = Modifier,
 ) {
     if (captured.isEmpty()) return
@@ -85,7 +83,6 @@ fun CapturedPiecesRow(
         visible.forEach { piece ->
             ChessPieceArt(
                 piece = piece,
-                style = pieceStyle,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -111,7 +108,6 @@ fun PlayerBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     captured: List<ChessPieceModel> = emptyList(),
-    pieceStyle: PieceStyle = PieceStyle.MINIMAL,
     lowTime: Boolean = false,
 ) {
     val container by animateColorAsState(
@@ -166,7 +162,7 @@ fun PlayerBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    CapturedPiecesRow(captured = captured, pieceStyle = pieceStyle)
+                    CapturedPiecesRow(captured = captured)
                 }
             }
             if (clockText != null) {
@@ -342,7 +338,6 @@ fun ResultBanner(
 @Composable
 fun PromotionDialog(
     side: ChessSide,
-    pieceStyle: PieceStyle,
     onSelect: (ChessPieceRole) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -366,7 +361,6 @@ fun PromotionDialog(
                     ) {
                         ChessPieceArt(
                             piece = ChessPieceModel(side = side, role = role),
-                            style = pieceStyle,
                             modifier = Modifier.padding(8.dp),
                         )
                     }

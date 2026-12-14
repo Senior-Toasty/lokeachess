@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.lokeachess.app.data.AppPreferences
 import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.BoardPalettes
-import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.PaletteAssetLoader
 import com.lokeachess.core.chess.game.BoardOrientationMode
@@ -74,8 +73,6 @@ class ThemeViewModel(
     }
 
     fun selectPalette(id: String) = preferencesRepository.setBoardPalette(id)
-
-    fun selectPieceStyle(style: PieceStyle) = preferencesRepository.setPieceStyle(style)
 
     fun setShowCoordinates(enabled: Boolean) = preferencesRepository.setShowCoordinates(enabled)
 

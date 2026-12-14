@@ -16,55 +16,14 @@ import kotlinx.serialization.json.Json
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 
-enum class PieceStyle(val id: String, val label: String) {
-    MINIMAL("minimal", "Minimal Staunton"),
-    CLASSIC_WOOD("classic", "Classic Wood"),
-    PLAYFUL_NEO("neo", "Playful Neo"),
-    TOURNAMENT("tournament", "Tournament Ink"),
-    SLATE("slate", "Slate Mono"),
-    HIGH_CONTRAST("contrast", "High Contrast"),
-    ;
-
-    companion object {
-        fun fromId(id: String?): PieceStyle = entries.firstOrNull { it.id == id } ?: MINIMAL
-    }
-}
-
-data class PieceSet(
-    val id: String,
-    val label: String,
-    val style: PieceStyle,
-    val license: String,
-    val attribution: String,
-)
-
-object PieceSetCatalog {
-    val builtIn: List<PieceSet> = listOf(
-        PieceSet("staunton_classic", "Staunton Classic", PieceStyle.MINIMAL, "Apache-2.0", "Lokeachess original vectors"),
-        PieceSet("wooden_club", "Wooden Club", PieceStyle.CLASSIC_WOOD, "Apache-2.0", "Lokeachess original vectors"),
-        PieceSet("playful_neo", "Playful Neo", PieceStyle.PLAYFUL_NEO, "Apache-2.0", "Lokeachess original vectors"),
-        PieceSet("tournament_ink", "Tournament Ink", PieceStyle.TOURNAMENT, "Apache-2.0", "Lokeachess original vectors"),
-        PieceSet("slate_mono", "Slate Mono", PieceStyle.SLATE, "Apache-2.0", "Lokeachess original vectors"),
-        PieceSet("high_contrast", "High Contrast", PieceStyle.HIGH_CONTRAST, "Apache-2.0", "Lokeachess original vectors"),
-    )
-    val default: PieceSet = builtIn.first()
-
-    fun byId(id: String?): PieceSet = builtIn.firstOrNull { it.id == id } ?: default
-
-    fun fromStyle(style: PieceStyle): PieceSet =
-        builtIn.firstOrNull { it.style == style } ?: default
-}
-
 data class AppPreferences(
     val themeId: String = "mint_club",
-    val pieceSetId: String = PieceSetCatalog.default.id,
     val showCoordinates: Boolean = true,
     val highlightLegalMoves: Boolean = true,
     val moveSounds: Boolean = true,
     val botId: String = "clara",
 ) {
     val boardPaletteId: String get() = themeId
-    val pieceStyle: PieceStyle get() = PieceSetCatalog.byId(pieceSetId).style
 }
 
 class ThemePreferencesRepository(context: Context) {
@@ -73,11 +32,14 @@ class ThemePreferencesRepository(context: Context) {
     private val _state = MutableStateFlow(read())
     val state: StateFlow<AppPreferences> = _state.asStateFlow()
 
+    init {
+        prefs.edit()
+            .remove(KEY_PIECE_SET)
+            .remove(KEY_PIECE_STYLE)
+            .apply()
+    }
+
     fun setBoardPalette(paletteId: String) = update { it.copy(themeId = paletteId) }
-
-    fun setPieceStyle(style: PieceStyle) = setPieceSet(PieceSetCatalog.fromStyle(style).id)
-
-    fun setPieceSet(pieceSetId: String) = update { it.copy(pieceSetId = pieceSetId) }
 
     fun setShowCoordinates(enabled: Boolean) = update { it.copy(showCoordinates = enabled) }
 
@@ -96,7 +58,6 @@ class ThemePreferencesRepository(context: Context) {
         val next = transform(_state.value)
         prefs.edit()
             .putString(KEY_THEME, next.themeId)
-            .putString(KEY_PIECE_SET, next.pieceSetId)
             .putBoolean(KEY_COORDINATES, next.showCoordinates)
             .putBoolean(KEY_LEGAL_MOVES, next.highlightLegalMoves)
             .putBoolean(KEY_SOUNDS, next.moveSounds)
@@ -109,8 +70,6 @@ class ThemePreferencesRepository(context: Context) {
         themeId = prefs.getString(KEY_THEME, null)
             ?: prefs.getString(KEY_BOARD_PALETTE, null)
             ?: "mint_club",
-        pieceSetId = prefs.getString(KEY_PIECE_SET, null)
-            ?: PieceSetCatalog.fromStyle(PieceStyle.fromId(prefs.getString(KEY_PIECE_STYLE, null))).id,
         showCoordinates = prefs.getBoolean(KEY_COORDINATES, true),
         highlightLegalMoves = prefs.getBoolean(KEY_LEGAL_MOVES, true),
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),

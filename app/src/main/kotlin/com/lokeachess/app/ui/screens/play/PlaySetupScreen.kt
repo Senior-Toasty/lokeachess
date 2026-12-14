@@ -112,8 +112,7 @@ fun PlaySetupScreen(
                 enabled = false,
                 showCoordinates = preferences.showCoordinates,
                 highlightLegalMoves = false,
-                pieceStyle = preferences.pieceStyle,
-                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth(),
             )
 
             AnimatedVisibility(visible = showSetup) {

@@ -8,17 +8,6 @@ import org.junit.Test
 class AppThemeCatalogTest {
 
     @Test
-    fun pieceSetsAreUniqueAndCarryLicensingMetadata() {
-        val sets = PieceSetCatalog.builtIn
-        assertTrue(sets.size >= 6)
-        assertEquals(sets.size, sets.map { it.id }.toSet().size)
-        assertEquals(sets.size, sets.map { it.style }.toSet().size)
-        assertTrue(sets.all { it.license.isNotBlank() && it.attribution.isNotBlank() })
-        assertEquals(sets.first(), PieceSetCatalog.default)
-        assertEquals(PieceSetCatalog.default, PieceSetCatalog.byId("missing"))
-    }
-
-    @Test
     fun buildsCompleteLightAndDarkThemeFromPalette() {
         val palette = BoardPalettes.builtIn.first()
         val preferences = AppPreferences(themeId = palette.id)
@@ -37,9 +26,15 @@ class AppThemeCatalogTest {
     }
 
     @Test
+    fun obsoletePieceStylePreferencesAreNotPartOfAppPreferences() {
+        val preferenceFields = AppPreferences::class.java.declaredFields.map { it.name.lowercase() }
+        assertTrue(preferenceFields.none { it.contains("piece") })
+    }
+
+    @Test
     fun legacyPalettePreferenceFallsBackToThemeId() {
         val preferences = AppPreferences(themeId = "sky_mist")
         assertEquals("sky_mist", preferences.boardPaletteId)
-        assertEquals(PieceStyle.MINIMAL, preferences.pieceStyle)
+        assertTrue(preferences.showCoordinates)
     }
 }

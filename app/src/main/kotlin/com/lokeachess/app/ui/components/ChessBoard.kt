@@ -28,8 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lokeachess.app.data.LocalAppPreferences
-import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.core.designsystem.theme.BoardColors
 import com.lokeachess.core.designsystem.theme.BoardShape
 import com.lokeachess.core.designsystem.theme.LocalBoardColors
@@ -54,7 +52,6 @@ fun ChessBoard(
     showCoordinates: Boolean = true,
     highlightLegalMoves: Boolean = true,
     enabled: Boolean = true,
-    pieceStyle: PieceStyle = LocalAppPreferences.current.pieceStyle,
     boardColors: BoardColors = LocalBoardColors.current,
 ) {
     val orientation = if (flipped) "Black" else "White"
@@ -152,7 +149,6 @@ fun ChessBoard(
                         if (piece != null) {
                             ChessPieceArt(
                                 piece = piece,
-                                style = pieceStyle,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(3.dp),
@@ -216,7 +212,6 @@ fun MiniBoard(
     modifier: Modifier = Modifier,
     squares: Int = 4,
     flipped: Boolean = false,
-    pieceStyle: PieceStyle = LocalAppPreferences.current.pieceStyle,
     boardColors: BoardColors = LocalBoardColors.current,
 ) {
     Column(modifier = modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)) {
@@ -236,7 +231,6 @@ fun MiniBoard(
                         if (piece != null) {
                             ChessPieceArt(
                                 piece = piece,
-                                style = pieceStyle,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(1.dp),

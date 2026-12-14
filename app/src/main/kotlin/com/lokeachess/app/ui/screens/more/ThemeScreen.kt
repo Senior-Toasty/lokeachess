@@ -3,8 +3,6 @@ package com.lokeachess.app.ui.screens.more
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,14 +32,11 @@ import androidx.compose.ui.unit.dp
 import com.lokeachess.app.BuildConfig
 import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.BoardPalettes
-import com.lokeachess.app.data.PieceSetCatalog
-import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.app.data.toBoardColors
 import com.lokeachess.app.ui.components.MiniBoard
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.designsystem.components.LokeBadge
-import com.lokeachess.core.designsystem.components.LokePillChip
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
 import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeToggleRow
@@ -50,12 +45,10 @@ import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.designsystem.theme.PillShape
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemeScreen(
     state: ThemeUiState,
     onSelectPalette: (String) -> Unit,
-    onSelectPieceStyle: (PieceStyle) -> Unit,
     onShowCoordinates: (Boolean) -> Unit,
     onHighlightLegalMoves: (Boolean) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
@@ -131,7 +124,6 @@ fun ThemeScreen(
                         MiniBoard(
                             pieces = state.previewPieces,
                             boardColors = preferences.toBoardColors(selected),
-                            pieceStyle = preferences.pieceStyle,
                             modifier = Modifier.size(96.dp),
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -146,7 +138,7 @@ fun ThemeScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${preferences.pieceStyle.label} · ${selected.category}",
+                                text = selected.category,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -206,26 +198,35 @@ fun ThemeScreen(
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                LokeSectionLabel(text = "Piece style")
+                LokeSectionLabel(text = "Chess pieces")
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                val pieceSet = PieceSetCatalog.byId(preferences.pieceSetId)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PieceStyle.entries.forEach { style ->
-                            LokePillChip(
-                                text = style.label,
-                                selected = preferences.pieceStyle == style,
-                                onClick = { onSelectPieceStyle(style) },
-                            )
-                        }
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(LokeSpacing.Lg),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Staunty by sadsnake1",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "CC BY-NC-SA 4.0 · sourced from lichess-org/lila",
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "The original layered vector paths are recoloured from the active board palette.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        text = "${pieceSet.label} · ${pieceSet.license} · ${pieceSet.attribution}",
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 

@@ -144,8 +144,7 @@ fun GameScreen(
                     showCoordinates = preferences.showCoordinates,
                     highlightLegalMoves = preferences.highlightLegalMoves,
                     enabled = state.canInteract,
-                    pieceStyle = preferences.pieceStyle,
-                )
+                                    )
             }
 
             if (wide) {
@@ -214,8 +213,7 @@ fun GameScreen(
                         active = game.position.turn == topSide && game.status == GameStatus.ONGOING,
                         subtitle = playerSubtitle(game, topSide, state),
                         captured = capturesFor(game, topSide),
-                        pieceStyle = preferences.pieceStyle,
-                        lowTime = isLowTime(clockSnapshot, topSide),
+                                                lowTime = isLowTime(clockSnapshot, topSide),
                     )
                     board(Modifier.fillMaxWidth())
                     PlayerBar(
@@ -225,8 +223,7 @@ fun GameScreen(
                         active = game.position.turn == bottomSide && game.status == GameStatus.ONGOING,
                         subtitle = playerSubtitle(game, bottomSide, state),
                         captured = capturesFor(game, bottomSide),
-                        pieceStyle = preferences.pieceStyle,
-                        lowTime = isLowTime(clockSnapshot, bottomSide),
+                                                lowTime = isLowTime(clockSnapshot, bottomSide),
                     )
                     if (state.isComputerThinking) {
                         Row(
@@ -268,8 +265,7 @@ fun GameScreen(
     if (pendingPromotion != null && game != null) {
         PromotionDialog(
             side = game.position.turn,
-            pieceStyle = preferences.pieceStyle,
-            onSelect = onChoosePromotion,
+                        onSelect = onChoosePromotion,
             onDismiss = onCancelPromotion,
         )
     }
@@ -400,8 +396,7 @@ private fun GamePanel(
         active = game.position.turn == topSide && game.status == GameStatus.ONGOING,
         subtitle = playerSubtitle(game, topSide, state),
         captured = capturesFor(game, topSide),
-        pieceStyle = preferences.pieceStyle,
-        lowTime = isLowTime(clock, topSide),
+                lowTime = isLowTime(clock, topSide),
     )
     if (state.isComputerThinking) {
         Row(
@@ -423,8 +418,7 @@ private fun GamePanel(
         active = game.position.turn == bottomSide && game.status == GameStatus.ONGOING,
         subtitle = playerSubtitle(game, bottomSide, state),
         captured = capturesFor(game, bottomSide),
-        pieceStyle = preferences.pieceStyle,
-        lowTime = isLowTime(clock, bottomSide),
+                lowTime = isLowTime(clock, bottomSide),
     )
     GameStatusArea(game = game, onStartNewGame = onStartNewGame)
     GameActionStrip(

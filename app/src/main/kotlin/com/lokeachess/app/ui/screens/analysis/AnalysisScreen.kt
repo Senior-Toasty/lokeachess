@@ -155,8 +155,7 @@ fun AnalysisScreen(
                         lastMoveSquares = state.lastMoveSquares,
                         showCoordinates = preferences.showCoordinates,
                         highlightLegalMoves = false,
-                        pieceStyle = preferences.pieceStyle,
-                        modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f),
                     )
                 }
             }

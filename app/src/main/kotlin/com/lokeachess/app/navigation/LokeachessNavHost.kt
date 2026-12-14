@@ -216,7 +216,6 @@ fun LokeachessNavHost(
                 ThemeScreen(
                     state = state,
                     onSelectPalette = vm::selectPalette,
-                    onSelectPieceStyle = vm::selectPieceStyle,
                     onShowCoordinates = vm::setShowCoordinates,
                     onHighlightLegalMoves = vm::setHighlightLegalMoves,
                     onMoveSounds = vm::setMoveSounds,

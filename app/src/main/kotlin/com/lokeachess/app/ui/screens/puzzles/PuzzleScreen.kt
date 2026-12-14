@@ -136,8 +136,7 @@ fun PuzzleScreen(
                 showCoordinates = preferences.showCoordinates,
                 highlightLegalMoves = preferences.highlightLegalMoves,
                 enabled = state.isInteractive,
-                pieceStyle = preferences.pieceStyle,
-                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth(),
             )
 
             Surface(
@@ -244,8 +243,7 @@ fun PuzzleScreen(
     if (pending != null && position != null) {
         PromotionDialog(
             side = position.turn,
-            pieceStyle = preferences.pieceStyle,
-            onSelect = onChoosePromotion,
+                        onSelect = onChoosePromotion,
             onDismiss = onCancelPromotion,
         )
     }

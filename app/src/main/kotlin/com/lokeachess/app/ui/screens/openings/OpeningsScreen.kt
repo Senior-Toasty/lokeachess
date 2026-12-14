@@ -137,8 +137,7 @@ fun OpeningsScreen(
                 lastMoveSquares = state.lineUci.lastOrNull()?.let(::uciSquares).orEmpty(),
                 showCoordinates = preferences.showCoordinates,
                 highlightLegalMoves = false,
-                pieceStyle = preferences.pieceStyle,
-                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth(),
             )
 
             Surface(

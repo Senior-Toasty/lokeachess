@@ -156,7 +156,6 @@ private fun HomeHeader(streak: Int) {
             ) {
                 com.lokeachess.app.ui.components.ChessPieceArt(
                     piece = ChessPieceModel(side = ChessSide.WHITE, role = ChessPieceRole.KNIGHT),
-                    style = com.lokeachess.app.data.PieceStyle.MINIMAL,
                     modifier = Modifier.size(20.dp),
                     fillOverride = MaterialTheme.colorScheme.onPrimary,
                 )

@@ -1,188 +1,592 @@
 package com.lokeachess.app.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.foundation.Canvas
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.PathParser
-import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.core.designsystem.theme.LocalBoardColors
 import com.lokeachess.core.rust.ChessPieceModel
-import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessPieceRole
 
 /**
- * Geometric piece paths from the Stitch reference, expressed in a 24 x 24 viewBox.
+ * Staunty piece vectors by sadsnake1, converted from the Lichess set at
+ * lichess-org/lila/public/piece/staunty. Licensed CC BY-NC-SA 4.0; see
+ * third_party/staunty/LICENSE.md and README.md. Paths keep the original 50 x 50
+ * geometry and layered highlights/shadows; colours come from the active board theme.
  */
-object PiecePaths {
-    const val VIEW_BOX = 24f
+internal enum class PiecePathKind { BASE, HIGHLIGHT, SHADE }
 
-    private val pathData: Map<ChessPieceRole, String> = mapOf(
-        ChessPieceRole.KING to
-            "M12 3v3m-2-1h4M8 9c0-2 1.8-3 4-3s4 1 4 3c0 1.6-1 2.6-2 3.5l1 4.5H9l1-4.5C9 11.6 8 10.6 8 9zm-1 9h10v2H7v-2z",
-        ChessPieceRole.QUEEN to
-            "M5 17h14l1-8-4 3-4-6-4 6-4-3 1 8zm1 2h12v2H6v-2z",
-        ChessPieceRole.ROOK to
-            "M7 5h2v2h2V5h2v2h2V5h2v4l-1 1v7H8v-7L7 9V5zm0 14h10v2H7v-2z",
-        ChessPieceRole.BISHOP to
-            "M12 3a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm-3 8c0-2.5 1.5-4.5 3-5 1.5.5 3 2.5 3 5 0 1.8-.8 3-1.5 3.8l.5 2.2H10l.5-2.2C9.8 14 9 12.8 9 11zm-2 8h10v2H7v-2z",
-        ChessPieceRole.KNIGHT to
-            "M8 19h9v2H8v-2zm1-2l1-5-3-1 1-4 4-3 3 1 2 3-1 4-2 1 1 4H9z",
-        ChessPieceRole.PAWN to
-            "M12 5a2.5 2.5 0 110 5 2.5 2.5 0 010-5zm-2 6h4l1.5 6h-7L10 11zm-2 8h8v2H8v-2z",
-    )
-
-    fun path(role: ChessPieceRole): Path = PathParser().parsePathString(pathData.getValue(role)).toPath()
-}
-
-data class PiecePaint(
-    val fill: Color,
-    val outline: Color,
-    val strokeWidth: Float,
-    val shadow: Color?,
+internal data class PieceVectorPath(
+    val kind: PiecePathKind,
+    val pathData: String,
+    val opacity: Float = 1f,
+    val strokeWidth: Float = 0f,
+    val cap: StrokeCap = StrokeCap.Butt,
+    val join: StrokeJoin = StrokeJoin.Miter,
 )
 
-/**
- * Every piece style is tinted from the active Material theme so the board stays
- * visually part of the selected palette instead of looking like a separate skin.
- * Side colours stay anchored to light/dark board bases so themes can never invert
- * white and black pieces.
- */
-@Composable
-fun piecePaint(piece: ChessPieceModel, style: PieceStyle): PiecePaint {
-    val board = LocalBoardColors.current
-    val scheme = MaterialTheme.colorScheme
-    val isWhite = piece.side == ChessSide.WHITE
-    val primary = scheme.primary
-    val secondary = scheme.secondary
-    val lightFill = board.whitePieceFill
-    val darkFill = board.blackPieceFill
-    val lightOutline = board.pieceOutline
-    val darkOutline = board.blackPieceOutline
-    return when (style) {
-        PieceStyle.MINIMAL -> PiecePaint(
-            fill = if (isWhite) lightFill else darkFill,
-            outline = if (isWhite) {
-                tint(lightOutline, primary, 0.3f)
-            } else {
-                tint(darkOutline, secondary, 0.3f)
-            },
-            strokeWidth = 1.25f,
-            shadow = null,
-        )
+internal data class PieceVector(
+    val left: Float,
+    val top: Float,
+    val size: Float,
+    val paths: List<PieceVectorPath>,
+)
 
-        PieceStyle.CLASSIC_WOOD -> PiecePaint(
-            fill = if (isWhite) {
-                tint(Color(0xFFF4E3C1), primary, 0.18f)
-            } else {
-                tint(Color(0xFF4A2F1B), secondary, 0.22f)
-            },
-            outline = if (isWhite) {
-                tint(Color(0xFF6B4A2A), primary, 0.36f)
-            } else {
-                tint(Color(0xFF2A1809), secondary, 0.34f)
-            },
-            strokeWidth = 1.4f,
-            shadow = Color(0x33000000),
-        )
-
-        PieceStyle.PLAYFUL_NEO -> PiecePaint(
-            fill = if (isWhite) {
-                tint(lightFill, primary, 0.22f)
-            } else {
-                tint(darkFill, secondary, 0.3f)
-            },
-            outline = if (isWhite) {
-                tint(lightOutline, primary, 0.4f)
-            } else {
-                tint(darkOutline, secondary, 0.4f)
-            },
-            strokeWidth = 1.9f,
-            shadow = null,
-        )
-
-        PieceStyle.TOURNAMENT -> PiecePaint(
-            fill = if (isWhite) {
-                tint(lightFill, primary, 0.1f)
-            } else {
-                tint(darkFill, primary, 0.18f)
-            },
-            outline = if (isWhite) {
-                tint(lightOutline, primary, 0.28f)
-            } else {
-                tint(darkOutline, secondary, 0.28f)
-            },
-            strokeWidth = 1.1f,
-            shadow = Color(0x22000000),
-        )
-
-        PieceStyle.SLATE -> PiecePaint(
-            fill = if (isWhite) {
-                tint(lightFill, primary, 0.12f)
-            } else {
-                tint(darkFill, secondary, 0.16f)
-            },
-            outline = if (isWhite) {
-                tint(lightOutline, primary, 0.35f)
-            } else {
-                tint(darkOutline, secondary, 0.35f)
-            },
-            strokeWidth = 1.0f,
-            shadow = null,
-        )
-
-        PieceStyle.HIGH_CONTRAST -> PiecePaint(
-            fill = if (isWhite) Color.White else Color.Black,
-            outline = if (isWhite) Color.Black else Color.White,
-            strokeWidth = 2.4f,
-            shadow = null,
-        )
-    }
+internal object StauntyPieceVectors {
+    val pieces: Map<ChessPieceRole, PieceVector> = mapOf(
+        ChessPieceRole.BISHOP to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 5.77c-2.1 0-3.81.88-3.81 1.96l1.51 2.65C6.65 24.47 17 37.52 17 37.52h16s7.05-8.68.77-19.51l-3 4.82c-.66 1.09-1.96 1.5-2.9.91-.93-.57-1.14-1.91-.47-3l3.89-6.27a35.38 35.38 0 0 0-4-4.09l1.52-2.65c0-1.08-1.7-1.96-3.8-1.96z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M25 5.77c-.82 0-1.57.13-2.2.36 4.35.84 4.99 1.12 2.57 4.35l3.24 3.56c-3.65 8.24-1.6 8-1.6 8s.7-2.65 4.11-7.77a35.7 35.7 0 0 0-3.82-3.89l1.51-2.65c0-1.08-1.7-1.96-3.81-1.96M33.77 18l-1.01 1.52c3.73 8.41-4.14 18-4.14 18H33c.16.03 6.96-8.85.77-19.52",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M15.14 31.72c-.22-.03-3.42-9.78 5.76-18.75-2.3 1.9-7.14 13.16-5.75 18.75zM23.3 10.2l-1.47-2.6s.24-.72 1.78-1.05c-1.73 1.35-1 1.67-.3 3.65z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.46s-9.13.04-11.7 1.62c-1.72 1.06-2.13 3.65-1.9 6.32h27.2c.23-2.67-.18-5.26-1.9-6.32C34.12 36.5 25 36.46 25 36.46z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.15S16.29 37 13.38 38.8c-.37.23-.7.84-.96 1.4.26-.34.5-.62.89-.86 2.56-1.56 11.69-1.6 11.69-1.6s9.13.04 11.7 1.61c.38.24.58.54.85.87a3 3 0 0 0-1.15-1.6C33.65 37.15 25 37.16 25 37.16z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.KING to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M27.67 15.22v-3.54h4.44V7.25h-4.93V3.36H22.8v3.9h-4.93v4.42h4.44v3.55",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M26.42 14.21c.72 0 1.3.63 1.3 1.4s-.58 1.4-1.3 1.4h1.97c.72 0 1.3-.63 1.3-1.4s-.58-1.4-1.3-1.4z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M21.63 14.84c-.4 0-.72.35-.72.78 0 .42.32.77.72.77h.88c-.4 0-.73-.35-.73-.78 0-.42.32-.77.72-.77z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M33.63 36.99s7.78-13.32 6.62-15.92c-1.17-2.6-8.48-4.5-15.25-4.5s-14.08 1.9-15.25 4.5c-1.16 2.6 6.61 15.92 6.61 15.92z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M25 16.58c15.93 2.62 12.57 9.35 6.64 22.54l2.02-1.73s7.75-13.72 6.59-16.32c-1.55-2.83-7.5-4.16-15.25-4.5z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M23.77 17.3c-3.9-.19-14.63 1.8-13.5 5.01.8 3.73 2.75 7.25 4.5 10.5-5.69-10.33-5.94-13.77 9-15.52zM23.39 4l-.02 3.3h.55l.02-3.3zm-4.93 3.87v3.2h.77v-3.2zm4.41 3.21.03 2.49h.52l-.03-2.49z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M26.19 3.36v3.9h.99v-3.9zm4.44 3.9v4.94h1.48V7.25zm-4.44 4.42v2.5h1.48v-2.5z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.46s-9.13.04-11.7 1.62c-1.72 1.06-2.13 3.65-1.9 6.32h27.2c.23-2.67-.18-5.26-1.9-6.32C34.12 36.5 25 36.46 25 36.46z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.15S16.29 37 13.38 38.8c-.37.23-.7.84-.96 1.4.26-.34.5-.62.89-.86C15.87 37.78 25 37.73 25 37.73s9.13.05 11.7 1.62c.38.24.58.54.85.87a3 3 0 0 0-1.15-1.6C33.65 37.15 25 37.16 25 37.16z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.KNIGHT to PieceVector(
+            left = -1.5f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25.192 23.015c-.1654 6.9672-11.758 5.2189-11.516 18.104l22.86.1184c-2.094-6.442 9.69-25.16-11.931-32.258v-.0001s-2.4381-2.601-5.9655-2.8237l.2227 3.5347-4.5583 4.5816c-2.6294 3.1455-8.7347 8.3784-7.7513 9.6111 3.1158 5.3041 6.3306 4.4316 6.3306 4.4316 4.2418-4.5433 5.8193-2.0894 12.309-5.2997z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M19.32 14.694c-.7757.8609-.6902 1.1156-.8137 2.1503.8055.1232 1.5069.2398 2.2486.0656 2.3809-1.262.075-3.4026-1.4347-2.2162z",
+                    opacity = 0.40f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M9.1916 22.166c-.8496.4078-.9984.9608-1.0565 1.4754.7288.4181 1.8765-.1255 2.0412-1.4316l-.9846-.044z",
+                    opacity = 0.35f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M8.1905 25.15s.6525 1.1374-1.1019-1.641c.6594-1.9774 8.263-9.0796 12.438-13.534l-.1836-3.0857s1.0689 1.6901 1.2475 3.468c-4.3898 4.39-12.22 10.833-12.824 13.213.023.6738.24 1.0278.4231 1.5797z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M13.26 28.257c2.0291-3.3367 8.3914-3.2239 11.932-5.2424.3228.1024.1304 1.3697.2398 1.23.8476-1.0903 2.9259-3.279.8684-6.8743.5214 5.9575-13.718 5.5912-15.89 10.305-.2005.4355 2.1818.7932 2.85.5818z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25.8 23.781c-1.0131 5.8132-9.5449 6.1169-10.988 12.641 2.8332-6.4058 10.762-5.7136 10.988-12.641",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M18.64 6.1556s3.051.738 4.9045 3.9825c20.499 7.1536 7.6413 27.937 5.7883 31.073l7.2034.026c-1.9871-3.2431 9.5482-25.597-11.931-32.258-1.7757-1.0691-2.7677-2.6092-5.9655-2.8238z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.457s-9.1309.048-11.691 1.6192c-1.7273 1.0602-2.1348 3.6514-1.8998 6.3237h27.182c.235-2.6723-.1725-5.2636-1.8999-6.3237-2.5597-1.5711-11.691-1.6192-11.691-1.6192z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.147s-8.7121-.1373-11.624 1.6658c-.3698.2291-.6992.8394-.9536 1.3902.2608-.3313.5022-.613.8867-.849 2.5598-1.5711 11.691-1.6191 11.691-1.6191s9.1318.048 11.692 1.6191c.391.24.5924.5316.8556.8701.026-.076-.4084-1.1578-1.1438-1.5962-2.7554-1.492-11.403-1.4808-11.403-1.4808z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.PAWN to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M21.503 27.594h6.994M19 17.508a6.35 6.35 0 0 0 1.966 4.587l-3.65 2.1.43 3.399h4.306c-.794 3.559-2.755 7.33-5.062 8.617s-5.3 3.097-4.843 8.189h25.706c.457-5.092-2.535-6.902-4.842-8.189-2.307-1.286-4.268-5.058-5.062-8.617h4.306l.43-3.4-3.65-2.099a6.352 6.352 0 0 0 1.966-4.587c0-3.367-2.628-5.912-6-5.912-3.373 0-6.002 2.545-6.001 5.912z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M24.962 11.537c1.17-.459 9.527 5.906.647 10.773l4.512 2.1-.562 3.125h2.659l.428-3.399-3.65-2.1c1.253-1.2 1.962-2.58 1.964-4.312-.468-5.416-5.998-6.186-5.998-6.186zm-2.949 15.998c4.503 7.934 9.47 9.994 13.074 9.965l-2.115-1.347c-2.075-1.49-4.732-4.858-5.062-8.618z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "m21.983 22.213-1.647 2.347-2.356-.014 4.013-2.324zm2.324-9.946c-2.542.138-5.73 3.173-4.385 6.918l.199.643c-.33-3.489 2.127-7.116 4.186-7.561m-6.444 25.358c-3.984 2.305-5.117 6.14-5.117 6.14-.01 0-.548-4.175 3.956-6.654s4.822-6.15 5.86-8.893c-.636 3.704-.715 7.102-4.699 9.407",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.QUEEN to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M24.959 5.094a2.958 3.316 90 0 0-3.316 2.958 2.958 3.316 90 0 0 3.316 2.959 2.958 3.316 90 0 0 3.316-2.959 2.958 3.316 90 0 0-3.316-2.958",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M24.836 5.732c-.376-.21-3.724.806-2.185 3.576-.235-1.545.438-3.203 2.185-3.576",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M24.959 11.011c-6.507 0-9.595 5.884-9.595 10.358h19.263c0-4.474-3.16-10.358-9.668-10.358",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M18.161 14.977c1.042-1.478 2.92-3.22 6.84-3.38-.31.277-4.788 1.138-6.84 3.38",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M24.836 5.007s.046.238 0 0c2.48 1.129 2.05 3.847.817 5.547 7.354 3.803 2.213 8.669 2.212 8.668h2.701c1.762 1.287 7.209-2.741-3.835-8.67 3.528-3.115.097-5.606-1.895-5.546z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 15.225c-1.971 0-2.348 2.65-4.137 2.86-1.82.213-3.381-2.312-5.25-1.737-1.495.46-.778 2.6-1.805 3.175-1.402.785-3.185-1.832-5.29-.298 6.838 8.829 8.085 12.377 7.983 18.819h16.998c-.103-6.443 1.144-9.99 7.983-18.82-2.106-1.533-3.889 1.084-5.29.3-1.027-.576-.311-2.716-1.806-3.176-1.868-.575-3.429 1.95-5.25 1.736-1.789-.21-2.166-2.86-4.137-2.86z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M9.895 19.34c-.136-.01-.331.056-.458.085 3.081 4.1 6.575 9.537 7.099 12.417-1.407-4.933-3.267-9.562-6.14-12.472z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M39.974 18.735c-9.485 10.003-9.924 17.985-16.941 19.31h10.476c-.103-6.443 1.145-9.99 7.983-18.819 0 0-.688-.756-1.518-.491",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M14.912 18.945c.203-.088 1.184-1.808 1.98-1.95-1.42-.346-1.618-.046-1.98 1.95m7.599-1.069c.953-.847 1.633-2.655 3.238-1.845-.798-.23-2.215 1.04-3.238 1.845m8.609.257c.21.07 2.176-1.642 2.862-1.218 0 0-1.43 1.12-2.862 1.218",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.457s-9.13.048-11.691 1.62c-1.727 1.06-2.135 3.65-1.9 6.323h27.182c.235-2.672-.172-5.264-1.9-6.324-2.56-1.571-11.69-1.62-11.69-1.62z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.147s-8.712-.137-11.624 1.666c-.37.229-.7.84-.954 1.39.261-.331.502-.613.887-.849C15.869 37.783 25 37.734 25 37.734s9.132.049 11.692 1.62c.391.24.593.532.856.87.026-.076-.409-1.158-1.144-1.596C33.648 37.136 25 37.147 25 37.147",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.ROOK to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M17.93 20.41c4.9-.74 9.58-.57 14.14 0M14.18 9.66c-1.06 8.77 1.1 10.68 3.75 10.75l-3.31 18.16h20.76l-3.31-18.16c2.64-.07 4.8-1.98 3.75-10.75l-3.61-.53-1.07 3.65-3.15-.1-.52-3.76h-4.94L22 12.68l-3.15.1-1.07-3.65z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M17.93 20.41c6.83 0 13.12.41 14.95 16.58l2.32.38-3.13-16.43c-.03-.3-6.09-1.82-14.14-.53",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "m14.78 10.22 2.27-.29c-1.91.32-2.3 5.3-2.3 5.3-.25-.18-.2-4.9.03-5.01m10.5-.67c-1.65 0-2.52 2.75-2.52 2.75l.33-2.73zm7.4.27.92.11c-.78.5-1.59 2-1.59 2zm-14.2 11.14 2.61-.29c-2.62.3-4.9 13.05-4.9 13.11z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M34.01 9.4c.36 6.36-1.95 10.6-8.04 10.53l4.78.57c7.52.3 5.1-10.8 5.07-10.84z",
+                    opacity = 0.18f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.46s-9.13.04-11.7 1.62c-1.72 1.06-2.13 3.65-1.9 6.32h27.2c.23-2.67-.18-5.26-1.9-6.32C34.12 36.5 25 36.46 25 36.46z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.15S16.29 37 13.38 38.8c-.37.23-.7.84-.96 1.4.26-.34.5-.62.89-.86C15.87 37.78 25 37.73 25 37.73s9.13.05 11.7 1.62c.38.24.58.53.85.87a3 3 0 0 0-1.15-1.6C33.65 37.15 25 37.16 25 37.16z",
+                    opacity = 0.25f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.BISHOP to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 5.77c-2.1 0-3.81.88-3.81 1.96l1.51 2.65C6.65 24.47 17 37.52 17 37.52h16s7.05-8.68.77-19.51l-3 4.82c-.66 1.09-1.96 1.5-2.9.91-.93-.57-1.14-1.91-.47-3l3.89-6.27a35.38 35.38 0 0 0-4-4.09l1.52-2.65c0-1.08-1.7-1.96-3.8-1.96z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M25 5.77c-.82 0-1.57.13-2.2.36 4.35.84 4.99 1.12 2.57 4.35l3.24 3.56c-3.65 8.24-1.6 8-1.6 8s.7-2.65 4.11-7.77a35.7 35.7 0 0 0-3.82-3.89l1.51-2.65c0-1.08-1.7-1.96-3.81-1.96M33.77 18l-1.01 1.52c3.73 8.41-4.14 18-4.14 18H33c.16.03 6.96-8.85.77-19.52",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M15.14 31.72c-.22-.03-3.42-9.78 5.76-18.75-2.3 1.9-7.14 13.16-5.75 18.75zM23.3 10.2l-1.47-2.6s.24-.72 1.78-1.05c-1.73 1.35-1 1.67-.3 3.65z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.46s-9.13.04-11.7 1.62c-1.72 1.06-2.13 3.65-1.9 6.32h27.2c.23-2.67-.18-5.26-1.9-6.32C34.12 36.5 25 36.46 25 36.46z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.15S16.29 37 13.38 38.8c-.37.23-.7.84-.96 1.4.26-.34.5-.62.89-.86 2.56-1.56 11.69-1.6 11.69-1.6s9.13.04 11.7 1.61c.38.24.58.54.85.87a3 3 0 0 0-1.15-1.6C33.65 37.15 25 37.16 25 37.16z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.KING to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M27.67 15.22v-3.54h4.44V7.25h-4.93V3.36H22.8v3.9h-4.93v4.42h4.44v3.55",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M26.42 14.21c.72 0 1.3.63 1.3 1.4s-.58 1.4-1.3 1.4h1.97c.72 0 1.3-.63 1.3-1.4s-.58-1.4-1.3-1.4z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M21.63 14.84c-.4 0-.72.35-.72.78 0 .42.32.77.72.77h.88c-.4 0-.73-.35-.73-.78 0-.42.32-.77.72-.77z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M33.63 36.99s7.78-13.32 6.62-15.92c-1.17-2.6-8.48-4.5-15.25-4.5s-14.08 1.9-15.25 4.5c-1.16 2.6 6.61 15.92 6.61 15.92z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M25 16.58c15.93 2.62 12.57 9.35 6.64 22.54l2.02-1.73s7.75-13.72 6.59-16.32c-1.55-2.83-7.5-4.16-15.25-4.5z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M23.77 17.3c-3.9-.19-14.63 1.8-13.5 5.01.8 3.73 2.75 7.25 4.5 10.5-5.69-10.33-5.94-13.77 9-15.52zM23.39 4l-.02 3.3h.55l.02-3.3zm-4.93 3.87v3.2h.77v-3.2zm4.41 3.21.03 2.49h.52l-.03-2.49z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M26.19 3.36v3.9h.99v-3.9zm4.44 3.9v4.94h1.48V7.25zm-4.44 4.42v2.5h1.48v-2.5z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.46s-9.13.04-11.7 1.62c-1.72 1.06-2.13 3.65-1.9 6.32h27.2c.23-2.67-.18-5.26-1.9-6.32C34.12 36.5 25 36.46 25 36.46z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.15S16.29 37 13.38 38.8c-.37.23-.7.84-.96 1.4.26-.34.5-.62.89-.86C15.87 37.78 25 37.73 25 37.73s9.13.05 11.7 1.62c.38.24.58.54.85.87a3 3 0 0 0-1.15-1.6C33.65 37.15 25 37.16 25 37.16z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.KNIGHT to PieceVector(
+            left = -1.5f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25.192 23.015c-.1654 6.9672-11.758 5.2189-11.516 18.104l22.86.1184c-2.094-6.442 9.69-25.16-11.931-32.258v-.0001s-2.4381-2.601-5.9655-2.8237l.2227 3.5347-4.5583 4.5816c-2.6294 3.1455-8.7347 8.3784-7.7513 9.6111 3.1158 5.3041 6.3306 4.4316 6.3306 4.4316 4.2418-4.5433 5.8193-2.0894 12.309-5.2997z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M19.32 14.694c-.7757.8609-.6902 1.1156-.8137 2.1503.8055.1232 1.5069.2398 2.2486.0656 2.3809-1.262.075-3.4026-1.4347-2.2162z",
+                    opacity = 0.35f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M9.1916 22.166c-.8496.4078-.9984.9608-1.0565 1.4754.7288.4181 1.8765-.1255 2.0412-1.4316l-.9846-.044z",
+                    opacity = 0.30f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M8.1905 25.15s.6525 1.1374-1.1019-1.641c.6594-1.9774 8.263-9.0796 12.438-13.534l-.1836-3.0857s1.0689 1.6901 1.2475 3.468c-4.3898 4.39-12.22 10.833-12.824 13.213.023.6738.24 1.0278.4231 1.5797z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M13.26 28.257c2.0291-3.3367 8.3914-3.2239 11.932-5.2424.3228.1024.1304 1.3697.2398 1.23.8476-1.0903 2.9259-3.279.8684-6.8743.5214 5.9575-13.718 5.5912-15.89 10.305-.2005.4355 2.1818.7932 2.85.5818z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25.8 23.781c-1.0131 5.8132-9.5449 6.1169-10.988 12.641 2.8332-6.4058 10.762-5.7136 10.988-12.641",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M18.64 6.1556s3.051.738 4.9045 3.9825c20.499 7.1536 7.6413 27.937 5.7883 31.073l7.2034.026c-1.9871-3.2431 9.5482-25.597-11.931-32.258-1.7757-1.0691-2.7677-2.6092-5.9655-2.8238z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.457s-9.1309.048-11.691 1.6192c-1.7273 1.0602-2.1348 3.6514-1.8998 6.3237h27.182c.235-2.6723-.1725-5.2636-1.8999-6.3237-2.5597-1.5711-11.691-1.6192-11.691-1.6192z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.147s-8.7121-.1373-11.624 1.6658c-.3698.2291-.6992.8394-.9536 1.3902.2608-.3313.5022-.613.8867-.849 2.5598-1.5711 11.691-1.6191 11.691-1.6191s9.1318.048 11.692 1.6191c.391.24.5924.5316.8556.8701.026-.076-.4084-1.1578-1.1438-1.5962-2.7554-1.492-11.403-1.4808-11.403-1.4808z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.PAWN to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M21.503 27.594h6.994M19 17.508a6.35 6.35 0 0 0 1.966 4.587l-3.65 2.1.43 3.399h4.306c-.794 3.559-2.755 7.33-5.062 8.617s-5.3 3.097-4.843 8.189h25.706c.457-5.092-2.535-6.902-4.842-8.189-2.307-1.286-4.268-5.058-5.062-8.617h4.306l.43-3.4-3.65-2.099a6.352 6.352 0 0 0 1.966-4.587c0-3.367-2.628-5.912-6-5.912-3.373 0-6.002 2.545-6.001 5.912z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M24.962 11.537c1.17-.459 9.527 5.906.647 10.773l4.512 2.1-.562 3.125h2.659l.428-3.399-3.65-2.1c1.253-1.2 1.962-2.58 1.964-4.312-.468-5.416-5.998-6.186-5.998-6.186zm-2.949 15.998c4.503 7.934 9.47 9.994 13.074 9.965l-2.115-1.347c-2.075-1.49-4.732-4.858-5.062-8.618z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "m21.983 22.213-1.647 2.347-2.356-.014 4.013-2.324zm2.324-9.946c-2.542.138-5.73 3.173-4.385 6.918l.199.643c-.33-3.489 2.127-7.116 4.186-7.561m-6.444 25.358c-3.984 2.305-5.117 6.14-5.117 6.14-.01 0-.548-4.175 3.956-6.654s4.822-6.15 5.86-8.893c-.636 3.704-.715 7.102-4.699 9.407",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.QUEEN to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M24.959 5.094a2.958 3.316 90 0 0-3.316 2.958 2.958 3.316 90 0 0 3.316 2.959 2.958 3.316 90 0 0 3.316-2.959 2.958 3.316 90 0 0-3.316-2.958",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M24.836 5.732c-.376-.21-3.724.806-2.185 3.576-.235-1.545.438-3.203 2.185-3.576",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M24.959 11.011c-6.507 0-9.595 5.884-9.595 10.358h19.263c0-4.474-3.16-10.358-9.668-10.358",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M18.161 14.977c1.042-1.478 2.92-3.22 6.84-3.38-.31.277-4.788 1.138-6.84 3.38",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M24.836 5.007s.046.238 0 0c2.48 1.129 2.05 3.847.817 5.547 7.354 3.803 2.213 8.669 2.212 8.668h2.701c1.762 1.287 7.209-2.741-3.835-8.67 3.528-3.115.097-5.606-1.895-5.546z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 15.225c-1.971 0-2.348 2.65-4.137 2.86-1.82.213-3.381-2.312-5.25-1.737-1.495.46-.778 2.6-1.805 3.175-1.402.785-3.185-1.832-5.29-.298 6.838 8.829 8.085 12.377 7.983 18.819h16.998c-.103-6.443 1.144-9.99 7.983-18.82-2.106-1.533-3.889 1.084-5.29.3-1.027-.576-.311-2.716-1.806-3.176-1.868-.575-3.429 1.95-5.25 1.736-1.789-.21-2.166-2.86-4.137-2.86z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M9.895 19.34c-.136-.01-.331.056-.458.085 3.081 4.1 6.575 9.537 7.099 12.417-1.407-4.933-3.267-9.562-6.14-12.472z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M39.974 18.735c-9.485 10.003-9.924 17.985-16.941 19.31h10.476c-.103-6.443 1.145-9.99 7.983-18.819 0 0-.688-.756-1.518-.491",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M14.912 18.945c.203-.088 1.184-1.808 1.98-1.95-1.42-.346-1.618-.046-1.98 1.95m7.599-1.069c.953-.847 1.633-2.655 3.238-1.845-.798-.23-2.215 1.04-3.238 1.845m8.609.257c.21.07 2.176-1.642 2.862-1.218 0 0-1.43 1.12-2.862 1.218",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.457s-9.13.048-11.691 1.62c-1.727 1.06-2.135 3.65-1.9 6.323h27.182c.235-2.672-.172-5.264-1.9-6.324-2.56-1.571-11.69-1.62-11.69-1.62z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.147s-8.712-.137-11.624 1.666c-.37.229-.7.84-.954 1.39.261-.331.502-.613.887-.849C15.869 37.783 25 37.734 25 37.734s9.132.049 11.692 1.62c.391.24.593.532.856.87.026-.076-.409-1.158-1.144-1.596C33.648 37.136 25 37.147 25 37.147",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+        ChessPieceRole.ROOK to PieceVector(
+            left = 0.0f, top = 0.0f, size = 50.0f,
+            paths = listOf(
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M17.93 20.41c4.9-.74 9.58-.57 14.14 0M14.18 9.66c-1.06 8.77 1.1 10.68 3.75 10.75l-3.31 18.16h20.76l-3.31-18.16c2.64-.07 4.8-1.98 3.75-10.75l-3.61-.53-1.07 3.65-3.15-.1-.52-3.76h-4.94L22 12.68l-3.15.1-1.07-3.65z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M17.93 20.41c6.83 0 13.12.41 14.95 16.58l2.32.38-3.13-16.43c-.03-.3-6.09-1.82-14.14-.53",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "m14.78 10.22 2.27-.29c-1.91.32-2.3 5.3-2.3 5.3-.25-.18-.2-4.9.03-5.01m10.5-.67c-1.65 0-2.52 2.75-2.52 2.75l.33-2.73zm7.4.27.92.11c-.78.5-1.59 2-1.59 2zm-14.2 11.14 2.61-.29c-2.62.3-4.89 13.11-4.89 13.11z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.SHADE,
+                    pathData = "M34.01 9.4c.36 6.36-1.95 10.6-8.04 10.53l4.78.57c7.52.3 5.1-10.8 5.07-10.84z",
+                    opacity = 0.15f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+                PieceVectorPath(PiecePathKind.BASE,
+                    pathData = "M25 36.46s-9.13.04-11.7 1.62c-1.72 1.06-2.13 3.65-1.9 6.32h27.2c.23-2.67-.18-5.26-1.9-6.32C34.12 36.5 25 36.46 25 36.46z",
+                    opacity = 1.00f, strokeWidth = 1.2f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Round,
+                ),
+                PieceVectorPath(PiecePathKind.HIGHLIGHT,
+                    pathData = "M25 37.15S16.29 37 13.38 38.8c-.37.23-.7.84-.96 1.4.26-.34.5-.62.89-.86C15.87 37.78 25 37.73 25 37.73s9.13.05 11.7 1.62c.38.24.58.53.85.87a3 3 0 0 0-1.15-1.6C33.65 37.15 25 37.16 25 37.16z",
+                    opacity = 1.00f, strokeWidth = 0.0f,
+                    cap = StrokeCap.Butt, join = StrokeJoin.Miter,
+                ),
+            ),
+        ),
+    )
 }
 
-private fun tint(base: Color, accent: Color, amount: Float): Color =
-    lerp(base, accent, amount.coerceIn(0f, 1f))
 
 @Composable
 fun ChessPieceArt(
     piece: ChessPieceModel,
-    style: PieceStyle,
     modifier: Modifier = Modifier,
     fillOverride: Color? = null,
 ) {
-    val path = remember(piece.role) { PiecePaths.path(piece.role) }
-    val paint = piecePaint(piece, style)
-    val fill = fillOverride ?: paint.fill
+    val vector = StauntyPieceVectors.pieces.getValue(piece.role)
+    val paths = remember(piece.role) {
+        vector.paths.map { it to PathParser().parsePathString(it.pathData).toPath() }
+    }
+    val board = LocalBoardColors.current
+    val isWhite = piece.side == ChessSide.WHITE
+    val base = fillOverride ?: if (isWhite) board.whitePieceFill else board.blackPieceFill
+    val outline = if (isWhite) board.pieceOutline else board.blackPieceOutline
+    val highlight = lerp(base, Color.White, if (isWhite) 0.72f else 0.5f)
+    val shade = lerp(base, Color.Black, 0.62f)
+
     Canvas(modifier = modifier) {
-        val scale = size.minDimension / PiecePaths.VIEW_BOX
+        val scale = size.minDimension / vector.size
+        val originX = (size.width - vector.size * scale) / 2f - vector.left * scale
+        val originY = (size.height - vector.size * scale) / 2f - vector.top * scale
         withTransform({
-            translate(left = (size.width - PiecePaths.VIEW_BOX * scale) / 2f)
+            translate(left = originX, top = originY)
             scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
         }) {
-            if (paint.shadow != null) {
-                withTransform({ translate(left = 0.7f, top = 0.7f) }) {
-                    drawPath(path = path, color = paint.shadow, style = androidx.compose.ui.graphics.drawscope.Fill)
+            paths.forEach { (spec, path) ->
+                when (spec.kind) {
+                    PiecePathKind.BASE -> {
+                        drawPath(path = path, color = base)
+                        if (spec.strokeWidth > 0f) {
+                            drawPath(
+                                path = path,
+                                color = outline,
+                                alpha = spec.opacity,
+                                style = Stroke(
+                                    width = spec.strokeWidth,
+                                    cap = spec.cap,
+                                    join = spec.join,
+                                ),
+                            )
+                        }
+                    }
+
+                    PiecePathKind.HIGHLIGHT ->
+                        drawPath(path = path, color = highlight, alpha = spec.opacity)
+
+                    PiecePathKind.SHADE ->
+                        drawPath(path = path, color = shade, alpha = spec.opacity)
                 }
             }
-            drawPath(path = path, color = fill, style = androidx.compose.ui.graphics.drawscope.Fill)
-            drawPath(
-                path = path,
-                color = paint.outline,
-                style = Stroke(
-                    width = paint.strokeWidth,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
-            )
         }
     }
 }
