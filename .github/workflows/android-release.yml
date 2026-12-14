@@ -266,13 +266,13 @@ jobs:
             exit 1
           fi
           mkdir -p "${{ runner.temp }}/release-assets"
-          cp "$RELEASE_APK" "${{ runner.temp }}/release-assets/Release"
+          cp "$RELEASE_APK" "${{ runner.temp }}/release-assets/lokeachess-release.apk"
 
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Release
-          path: ${{ runner.temp }}/release-assets/Release
+          name: Lokeachess-Release-APK
+          path: ${{ runner.temp }}/release-assets/lokeachess-release.apk
           if-no-files-found: error
 
       - name: Attach signed APK to GitHub Release
@@ -281,7 +281,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          ASSET="${{ runner.temp }}/release-assets/Release"
+          ASSET="${{ runner.temp }}/release-assets/lokeachess-release.apk"
           CREATE_ARGS=()
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
