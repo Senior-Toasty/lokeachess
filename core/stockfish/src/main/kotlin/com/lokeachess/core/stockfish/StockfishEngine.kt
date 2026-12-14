@@ -1,6 +1,7 @@
 package com.lokeachess.core.stockfish
 
 import android.os.Build
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -77,10 +78,22 @@ interface StockfishTransportFactory {
 
 class ProcessBuilderStockfishTransportFactory : StockfishTransportFactory {
     override fun open(executablePath: String): StockfishTransport {
-        val process = ProcessBuilder(executablePath)
-            .redirectErrorStream(true)
-            .start()
-        return OsProcessStockfishTransport(process)
+        Log.d(TAG, "Starting Stockfish process: $executablePath")
+        val process = try {
+            ProcessBuilder(executablePath)
+                .redirectErrorStream(true)
+                .start()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to start Stockfish process: $executablePath", t)
+            throw t
+        }
+        val transport = OsProcessStockfishTransport(process)
+        Log.d(TAG, "Stockfish process started: alive=${transport.isAlive}")
+        return transport
+    }
+
+    private companion object {
+        const val TAG = "StockfishEngine"
     }
 }
 
@@ -129,7 +142,7 @@ class ProcessStockfishEngine(
     private val binaryLocator: StockfishBinaryLocator,
     private val transportFactory: StockfishTransportFactory = ProcessBuilderStockfishTransportFactory(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val handshakeTimeoutMs: Long = 5_000L,
+    private val handshakeTimeoutMs: Long = 30_000L,
     private val stopGraceTimeoutMs: Long = 1_500L,
 ) : StockfishEngine {
 
@@ -160,12 +173,17 @@ class ProcessStockfishEngine(
     override suspend fun initialize(config: EngineConfiguration): Result<EngineInfo> =
         withContext(ioDispatcher) {
             sessionMutex.withLock {
+                val binaryFile = binaryLocator.locateExecutable(config).getOrElse { err ->
+                    _lifecycleState.value = EngineLifecycleState.FAILED
+                    return@withLock Result.failure(err)
+                }
+
                 val existing = activeTransport.get()
                 val existingInfo = activeInfo
                 if (existing != null && existing.isAlive && existingInfo != null &&
                     _lifecycleState.value == EngineLifecycleState.READY
                 ) {
-                    if (existingInfo.isFairyStockfish != config.requiresFairyStockfish) {
+                    if (existingInfo.binaryPath != binaryFile.absolutePath) {
                         resetClosedTransportLocked()
                     } else {
                         val reconfigResult = runCatching {
@@ -180,11 +198,6 @@ class ProcessStockfishEngine(
 
                 closeTransportLocked(sendQuit = false)
                 _lifecycleState.value = EngineLifecycleState.INITIALIZING
-
-                val binaryFile = binaryLocator.locateExecutable(config).getOrElse { err ->
-                    _lifecycleState.value = EngineLifecycleState.FAILED
-                    return@withLock Result.failure(err)
-                }
 
                 val transport = try {
                     transportFactory.open(binaryFile.absolutePath)
@@ -351,12 +364,20 @@ class ProcessStockfishEngine(
                 handleTransportFailureLocked(t)
                 return@withLock Result.failure(toStockfishError(t))
             }
-            val limits = config.toSearchLimits(
-                whiteTimeMs = clockWhiteMs,
-                blackTimeMs = clockBlackMs,
-                whiteIncrementMs = clockWhiteIncMs,
-                blackIncrementMs = clockBlackIncMs,
-            )
+            val limits = try {
+                config.toSearchLimits(
+                    whiteTimeMs = clockWhiteMs,
+                    blackTimeMs = clockBlackMs,
+                    whiteIncrementMs = clockWhiteIncMs,
+                    blackIncrementMs = clockBlackIncMs,
+                )
+            } catch (t: Throwable) {
+                return@withLock Result.failure(
+                    StockfishError.InvalidResponse(
+                        t.message ?: "Invalid engine search configuration",
+                    ),
+                )
+            }
             executeSearchLocked(transport, fen, movesUci, limits)
         }
     }
@@ -771,11 +792,11 @@ class ProcessStockfishEngine(
     private fun computeReadTimeoutMs(limits: EngineSearchLimits): Long {
         val explicitMoveMs = limits.moveTimeMs
         if (explicitMoveMs != null) {
-            return (explicitMoveMs + 10_000L).coerceAtLeast(15_000L)
+            return (explicitMoveMs + 30_000L).coerceAtLeast(30_000L)
         }
         val maxClockMs = listOfNotNull(limits.whiteTimeMs, limits.blackTimeMs).maxOrNull()
         if (maxClockMs != null) {
-            return (maxClockMs + 15_000L).coerceAtLeast(15_000L)
+            return (maxClockMs + 30_000L).coerceAtLeast(30_000L)
         }
         return 120_000L
     }

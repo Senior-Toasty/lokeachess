@@ -196,6 +196,43 @@ class ProcessStockfishEngineTest {
     }
 
     @Test
+    fun lowDifficultyMultiPvConfigsSearchWithoutThrowing() = runTest {
+        val exe = createDummyExecutable()
+        lateinit var transport: ScriptedTransport
+        val engine = ProcessStockfishEngine(
+            binaryLocator = ExplicitStockfishBinaryLocator(exe),
+            transportFactory = object : StockfishTransportFactory {
+                override fun open(executablePath: String): StockfishTransport {
+                    transport = ScriptedTransport { cmd, t ->
+                        when {
+                            cmd == "uci" -> t.emit(
+                                "id name Fairy-Stockfish 141226",
+                                "id author the Stockfish developers",
+                                "option name Skill Level type spin default 20 min -20 max 20",
+                                "option name MultiPV type spin default 1 min 1 max 500",
+                                "uciok",
+                            )
+                            cmd == "isready" -> t.emit("readyok")
+                            cmd.startsWith("go ") -> t.emit("bestmove e2e4")
+                        }
+                    }
+                    return transport
+                }
+            },
+        )
+
+        val config = DifficultyLevel.LEVEL_1.engineConfig(maxThreads = 1)
+        engine.initialize(config).getOrThrow()
+        assertTrue(transport.sentCommands.contains("setoption name MultiPV value 10"))
+        val result = engine.findBestMove(
+            fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            config = config,
+        )
+        assertTrue(result.isSuccess)
+        engine.shutdown()
+    }
+
+    @Test
     fun initializeRestartsTheProcessWhenSwitchingBetweenOfficialAndFairyBinaries() = runTest {
         val official = tempFolder.newFile("libstockfish.so").apply {
             writeText("#!/bin/sh\nexit 0\n")
@@ -246,6 +283,43 @@ class ProcessStockfishEngineTest {
             listOf(official.absolutePath, fairy.absolutePath, official.absolutePath),
             openedPaths,
         )
+    }
+
+    @Test
+    fun initializeReusesFairyFallbackForStandardConfigsWithoutRestarting() = runTest {
+        val fairy = tempFolder.newFile("libfairy_stockfish.so").apply {
+            writeText("#!/bin/sh\nexit 0\n")
+            assertTrue(setExecutable(true))
+        }
+        val openedPaths = mutableListOf<String>()
+        val factory = object : StockfishTransportFactory {
+            override fun open(executablePath: String): StockfishTransport {
+                openedPaths += executablePath
+                return ScriptedTransport { cmd, t ->
+                    when (cmd) {
+                        "uci" -> t.emit(
+                            "id name Fairy-Stockfish 141226",
+                            "id author the Stockfish developers",
+                            "option name Skill Level type spin default 20 min -20 max 20",
+                            "option name MultiPV type spin default 1 min 1 max 10",
+                            "uciok",
+                        )
+                        "isready" -> t.emit("readyok")
+                    }
+                }
+            }
+        }
+        val engine = ProcessStockfishEngine(
+            binaryLocator = ExplicitStockfishBinaryLocator(fairy),
+            transportFactory = factory,
+        )
+
+        val fairyInfo = engine.initialize(DifficultyLevel.LEVEL_1.engineConfig(1)).getOrThrow()
+        val standardInfo = engine.initialize(DifficultyLevel.LEVEL_4.engineConfig(1)).getOrThrow()
+
+        assertEquals("Fairy-Stockfish 141226", fairyInfo.name)
+        assertEquals("Fairy-Stockfish 141226", standardInfo.name)
+        assertEquals(listOf(fairy.absolutePath), openedPaths)
     }
 
     @Test

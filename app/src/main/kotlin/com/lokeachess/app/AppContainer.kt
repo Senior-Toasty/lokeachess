@@ -17,11 +17,13 @@ import com.lokeachess.core.database.catalog.SqlitePuzzleCatalog
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.createChessCoreGateway
 import com.lokeachess.core.stockfish.AndroidStockfishBinaryLocator
+import com.lokeachess.core.stockfish.EngineConfiguration
 import com.lokeachess.core.stockfish.ProcessStockfishEngine
 import com.lokeachess.core.stockfish.StockfishEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency container for application-scoped backend services.
@@ -58,6 +60,9 @@ class AppContainer(
 
     init {
         chessGameEngine.startClockTicker(applicationScope)
+        // Engine startup is slow on cold process start; warm it in the
+        // background so the first computer move does not wait for the handshake.
+        applicationScope.launch { stockfishEngine.initialize(EngineConfiguration.CASUAL) }
     }
 
     val themePreferences: ThemePreferencesRepository = ThemePreferencesRepository(applicationContext)

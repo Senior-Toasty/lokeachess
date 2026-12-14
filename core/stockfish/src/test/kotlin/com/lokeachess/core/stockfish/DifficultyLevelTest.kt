@@ -42,6 +42,14 @@ class DifficultyLevelTest {
     }
 
     @Test
+    fun allDifficultyLevelsProduceValidSearchLimits() {
+        DifficultyLevel.entries.forEach { level ->
+            val limits = level.engineConfig(maxThreads = 2).toSearchLimits()
+            assertEquals(level.multiPv, limits.multiPv)
+        }
+    }
+
+    @Test
     fun lowLevelsRequireFairyStockfishAndDefaultIsLevelFour() {
         assertTrue(DifficultyLevel.LEVEL_1.engineConfig(maxThreads = 2).requiresFairyStockfish)
         assertTrue(DifficultyLevel.LEVEL_2.engineConfig(maxThreads = 2).requiresFairyStockfish)

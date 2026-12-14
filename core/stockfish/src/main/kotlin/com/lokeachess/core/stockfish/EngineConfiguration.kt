@@ -141,7 +141,7 @@ data class EngineSearchLimits(
         require(depth == null || depth in 1..64) { "depth must be in 1..64" }
         require(moveTimeMs == null || moveTimeMs in 10L..300_000L) { "moveTimeMs must be in 10..300000" }
         require(nodes == null || nodes > 0L) { "nodes must be positive" }
-        require(multiPv in 1..5) { "multiPv must be in 1..5" }
+        require(multiPv in 1..10) { "multiPv must be in 1..10" }
         require(depth != null || moveTimeMs != null || nodes != null || whiteTimeMs != null || blackTimeMs != null) {
             "At least one search limit (depth, moveTimeMs, nodes, or clock times) is required"
         }

@@ -23,11 +23,19 @@ class AndroidStockfishBinaryLocator(
             )
         }
         val fileName = libraryFilename(config)
-        val executable = File(nativeLibDir, fileName)
-        if (!executable.isFile) {
+        val preferred = File(nativeLibDir, libraryFilename(config))
+        val fallback = File(nativeLibDir, FAIRY_STOCKFISH_LIBRARY_FILENAME)
+        val executable = when {
+            preferred.isFile -> preferred
+            // Fairy-Stockfish also plays standard chess, so a missing official
+            // binary should not break computer play for levels 3-12.
+            fallback.isFile -> fallback
+            else -> null
+        }
+        if (executable == null) {
             return Result.failure(
                 StockfishError.BinaryNotFound(
-                    "Engine binary not found at ${executable.absolutePath}. " +
+                    "Engine binary not found at ${preferred.absolutePath}. " +
                         "Ensure the Android Stockfish build scripts packaged $fileName.",
                 ),
             )
