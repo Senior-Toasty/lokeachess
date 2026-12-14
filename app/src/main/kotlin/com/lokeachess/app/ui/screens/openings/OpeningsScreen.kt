@@ -190,6 +190,38 @@ fun OpeningsScreen(
                         style = LokeType.MonoSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val localOpening = state.localOpening
+                    if (localOpening != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Bundled book · ${localOpening.uciMoves.size} moves",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "${state.localContinuations.size} continuations",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = localOpening.pgn,
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (state.lineUci.isNotEmpty()) {
+                        Text(
+                            text = "Not in the bundled opening catalog.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
