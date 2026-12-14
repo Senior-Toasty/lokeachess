@@ -90,9 +90,7 @@ fun OpeningsScreen(
         BoardArrow(
             from = it.take(2),
             to = it.substring(2, 4),
-            color = MaterialTheme.colorScheme.tertiary,
-            widthDp = 3f,
-            alpha = 0.9f,
+            color = com.lokeachess.app.ui.components.LichessShapeColors.Green,
         )
     }
 

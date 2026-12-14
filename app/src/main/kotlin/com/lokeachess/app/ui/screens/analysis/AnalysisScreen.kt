@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.ui.components.BoardArrow
 import com.lokeachess.app.ui.components.BoardCircle
+import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.ClassificationBadge
 import com.lokeachess.app.ui.components.EvaluationBar
@@ -82,7 +83,6 @@ fun AnalysisScreen(
     var drawMode by remember { mutableStateOf(false) }
     var userArrows by remember { mutableStateOf<List<BoardArrow>>(emptyList()) }
     var userCircles by remember { mutableStateOf<List<BoardCircle>>(emptyList()) }
-    val annotationColor = MaterialTheme.colorScheme.tertiary
     val lastPly = state.moveCount
 
     LaunchedEffect(state.viewingPly) {
@@ -208,17 +208,13 @@ fun AnalysisScreen(
                             userArrows = userArrows + BoardArrow(
                                 from = from,
                                 to = to,
-                                color = annotationColor,
-                                widthDp = 3f,
-                                alpha = 0.9f,
+                                color = LichessShapeColors.next(userArrows.size + userCircles.size),
                             )
                         },
                         onDrawCircle = { square ->
                             userCircles = userCircles + BoardCircle(
                                 square = square,
-                                color = annotationColor,
-                                widthDp = 3f,
-                                alpha = 0.9f,
+                                color = LichessShapeColors.next(userArrows.size + userCircles.size),
                             )
                         },
                         modifier = Modifier.weight(1f),

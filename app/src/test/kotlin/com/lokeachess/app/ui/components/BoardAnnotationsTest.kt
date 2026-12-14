@@ -20,11 +20,22 @@ class BoardAnnotationsTest {
     }
 
     @Test
-    fun arrowStartsAndEndsAtSquareCenters() {
+    fun arrowStartsAfterOneThirdSquareAndHeadEndsAtCentre() {
         val geometry = BoardGeometry.arrowGeometry("e2", "e4", flipped = false, boardSize = 800f)!!
-        assertEquals(BoardGeometry.squareCenter("e2", false, 800f)!!, geometry.start)
-        assertEquals(BoardGeometry.squareCenter("e4", false, 800f)!!, geometry.end)
-        assertEquals(geometry.end, geometry.head.first())
+        val from = BoardGeometry.squareCenter("e2", false, 800f)!!
+        val to = BoardGeometry.squareCenter("e4", false, 800f)!!
+        assertEquals(from.x, geometry.start.x, 0.001f)
+        assertEquals(from.y - 100f / 3f, geometry.start.y, 0.001f)
+        assertEquals(to, geometry.head.first())
+        assertTrue(geometry.end.y < geometry.start.y)
+        assertEquals(25f, geometry.width, 0.001f)
+    }
+
+    @Test
+    fun lichessShapesUseQuarterSquareShaftAndSixteenthCircleStroke() {
+        val geometry = BoardGeometry.arrowGeometry("a1", "h8", flipped = true, boardSize = 800f, scale = 0.5f)!!
+        assertEquals(12.5f, geometry.width, 0.001f)
+        assertTrue(geometry.head.size == 3)
     }
 
     @Test
@@ -56,6 +67,6 @@ class BoardAnnotationsTest {
     @Test
     fun flippedArrowEndsAtFlippedCentre() {
         val geometry = BoardGeometry.arrowGeometry("e2", "e4", flipped = true, boardSize = 800f)!!
-        assertEquals(BoardGeometry.squareCenter("e4", true, 800f)!!, geometry.end)
+        assertEquals(BoardGeometry.squareCenter("e4", true, 800f)!!, geometry.head.first())
     }
 }

@@ -1,9 +1,9 @@
 package com.lokeachess.app.ui.screens.analysis
 
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokeachess.app.ui.components.BoardArrow
+import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.formatEvaluation
 import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.app.ui.components.whiteEvaluationFraction
@@ -323,9 +323,9 @@ class AnalysisViewModel(
             BoardArrow(
                 from = variation.moveUci.take(2),
                 to = variation.moveUci.substring(2, 4),
-                color = if (primary) Color(0xFF3B82F6) else Color(0xFF60A5FA),
-                widthDp = if (primary) 3.5f else 2.5f,
-                alpha = if (primary) 0.78f else (0.46f - index * 0.08f).coerceAtLeast(0.18f),
+                color = LichessShapeColors.Blue,
+                scale = if (primary) 1f else 0.72f,
+                alpha = if (primary) 0.67f else (0.48f - index * 0.08f).coerceAtLeast(0.18f),
             )
         }
     }
