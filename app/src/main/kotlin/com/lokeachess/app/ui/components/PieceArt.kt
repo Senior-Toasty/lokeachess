@@ -54,6 +54,8 @@ data class PiecePaint(
 /**
  * Every piece style is tinted from the active Material theme so the board stays
  * visually part of the selected palette instead of looking like a separate skin.
+ * Side colours stay anchored to light/dark board bases so themes can never invert
+ * white and black pieces.
  */
 @Composable
 fun piecePaint(piece: ChessPieceModel, style: PieceStyle): PiecePaint {
@@ -62,10 +64,18 @@ fun piecePaint(piece: ChessPieceModel, style: PieceStyle): PiecePaint {
     val isWhite = piece.side == ChessSide.WHITE
     val primary = scheme.primary
     val secondary = scheme.secondary
+    val lightFill = board.whitePieceFill
+    val darkFill = board.blackPieceFill
+    val lightOutline = board.pieceOutline
+    val darkOutline = board.blackPieceOutline
     return when (style) {
         PieceStyle.MINIMAL -> PiecePaint(
-            fill = if (isWhite) board.whitePieceFill else board.blackPieceFill,
-            outline = if (isWhite) primary else secondary,
+            fill = if (isWhite) lightFill else darkFill,
+            outline = if (isWhite) {
+                tint(lightOutline, primary, 0.3f)
+            } else {
+                tint(darkOutline, secondary, 0.3f)
+            },
             strokeWidth = 1.25f,
             shadow = null,
         )
@@ -87,35 +97,51 @@ fun piecePaint(piece: ChessPieceModel, style: PieceStyle): PiecePaint {
 
         PieceStyle.PLAYFUL_NEO -> PiecePaint(
             fill = if (isWhite) {
-                tint(scheme.surface, primary, 0.16f)
+                tint(lightFill, primary, 0.22f)
             } else {
-                tint(scheme.onSurface, secondary, 0.24f)
+                tint(darkFill, secondary, 0.3f)
             },
-            outline = if (isWhite) primary else secondary,
+            outline = if (isWhite) {
+                tint(lightOutline, primary, 0.4f)
+            } else {
+                tint(darkOutline, secondary, 0.4f)
+            },
             strokeWidth = 1.9f,
             shadow = null,
         )
 
         PieceStyle.TOURNAMENT -> PiecePaint(
             fill = if (isWhite) {
-                tint(scheme.surfaceContainerLowest, primary, 0.08f)
+                tint(lightFill, primary, 0.1f)
             } else {
-                tint(scheme.onSurface, primary, 0.14f)
+                tint(darkFill, primary, 0.18f)
             },
-            outline = if (isWhite) scheme.onSurface else scheme.surface,
+            outline = if (isWhite) {
+                tint(lightOutline, primary, 0.28f)
+            } else {
+                tint(darkOutline, secondary, 0.28f)
+            },
             strokeWidth = 1.1f,
             shadow = Color(0x22000000),
         )
 
         PieceStyle.SLATE -> PiecePaint(
-            fill = if (isWhite) scheme.surfaceContainerHigh else scheme.onSurfaceVariant,
-            outline = if (isWhite) scheme.outline else scheme.outlineVariant,
+            fill = if (isWhite) {
+                tint(lightFill, primary, 0.12f)
+            } else {
+                tint(darkFill, secondary, 0.16f)
+            },
+            outline = if (isWhite) {
+                tint(lightOutline, primary, 0.35f)
+            } else {
+                tint(darkOutline, secondary, 0.35f)
+            },
             strokeWidth = 1.0f,
             shadow = null,
         )
 
         PieceStyle.HIGH_CONTRAST -> PiecePaint(
-            fill = if (isWhite) tint(Color.White, primary, 0.06f) else tint(Color.Black, secondary, 0.12f),
+            fill = if (isWhite) Color.White else Color.Black,
             outline = if (isWhite) Color.Black else Color.White,
             strokeWidth = 2.4f,
             shadow = null,
