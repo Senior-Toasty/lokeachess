@@ -17,3 +17,10 @@ third_party/stockfish/src/nnue/*.o
 third_party/stockfish/src/nnue/features/*.o
 third_party/stockfish/src/.depend
 third_party/stockfish/src/stockfish
+third_party/fairy-stockfish/src/*.nnue
+third_party/fairy-stockfish/src/*.o
+third_party/fairy-stockfish/src/syzygy/*.o
+third_party/fairy-stockfish/src/nnue/*.o
+third_party/fairy-stockfish/src/nnue/features/*.o
+third_party/fairy-stockfish/src/.depend
+third_party/fairy-stockfish/src/stockfish
