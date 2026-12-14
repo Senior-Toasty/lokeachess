@@ -7,6 +7,7 @@ import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.formatEvaluation
 import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.app.ui.components.whiteEvaluationFraction
+import com.lokeachess.core.chess.analysis.EngineVariationEvaluation
 import com.lokeachess.core.chess.analysis.MoveClassification
 import com.lokeachess.core.chess.analysis.PositionEvaluation
 import com.lokeachess.core.chess.catalog.OpeningCatalog
@@ -16,6 +17,8 @@ import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.stockfish.EngineConfiguration
+import com.lokeachess.core.stockfish.EngineScore
+import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.StockfishEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -240,6 +243,96 @@ class AnalysisViewModel(
                 _state.update {
                     it.copy(
                         isReviewing = false,
+                        isAnalyzing = false,
+                        engineMessage = "Stockfish unavailable: ${t.message ?: "search failed"}",
+                    )
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    stockfishEngine.cancelSearch()
+                }
+            }
+        }
+    }
+
+    fun analyzeCurrentPosition() {
+        val current = _state.value
+        val position = current.position ?: return
+        if (current.isReviewing) return
+        analysisJob?.cancel()
+        analysisJob = viewModelScope.launch {
+            _state.update { it.copy(isAnalyzing = true, engineMessage = null, errorMessage = null) }
+            try {
+                if (!engineInitialized) {
+                    stockfishEngine.initialize(EngineConfiguration.ANALYSIS_DEFAULT).onFailure { error ->
+                        _state.update {
+                            it.copy(
+                                isAnalyzing = false,
+                                engineMessage = "Stockfish unavailable: ${error.message ?: "not installed"}",
+                            )
+                        }
+                        return@launch
+                    }
+                    engineInitialized = true
+                }
+                val result = stockfishEngine.analyzePosition(
+                    fen = position.fen,
+                    limits = EngineSearchLimits(depth = 18, multiPv = 3),
+                ).getOrElse { error ->
+                    _state.update {
+                        it.copy(
+                            isAnalyzing = false,
+                            engineMessage = "Stockfish unavailable: ${error.message ?: "search failed"}",
+                        )
+                    }
+                    return@launch
+                }
+                val variations = result.variations
+                    .sortedBy { it.multiPvIndex }
+                    .mapNotNull { variation ->
+                        val move = variation.pvMovesUci.firstOrNull()?.takeIf { it.length >= 4 }
+                            ?: return@mapNotNull null
+                        EngineVariationEvaluation(
+                            moveUci = move,
+                            score = variation.score,
+                            depth = variation.depth,
+                            pvMovesUci = variation.pvMovesUci,
+                        )
+                    }
+                val primary = result.primaryVariation
+                val evaluation = PositionEvaluation(
+                    score = primary?.score ?: EngineScore.Centipawns(0),
+                    bestMoveUci = result.bestMoveUci.takeUnless { it.isBlank() || it == "(none)" },
+                    variations = variations,
+                    depth = primary?.depth,
+                )
+                val sideToMoveIsWhite = position.turn == ChessSide.WHITE
+                val pvSan = variations.firstOrNull()?.pvMovesUci?.take(8)?.let { pv ->
+                    chessCore.replayGameLine(position.fen, pv).getOrNull()
+                        ?.appliedMoves
+                        ?.map { it.san }
+                }.orEmpty()
+                _state.update {
+                    it.copy(
+                        evaluationText = formatEvaluation(evaluation.score, sideToMoveIsWhite),
+                        whiteFraction = whiteEvaluationFraction(evaluation.score, sideToMoveIsWhite),
+                        principalVariation = formatSanLine(
+                            sanMoves = pvSan,
+                            startingFullMove = position.fullmoveNumber,
+                            whiteToMove = sideToMoveIsWhite,
+                        ),
+                        depth = evaluation.depth,
+                        arrows = arrowsFor(evaluation),
+                        isAnalyzing = false,
+                        engineMessage = null,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                _state.update { it.copy(isAnalyzing = false) }
+                throw cancelled
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(
                         isAnalyzing = false,
                         engineMessage = "Stockfish unavailable: ${t.message ?: "search failed"}",
                     )

@@ -72,6 +72,7 @@ fun AnalysisScreen(
     onRefresh: () -> Unit,
     onOpenPlay: () -> Unit,
     onStartReview: () -> Unit,
+    onAnalyzePosition: () -> Unit,
     onCancelReview: () -> Unit,
     onToggleEvaluation: () -> Unit,
     onToggleFlip: () -> Unit,
@@ -278,6 +279,7 @@ fun AnalysisScreen(
             ReviewStatusCard(
                 state = state,
                 onStartReview = onStartReview,
+                onAnalyzePosition = onAnalyzePosition,
                 onCancelReview = onCancelReview,
             )
 
@@ -319,6 +321,12 @@ fun AnalysisScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    TextButton(onClick = if (state.isAnalyzing) onCancelReview else onAnalyzePosition) {
+                        Text(
+                            text = if (state.isAnalyzing) "Stop" else "Stockfish",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
 
@@ -402,6 +410,7 @@ fun AnalysisScreen(
 private fun ReviewStatusCard(
     state: AnalysisUiState,
     onStartReview: () -> Unit,
+    onAnalyzePosition: () -> Unit,
     onCancelReview: () -> Unit,
 ) {
     val message = when {
@@ -444,14 +453,24 @@ private fun ReviewStatusCard(
                         )
                         Text(text = "Cancel", modifier = Modifier.padding(start = 4.dp))
                     }
-                } else if (state.analyses.isEmpty()) {
+                } else {
                     TextButton(
-                        onClick = onStartReview,
+                        onClick = onAnalyzePosition,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     ) {
-                        Text(text = "Analyze game")
+                        Text(text = "Analyze position")
+                    }
+                    if (state.analyses.isEmpty()) {
+                        TextButton(
+                            onClick = onStartReview,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        ) {
+                            Text(text = "Analyze game")
+                        }
                     }
                 }
             }
