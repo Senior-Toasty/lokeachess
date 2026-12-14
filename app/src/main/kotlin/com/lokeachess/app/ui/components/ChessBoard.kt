@@ -48,6 +48,7 @@ fun ChessBoard(
     legalDestinations: Set<String> = emptySet(),
     lastMoveSquares: Set<String> = emptySet(),
     hintSquare: String? = null,
+    hintTargetSquare: String? = null,
     checkSquare: String? = null,
     showCoordinates: Boolean = true,
     highlightLegalMoves: Boolean = true,
@@ -71,7 +72,7 @@ fun ChessBoard(
                     val isSelected = square == selectedSquare
                     val isDestination = square in legalDestinations
                     val isLastMove = square in lastMoveSquares
-                    val isHint = square == hintSquare
+                    val isHint = square == hintSquare || square == hintTargetSquare
                     val isCheck = square == checkSquare
 
                     val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare

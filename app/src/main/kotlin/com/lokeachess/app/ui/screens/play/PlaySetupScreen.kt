@@ -1,6 +1,5 @@
 package com.lokeachess.app.ui.screens.play
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,15 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,12 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
+import com.lokeachess.app.data.TimeControls
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.ScreenSurface
-import com.lokeachess.core.designsystem.components.LokeIconButton
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeTopBar
+import com.lokeachess.core.designsystem.components.LokeToggleRow
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -51,18 +50,18 @@ import com.lokeachess.core.designsystem.theme.PillShape
 @Composable
 fun PlaySetupScreen(
     state: PlaySetupUiState,
-    onPreviousBot: () -> Unit,
-    onNextBot: () -> Unit,
     onSelectSide: (Int) -> Unit,
     onSelectTime: (Int) -> Unit,
     onSelectVariant: (Int) -> Unit,
     onSelectDifficulty: (Int) -> Unit,
+    onPracticeMode: (Boolean) -> Unit,
+    onCasual: (Boolean) -> Unit,
+    onFromPositionFen: (String) -> Unit,
     onStartMatch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tints = LocalLokeTints.current
     val preferences = LocalAppPreferences.current
-    var showSetup by remember { mutableStateOf(true) }
 
     ScreenSurface(modifier = modifier) {
         Column(
@@ -95,14 +94,9 @@ fun PlaySetupScreen(
                     )
                 }
                 LokeTopBar(
-                    title = state.bot.displayName,
+                    title = state.opponentName,
                     subtitle = "Play vs Computer",
                     modifier = Modifier.weight(1f),
-                )
-                LokeIconButton(
-                    icon = Icons.Filled.Tune,
-                    contentDescription = if (showSetup) "Hide game setup" else "Show game setup",
-                    onClick = { showSetup = !showSetup },
                 )
             }
 
@@ -112,105 +106,131 @@ fun PlaySetupScreen(
                 enabled = false,
                 showCoordinates = preferences.showCoordinates,
                 highlightLegalMoves = false,
-                                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
             )
 
-            AnimatedVisibility(visible = showSetup) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(LokeSpacing.Lg),
+                    verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(LokeSpacing.Lg),
-                        verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            LokeIconButton(
-                                icon = Icons.Filled.ChevronLeft,
-                                contentDescription = "Previous bot",
-                                onClick = onPreviousBot,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                size = 36,
-                            )
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = state.bot.displayName,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "${state.bot.style} · Bot ${state.botIndex + 1} of ${com.lokeachess.app.data.BotCatalog.bots.size}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            LokeIconButton(
-                                icon = Icons.Filled.ChevronRight,
-                                contentDescription = "Next bot",
-                                onClick = onNextBot,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                size = 36,
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            LokeSegmentedPills(
-                                options = state.sideOptions,
-                                selectedIndex = state.sideIndex,
-                                onSelect = onSelectSide,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            TimeControlMenu(
-                                selectedIndex = state.timeIndex,
-                                onSelect = onSelectTime,
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SetupMenu(
-                                label = "Variant",
-                                options = PlaySetupUiState.playableVariants.map { it.displayName },
-                                selectedIndex = state.variantIndex,
-                                onSelect = onSelectVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            SetupMenu(
-                                label = "Difficulty",
-                                options = com.lokeachess.core.stockfish.DifficultyLevel.entries.map { it.displayName },
-                                selectedIndex = state.difficultyIndex,
-                                onSelect = onSelectDifficulty,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        LokePrimaryButton(
-                            text = "Start match",
-                            onClick = onStartMatch,
-                            enabled = !state.isStarting,
-                            leadingIcon = Icons.Filled.PlayArrow,
-                            modifier = Modifier.fillMaxWidth(),
+                        Text(
+                            text = "Level",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
+                        Text(
+                            text = state.difficulty.displayName,
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Slider(
+                        value = state.difficultyIndex.toFloat(),
+                        onValueChange = { onSelectDifficulty(it.toInt()) },
+                        valueRange = 0f..11f,
+                        steps = 10,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Level 1 uses Fairy-Stockfish's negative skill range; level 12 is full strength.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
-                        if (state.errorMessage != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LokeSegmentedPills(
+                            options = state.sideOptions,
+                            selectedIndex = state.sideIndex,
+                            onSelect = onSelectSide,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        TimeControlMenu(
+                            selectedIndex = state.timeIndex,
+                            onSelect = onSelectTime,
+                        )
+                    }
+
+                    SetupMenu(
+                        label = "Variant",
+                        options = com.lokeachess.core.rust.ChessVariant.entries.map { it.displayName },
+                        selectedIndex = state.variantIndex,
+                        onSelect = onSelectVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (state.requiresFromPosition) {
+                        OutlinedTextField(
+                            value = state.fromPositionFen,
+                            onValueChange = onFromPositionFen,
+                            label = { Text("Starting FEN") },
+                            placeholder = { Text("8/8/8/8/8/8/8/8 w - - 0 1") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                            isError = state.errorMessage != null,
+                        )
+                    }
+
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = LokeSpacing.Md, vertical = 4.dp)) {
+                            LokeToggleRow(
+                                label = "Practice mode",
+                                checked = state.practiceMode,
+                                onCheckedChange = onPracticeMode,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            )
                             Text(
-                                text = state.errorMessage,
+                                text = "Shows the engine's preferred move after yours.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                            LokeToggleRow(
+                                label = "Casual",
+                                checked = state.casual,
+                                onCheckedChange = onCasual,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                            Text(
+                                text = "Enables takebacks and engine hints.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 6.dp),
                             )
                         }
+                    }
+
+                    LokePrimaryButton(
+                        text = "Start match",
+                        onClick = onStartMatch,
+                        enabled = !state.isStarting,
+                        leadingIcon = Icons.Filled.PlayArrow,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (state.errorMessage != null) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }
@@ -266,7 +286,7 @@ private fun TimeControlMenu(
     onSelect: (Int) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val preset = com.lokeachess.app.data.TimeControls.presets[selectedIndex]
+    val preset = TimeControls.presets[selectedIndex]
     Box {
         Surface(
             onClick = { expanded = true },
@@ -281,7 +301,7 @@ private fun TimeControlMenu(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            com.lokeachess.app.data.TimeControls.presets.forEachIndexed { index, item ->
+            TimeControls.presets.forEachIndexed { index, item ->
                 DropdownMenuItem(
                     text = {
                         Text(

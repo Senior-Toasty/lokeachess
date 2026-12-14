@@ -16,6 +16,7 @@ import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.StockfishError
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,8 @@ data class GameUiState(
     val pendingPromotion: PendingPromotion? = null,
     val isComputerThinking: Boolean = false,
     val errorMessage: String? = null,
+    val practiceFeedback: String? = null,
+    val hintMove: Pair<String, String>? = null,
     val flipped: Boolean = false,
     val orientationMode: BoardOrientationMode = BoardOrientationMode.AUTO_TURN,
     val manualOrientation: ChessSide = ChessSide.WHITE,
@@ -57,6 +60,13 @@ data class GameUiState(
 
     val canInteract: Boolean
         get() = game?.status == GameStatus.ONGOING && (!isComputerGame || isPlayerTurn) && !isComputerThinking
+
+    val canTakeback: Boolean
+        get() = !isComputerGame || session.casual
+
+    val canHint: Boolean
+        get() = isComputerGame && session.casual && game?.status == GameStatus.ONGOING &&
+            isPlayerTurn && !isComputerThinking
 }
 
 class GameViewModel(
@@ -94,6 +104,8 @@ class GameViewModel(
                     it.copy(
                         session = session,
                         flipped = session.mode == PlayMode.VS_COMPUTER && session.playerSide == ChessSide.BLACK,
+                        practiceFeedback = if (session.practiceMode) it.practiceFeedback else null,
+                        hintMove = if (session.casual) it.hintMove else null,
                     )
                 }
             }
@@ -156,20 +168,69 @@ class GameViewModel(
     }
 
     fun undo() {
+        if (!_state.value.canTakeback) {
+            showError(IllegalStateException("Takebacks are only available in casual games"))
+            return
+        }
         viewModelScope.launch {
-            engine.undo().onSuccess {
+            var result = engine.undo()
+            if (result.isSuccess && _state.value.isComputerGame) {
+                var guard = 0
+                while (result.isSuccess &&
+                    engine.activeGame.value?.status == GameStatus.ONGOING &&
+                    engine.activeGame.value?.position?.turn != _state.value.playerSide &&
+                    guard < 2
+                ) {
+                    result = engine.undo()
+                    guard++
+                }
+            }
+            result.onSuccess {
                 clearSelection()
+                _state.update { it.copy(practiceFeedback = null, hintMove = null) }
                 maybePlayComputerMove()
             }.onFailure(::showError)
         }
     }
 
     fun redo() {
+        if (!_state.value.canTakeback) {
+            showError(IllegalStateException("Redo is only available in casual games"))
+            return
+        }
         viewModelScope.launch {
             engine.redo().onSuccess {
                 clearSelection()
+                _state.update { it.copy(practiceFeedback = null, hintMove = null) }
                 maybePlayComputerMove()
             }.onFailure(::showError)
+        }
+    }
+
+    fun hint() {
+        val current = _state.value
+        if (!current.canHint) return
+        viewModelScope.launch {
+            engine.analyzeCurrentPosition(
+                EngineSearchLimits(depth = 12, multiPv = 1),
+                _state.value.session.difficulty.engineConfig(),
+            )
+                .onSuccess { result ->
+                    val move = parseUciMove(result.bestMoveUci)
+                    if (move == null) {
+                        _state.update { it.copy(errorMessage = "The engine returned an unplayable hint") }
+                    } else {
+                        val san = current.game?.position?.legalMoves
+                            ?.firstOrNull { it.uci == result.bestMoveUci }?.san
+                        _state.update {
+                            it.copy(
+                                hintMove = move,
+                                practiceFeedback = "Hint: ${san ?: result.bestMoveUci}",
+                            )
+                        }
+                    }
+                }
+                .onFailure(::showError)
         }
     }
 
@@ -277,6 +338,24 @@ class GameViewModel(
         _state.update { it.copy(selectedSquare = null, legalDestinations = emptySet()) }
     }
 
+    private fun practiceFeedback(
+        before: ChessGameState?,
+        after: ChessGameState,
+        bestMoveUci: String?,
+    ): String? {
+        if (bestMoveUci == null) return null
+        val played = after.activeMoves.lastOrNull()?.uci ?: return null
+        if (played == bestMoveUci) return "Practice: best move."
+        val bestSan = before?.position?.legalMoves
+            ?.firstOrNull { it.uci == bestMoveUci }?.san
+        return "Practice: engine preferred ${bestSan ?: bestMoveUci}."
+    }
+
+    private fun parseUciMove(uci: String): Pair<String, String>? {
+        if (uci.length < 4 || uci[1] == '@') return null
+        return uci.substring(0, 2) to uci.substring(2, 4)
+    }
+
     private fun submitMove(from: String, to: String, promotion: ChessPieceRole?) {
         viewModelScope.launch {
             _state.update {
@@ -287,8 +366,20 @@ class GameViewModel(
                     errorMessage = null,
                 )
             }
-            engine.submitMove(from, to, promotion).onSuccess {
+            val practice = _state.value.session.practiceMode && _state.value.isPlayerTurn
+            val before = engine.activeGame.value
+            val bestMove = if (practice) {
+                engine.analyzeCurrentPosition(
+                    EngineSearchLimits(depth = 10, multiPv = 1),
+                    _state.value.session.difficulty.engineConfig(),
+                ).getOrNull()
+            } else {
+                null
+            }
+            engine.submitMove(from, to, promotion).onSuccess { updated ->
                 if (preferences.state.value.moveSounds) soundPlayer.playMove()
+                val feedback = practiceFeedback(before, updated, bestMove?.bestMoveUci)
+                _state.update { it.copy(practiceFeedback = feedback, hintMove = null) }
                 maybePlayComputerMove()
             }.onFailure(::showError)
         }
@@ -302,7 +393,6 @@ class GameViewModel(
         val current = _state.value
         val session = sessionRepository.session.value
         val game = engine.activeGame.value ?: return
-        val bot = session.bot ?: return
         if (session.mode != PlayMode.VS_COMPUTER) return
         if (game.status != GameStatus.ONGOING) return
         if (game.position.turn == session.playerSide) return
@@ -311,7 +401,7 @@ class GameViewModel(
         computerMoveInFlight = true
         viewModelScope.launch {
             _state.update { it.copy(isComputerThinking = true, errorMessage = null) }
-            val config = session.difficulty.engineConfig().copy(presetName = bot.name)
+            val config = session.difficulty.engineConfig().copy(presetName = session.difficulty.displayName)
             val result = engine.requestComputerMove(config)
             computerMoveInFlight = false
             _state.update { it.copy(isComputerThinking = false) }
@@ -337,12 +427,12 @@ class GameViewModel(
     private suspend fun createGameForSession() {
         val session = sessionRepository.session.value
         val game = _state.value.game
-        val bot = session.bot
+        val opponent = session.difficulty.displayName
         val whiteName: String
         val blackName: String
-        if (session.mode == PlayMode.VS_COMPUTER && bot != null) {
-            whiteName = if (session.playerSide == ChessSide.WHITE) "You" else bot.name
-            blackName = if (session.playerSide == ChessSide.BLACK) "You" else bot.name
+        if (session.mode == PlayMode.VS_COMPUTER) {
+            whiteName = if (session.playerSide == ChessSide.WHITE) "You" else opponent
+            blackName = if (session.playerSide == ChessSide.BLACK) "You" else opponent
         } else {
             whiteName = game?.whitePlayerName ?: "Player 1"
             blackName = game?.blackPlayerName ?: "Player 2"
@@ -351,10 +441,12 @@ class GameViewModel(
             whitePlayerName = whiteName,
             blackPlayerName = blackName,
             clockConfig = session.clockConfig,
+            initialFen = session.fromPositionFen.takeIf { session.variant == com.lokeachess.core.rust.ChessVariant.FROM_POSITION },
             startClockImmediately = true,
             variant = session.variant,
             difficulty = session.difficulty,
         ).onSuccess {
+            _state.update { it.copy(practiceFeedback = null, hintMove = null) }
             clearSelection()
             maybePlayComputerMove()
         }.onFailure(::showError)

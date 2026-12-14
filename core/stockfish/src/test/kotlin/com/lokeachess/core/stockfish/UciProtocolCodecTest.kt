@@ -45,6 +45,15 @@ class UciProtocolCodecTest {
     }
 
     @Test
+    fun canForceVariantOptionToResetFairyEngineToStandardChess() {
+        val options = UciProtocolCodec.formatOptions(
+            EngineConfiguration(skillLevel = 4, uciVariant = "chess"),
+            includeVariantOption = true,
+        )
+        assertTrue(options.contains("setoption name UCI_Variant value chess"))
+    }
+
+    @Test
     fun formatsStrengthAndDifficultyOptions() {
         val casualOptions = UciProtocolCodec.formatOptions(EngineConfiguration.CASUAL)
         assertTrue(casualOptions.contains("setoption name Skill Level value 2"))

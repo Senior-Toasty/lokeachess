@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapVert
@@ -48,6 +49,7 @@ import com.lokeachess.app.ui.components.CheckBadge
 import com.lokeachess.app.ui.components.ConfirmationDialog
 import com.lokeachess.app.ui.components.FocusedSurface
 import com.lokeachess.app.ui.components.PlayerBar
+import com.lokeachess.app.ui.components.PocketRow
 import com.lokeachess.app.ui.components.PromotionDialog
 import com.lokeachess.app.ui.components.ResultBanner
 import com.lokeachess.core.designsystem.components.LokeActionPill
@@ -69,6 +71,7 @@ fun GameScreen(
     onCancelPromotion: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onHint: () -> Unit,
     onResign: (ChessSide) -> Unit,
     onAcceptDraw: () -> Unit,
     onClaimThreefold: () -> Unit,
@@ -143,8 +146,10 @@ fun GameScreen(
                     },
                     showCoordinates = preferences.showCoordinates,
                     highlightLegalMoves = preferences.highlightLegalMoves,
+                    hintSquare = state.hintMove?.first,
+                    hintTargetSquare = state.hintMove?.second,
                     enabled = state.canInteract,
-                                    )
+                )
             }
 
             if (wide) {
@@ -162,6 +167,7 @@ fun GameScreen(
                                 onBack = onBack,
                                 onFlipBoard = onFlipBoard,
                                 onRedo = onRedo,
+                                onHint = onHint,
                             )
                             Spacer(modifier = Modifier.height(LokeSpacing.Md))
                             board(
@@ -205,6 +211,7 @@ fun GameScreen(
                         onBack = onBack,
                         onFlipBoard = onFlipBoard,
                         onRedo = onRedo,
+                        onHint = onHint,
                     )
                     PlayerBar(
                         name = playerName(game, topSide),
@@ -213,8 +220,9 @@ fun GameScreen(
                         active = game.position.turn == topSide && game.status == GameStatus.ONGOING,
                         subtitle = playerSubtitle(game, topSide, state),
                         captured = capturesFor(game, topSide),
-                                                lowTime = isLowTime(clockSnapshot, topSide),
+                        lowTime = isLowTime(clockSnapshot, topSide),
                     )
+                    PocketRow(pieces = pocketsFor(game, topSide))
                     board(Modifier.fillMaxWidth())
                     PlayerBar(
                         name = playerName(game, bottomSide),
@@ -223,8 +231,9 @@ fun GameScreen(
                         active = game.position.turn == bottomSide && game.status == GameStatus.ONGOING,
                         subtitle = playerSubtitle(game, bottomSide, state),
                         captured = capturesFor(game, bottomSide),
-                                                lowTime = isLowTime(clockSnapshot, bottomSide),
+                        lowTime = isLowTime(clockSnapshot, bottomSide),
                     )
+                    PocketRow(pieces = pocketsFor(game, bottomSide))
                     if (state.isComputerThinking) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -235,7 +244,7 @@ fun GameScreen(
                                 strokeWidth = 2.dp,
                             )
                             Text(
-                                text = "${state.session.bot?.name ?: "Stockfish"} is thinking…",
+                                text = "${state.session.opponentName} is thinking…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -249,6 +258,13 @@ fun GameScreen(
                         onShowResign = { showResignDialog = true },
                         onShowReset = { showResetDialog = true },
                     )
+                    if (state.practiceFeedback != null) {
+                        Text(
+                            text = state.practiceFeedback,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (state.errorMessage != null) {
                         Text(
                             text = state.errorMessage,
@@ -324,6 +340,7 @@ private fun GameHeader(
     onBack: () -> Unit,
     onFlipBoard: () -> Unit,
     onRedo: () -> Unit,
+    onHint: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -339,7 +356,7 @@ private fun GameHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = if (state.isComputerGame) {
-                    state.session.bot?.displayName ?: "Play vs Computer"
+                    state.session.opponentName
                 } else {
                     "Over the board"
                 },
@@ -358,10 +375,18 @@ private fun GameHeader(
             )
         }
         LokeIconButton(
+            icon = Icons.Filled.Lightbulb,
+            contentDescription = "Show a hint",
+            onClick = onHint,
+            enabled = state.canHint,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            size = 36,
+        )
+        LokeIconButton(
             icon = Icons.AutoMirrored.Filled.Redo,
             contentDescription = "Redo move",
             onClick = onRedo,
-            enabled = state.game?.canRedo == true,
+            enabled = state.game?.canRedo == true && state.canTakeback,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             size = 36,
         )
@@ -396,8 +421,9 @@ private fun GamePanel(
         active = game.position.turn == topSide && game.status == GameStatus.ONGOING,
         subtitle = playerSubtitle(game, topSide, state),
         captured = capturesFor(game, topSide),
-                lowTime = isLowTime(clock, topSide),
+        lowTime = isLowTime(clock, topSide),
     )
+    PocketRow(pieces = pocketsFor(game, topSide))
     if (state.isComputerThinking) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +431,7 @@ private fun GamePanel(
         ) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
             Text(
-                text = "${state.session.bot?.name ?: "Stockfish"} is thinking…",
+                text = "${state.session.opponentName} is thinking…",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -418,8 +444,9 @@ private fun GamePanel(
         active = game.position.turn == bottomSide && game.status == GameStatus.ONGOING,
         subtitle = playerSubtitle(game, bottomSide, state),
         captured = capturesFor(game, bottomSide),
-                lowTime = isLowTime(clock, bottomSide),
+        lowTime = isLowTime(clock, bottomSide),
     )
+    PocketRow(pieces = pocketsFor(game, bottomSide))
     GameStatusArea(game = game, onStartNewGame = onStartNewGame)
     GameActionStrip(
         state = state,
@@ -428,6 +455,13 @@ private fun GamePanel(
         onShowResign = onShowResign,
         onShowReset = onShowReset,
     )
+    if (state.practiceFeedback != null) {
+        Text(
+            text = state.practiceFeedback,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
     if (state.errorMessage != null) {
         Text(
             text = state.errorMessage,
@@ -547,7 +581,7 @@ private fun GameActionStrip(
             text = "Undo",
             icon = Icons.AutoMirrored.Filled.Undo,
             onClick = onUndo,
-            enabled = state.game?.canUndo == true,
+            enabled = state.game?.canUndo == true && state.canTakeback,
             modifier = Modifier.weight(1f),
         )
         LokeActionPill(
@@ -632,16 +666,27 @@ private fun lastMoveSquares(game: ChessGameState): Set<String> {
 private fun playerName(game: ChessGameState, side: ChessSide): String =
     if (side == ChessSide.WHITE) game.whitePlayerName else game.blackPlayerName
 
-private fun playerSubtitle(game: ChessGameState, side: ChessSide, state: GameUiState): String = when {
-    game.status != GameStatus.ONGOING -> "Game over"
-    game.position.turn != side -> "Waiting"
-    state.isComputerGame && side != state.playerSide -> "Thinking"
-    state.isComputerGame -> "Your turn"
-    else -> "Your turn · Move ${game.position.fullmoveNumber}"
+private fun playerSubtitle(game: ChessGameState, side: ChessSide, state: GameUiState): String {
+    val checks = if (side == ChessSide.WHITE) {
+        game.position.remainingChecksWhite
+    } else {
+        game.position.remainingChecksBlack
+    }
+    val checksSuffix = checks?.let { " · $it checks left" }.orEmpty()
+    return when {
+        game.status != GameStatus.ONGOING -> "Game over$checksSuffix"
+        game.position.turn != side -> "Waiting$checksSuffix"
+        state.isComputerGame && side != state.playerSide -> "Thinking$checksSuffix"
+        state.isComputerGame -> "Your turn$checksSuffix"
+        else -> "Your turn · Move ${game.position.fullmoveNumber}$checksSuffix"
+    }
 }
 
 private fun capturesFor(game: ChessGameState, side: ChessSide): List<com.lokeachess.core.rust.ChessPieceModel> =
     if (side == ChessSide.WHITE) game.capturedByWhite else game.capturedByBlack
+
+private fun pocketsFor(game: ChessGameState, side: ChessSide): List<com.lokeachess.core.rust.PocketPieceModel> =
+    game.position.pockets.filter { it.side == side }
 
 private fun clockText(clock: ClockSnapshot?, game: ChessGameState, side: ChessSide): String? {
     val config = clock?.config ?: game.clockConfig

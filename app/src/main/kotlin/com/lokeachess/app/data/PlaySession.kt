@@ -19,38 +19,77 @@ enum class PlayMode {
 
 data class PlaySession(
     val mode: PlayMode = PlayMode.OVER_THE_BOARD,
-    val bot: ChessBot? = null,
     val playerSide: ChessSide = ChessSide.WHITE,
     val clockConfig: ChessClockConfig = ChessClockConfig.RAPID_10_0,
     val variant: ChessVariant = ChessVariant.STANDARD,
     val difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
-)
+    val practiceMode: Boolean = false,
+    val casual: Boolean = false,
+    val fromPositionFen: String? = null,
+) {
+    val opponentName: String get() = difficulty.displayName
+}
 
 /**
- * In-memory session describing who the next game is against. The engine itself
- * remains the single source of truth for the game state.
+ * Persisted computer/over-the-board setup. The engine remains the single source
+ * of truth for the game state; this repository only remembers user choices.
  */
 class PlaySessionRepository(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val legacyPreferences = appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
     private val _session = MutableStateFlow(read())
     val session: StateFlow<PlaySession> = _session.asStateFlow()
 
-    fun startComputerGame(
-        bot: ChessBot,
+    init {
+        val hadLegacyBot = legacyDifficulty() != null
+        prefs.edit().remove(KEY_LEGACY_BOT).apply()
+        legacyPreferences.edit().remove(KEY_LEGACY_BOT).apply()
+        if (hadLegacyBot && !prefs.contains(KEY_DIFFICULTY)) {
+            save(_session.value)
+        }
+    }
+
+    fun updateSetup(
         playerSide: ChessSide,
         clockConfig: ChessClockConfig,
-        variant: ChessVariant = ChessVariant.STANDARD,
-        difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+        variant: ChessVariant,
+        difficulty: DifficultyLevel,
+        practiceMode: Boolean,
+        casual: Boolean,
+        fromPositionFen: String? = null,
     ) {
         save(
-            PlaySession(
+            _session.value.copy(
                 mode = PlayMode.VS_COMPUTER,
-                bot = bot,
                 playerSide = playerSide,
                 clockConfig = clockConfig,
                 variant = variant,
                 difficulty = difficulty,
+                practiceMode = practiceMode,
+                casual = casual,
+                fromPositionFen = fromPositionFen,
             ),
+        )
+    }
+
+    fun startComputerGame(
+        playerSide: ChessSide,
+        clockConfig: ChessClockConfig,
+        variant: ChessVariant = ChessVariant.STANDARD,
+        difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+        practiceMode: Boolean = false,
+        casual: Boolean = false,
+        fromPositionFen: String? = null,
+    ) {
+        updateSetup(
+            playerSide = playerSide,
+            clockConfig = clockConfig,
+            variant = variant,
+            difficulty = difficulty,
+            practiceMode = practiceMode,
+            casual = casual,
+            fromPositionFen = fromPositionFen,
         )
     }
 
@@ -58,15 +97,18 @@ class PlaySessionRepository(context: Context) {
         clockConfig: ChessClockConfig,
         variant: ChessVariant = ChessVariant.STANDARD,
         difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+        fromPositionFen: String? = null,
     ) {
         save(
             PlaySession(
                 mode = PlayMode.OVER_THE_BOARD,
-                bot = null,
                 playerSide = ChessSide.WHITE,
                 clockConfig = clockConfig,
                 variant = variant,
                 difficulty = difficulty,
+                practiceMode = false,
+                casual = true,
+                fromPositionFen = fromPositionFen,
             ),
         )
     }
@@ -74,12 +116,14 @@ class PlaySessionRepository(context: Context) {
     private fun save(session: PlaySession) {
         prefs.edit()
             .putString(KEY_MODE, session.mode.name)
-            .putString(KEY_BOT, session.bot?.id)
             .putString(KEY_SIDE, session.playerSide.name)
             .putLong(KEY_BASE_TIME, session.clockConfig.baseTimeMs)
             .putLong(KEY_INCREMENT, session.clockConfig.incrementMs)
             .putString(KEY_VARIANT, session.variant.name)
             .putInt(KEY_DIFFICULTY, session.difficulty.level)
+            .putBoolean(KEY_PRACTICE, session.practiceMode)
+            .putBoolean(KEY_CASUAL, session.casual)
+            .putString(KEY_FROM_FEN, session.fromPositionFen)
             .apply()
         _session.value = session
     }
@@ -99,38 +143,56 @@ class PlaySessionRepository(context: Context) {
         val persistedDifficulty = if (prefs.contains(KEY_DIFFICULTY)) {
             DifficultyLevel.fromLevel(prefs.getInt(KEY_DIFFICULTY, DifficultyLevel.DEFAULT.level))
         } else {
-            null
+            legacyDifficulty()
         }
         return PlaySession(
             mode = mode,
-            bot = if (mode == PlayMode.VS_COMPUTER) {
-                BotCatalog.byId(prefs.getString(KEY_BOT, null) ?: "clara")
-            } else {
-                null
-            },
             playerSide = side,
             clockConfig = ChessClockConfig(baseTimeMs = base, incrementMs = increment),
             variant = variant,
-            difficulty = persistedDifficulty
-                ?: if (mode == PlayMode.VS_COMPUTER) {
-                    BotCatalog.byId(prefs.getString(KEY_BOT, null) ?: "clara").suggestedDifficulty
-                } else {
-                    DifficultyLevel.DEFAULT
-                },
+            difficulty = persistedDifficulty ?: DifficultyLevel.DEFAULT,
+            practiceMode = prefs.getBoolean(KEY_PRACTICE, false),
+            casual = prefs.getBoolean(KEY_CASUAL, false),
+            fromPositionFen = prefs.getString(KEY_FROM_FEN, null),
         )
+    }
+
+    private fun legacyDifficulty(): DifficultyLevel? {
+        val botId = prefs.getString(KEY_LEGACY_BOT, null)
+            ?: legacyPreferences.getString(KEY_LEGACY_BOT, null)
+            ?: return null
+        return legacyDifficultyLevel(botId)
     }
 
     private companion object {
         const val PREFS_NAME = "lokeachess_play_session"
+        const val LEGACY_PREFS_NAME = "lokeachess_preferences"
         const val KEY_MODE = "mode"
-        const val KEY_BOT = "bot"
+        const val KEY_LEGACY_BOT = "bot_id"
         const val KEY_SIDE = "side"
         const val KEY_BASE_TIME = "base_time"
         const val KEY_INCREMENT = "increment"
         const val KEY_VARIANT = "variant"
         const val KEY_DIFFICULTY = "difficulty"
+        const val KEY_PRACTICE = "practice_mode"
+        const val KEY_CASUAL = "casual"
+        const val KEY_FROM_FEN = "from_position_fen"
+
     }
 }
+
+internal fun legacyDifficultyLevel(botId: String?): DifficultyLevel? =
+    when (botId) {
+        "pip" -> DifficultyLevel.LEVEL_2
+        "clara" -> DifficultyLevel.LEVEL_4
+        "milo" -> DifficultyLevel.LEVEL_5
+        "nora" -> DifficultyLevel.LEVEL_7
+        "theo" -> DifficultyLevel.LEVEL_9
+        "iris" -> DifficultyLevel.LEVEL_10
+        "atlas" -> DifficultyLevel.LEVEL_11
+        "vega" -> DifficultyLevel.LEVEL_12
+        else -> null
+    }
 
 data class PuzzleProgress(
     val streak: Int = 0,

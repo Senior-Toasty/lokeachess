@@ -4,7 +4,7 @@ import android.content.Context
 import java.io.File
 
 interface StockfishBinaryLocator {
-    fun locateExecutable(): Result<File>
+    fun locateExecutable(config: EngineConfiguration = EngineConfiguration()): Result<File>
 }
 
 /**
@@ -15,19 +15,20 @@ interface StockfishBinaryLocator {
 class AndroidStockfishBinaryLocator(
     private val context: Context,
 ) : StockfishBinaryLocator {
-    override fun locateExecutable(): Result<File> {
+    override fun locateExecutable(config: EngineConfiguration): Result<File> {
         val nativeLibDir = context.applicationInfo?.nativeLibraryDir
         if (nativeLibDir.isNullOrBlank()) {
             return Result.failure(
                 StockfishError.BinaryNotFound("Android applicationInfo.nativeLibraryDir is unavailable"),
             )
         }
-        val executable = File(nativeLibDir, STOCKFISH_LIBRARY_FILENAME)
+        val fileName = libraryFilename(config)
+        val executable = File(nativeLibDir, fileName)
         if (!executable.isFile) {
             return Result.failure(
                 StockfishError.BinaryNotFound(
-                    "Stockfish binary not found at ${executable.absolutePath}. " +
-                        "Ensure scripts/build_stockfish_android.sh packaged $STOCKFISH_LIBRARY_FILENAME.",
+                    "Engine binary not found at ${executable.absolutePath}. " +
+                        "Ensure the Android Stockfish build scripts packaged $fileName.",
                 ),
             )
         }
@@ -43,13 +44,21 @@ class AndroidStockfishBinaryLocator(
 
     companion object {
         const val STOCKFISH_LIBRARY_FILENAME = "libstockfish.so"
+        const val FAIRY_STOCKFISH_LIBRARY_FILENAME = "libfairy_stockfish.so"
+
+        fun libraryFilename(config: EngineConfiguration): String =
+            if (config.requiresFairyStockfish) {
+                FAIRY_STOCKFISH_LIBRARY_FILENAME
+            } else {
+                STOCKFISH_LIBRARY_FILENAME
+            }
     }
 }
 
 class ExplicitStockfishBinaryLocator(
     private val binaryFile: File,
 ) : StockfishBinaryLocator {
-    override fun locateExecutable(): Result<File> {
+    override fun locateExecutable(config: EngineConfiguration): Result<File> {
         if (!binaryFile.isFile || !binaryFile.canExecute()) {
             return Result.failure(
                 StockfishError.BinaryNotFound(

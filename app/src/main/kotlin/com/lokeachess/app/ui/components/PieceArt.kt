@@ -1,6 +1,7 @@
 package com.lokeachess.app.ui.components
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.lerp
@@ -545,7 +546,11 @@ fun ChessPieceArt(
 ) {
     val vector = StauntyPieceVectors.pieces.getValue(piece.role)
     val paths = remember(piece.role) {
-        vector.paths.map { it to PathParser().parsePathString(it.pathData).toPath() }
+        vector.paths.map { spec ->
+            spec to PathParser().parsePathString(spec.pathData).toPath().apply {
+                fillType = PathFillType.EvenOdd
+            }
+        }
     }
     val board = LocalBoardColors.current
     val isWhite = piece.side == ChessSide.WHITE

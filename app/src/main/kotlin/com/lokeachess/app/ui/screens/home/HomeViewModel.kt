@@ -2,13 +2,10 @@ package com.lokeachess.app.ui.screens.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.lokeachess.app.data.BotCatalog
-import com.lokeachess.app.data.ChessBot
 import com.lokeachess.app.data.DailyPuzzle
 import com.lokeachess.app.data.PlayMode
 import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.PuzzleProgressStore
-import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.TimeControls
 import com.lokeachess.app.ui.components.formatPuzzleTheme
 import com.lokeachess.core.chess.catalog.PuzzleCatalog
@@ -20,6 +17,7 @@ import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
+import com.lokeachess.core.stockfish.DifficultyLevel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +37,7 @@ data class HomeUiState(
     val dailyPuzzlePieces: List<BoardPieceModel> = emptyList(),
     val streak: Int = 0,
     val selectedTimeControlId: String = "rapid_10_0",
-    val bot: ChessBot = BotCatalog.byId("clara"),
+    val opponentName: String = DifficultyLevel.DEFAULT.displayName,
     val yourTurn: Boolean = true,
 ) {
     val hasOngoingGame: Boolean get() = activeGame?.status == GameStatus.ONGOING
@@ -61,7 +59,6 @@ class HomeViewModel(
     private val chessCore: ChessCoreGateway,
     private val puzzleCatalog: PuzzleCatalog,
     private val progressStore: PuzzleProgressStore,
-    private val preferences: ThemePreferencesRepository,
     private val sessionRepository: PlaySessionRepository,
 ) : ViewModel() {
 
@@ -116,7 +113,7 @@ class HomeViewModel(
                     dailyPuzzle = daily,
                     dailyPuzzleDetail = daily?.let(::describePuzzle).orEmpty(),
                     dailyPuzzlePieces = dailyPieces,
-                    bot = BotCatalog.byId(preferences.state.value.botId),
+                    opponentName = session.difficulty.displayName,
                     streak = progressStore.progress.value.streak,
                     yourTurn = yourTurn,
                 )
@@ -138,25 +135,26 @@ class HomeViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val preset = TimeControls.byId(current.selectedTimeControlId)
-            val bot = current.bot
+            val session = sessionRepository.session.value
+            val difficulty = session.difficulty
             val settings = engine.getSettings()
-            val difficulty = bot.suggestedDifficulty
             val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
                 ?: ChessVariant.STANDARD
             engine.createNewGame(
                 whitePlayerName = "You",
-                blackPlayerName = bot.name,
+                blackPlayerName = difficulty.displayName,
                 clockConfig = preset.config,
                 startClockImmediately = true,
                 variant = variant,
                 difficulty = difficulty,
             ).onSuccess {
                 sessionRepository.startComputerGame(
-                    bot = bot,
                     playerSide = ChessSide.WHITE,
                     clockConfig = preset.config,
                     variant = variant,
                     difficulty = difficulty,
+                    practiceMode = session.practiceMode,
+                    casual = session.casual,
                 )
                 _state.update { it.copy(isStarting = false) }
                 onGameReady()

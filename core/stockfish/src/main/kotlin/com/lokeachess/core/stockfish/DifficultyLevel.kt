@@ -1,9 +1,8 @@
 package com.lokeachess.core.stockfish
 
 /**
- * Twelve calibrated Stockfish strength levels. Skill values stay within the
- * official Stockfish 0..20 range so every level works with the bundled engine;
- * non-standard variants are the only configurations that require Fairy-Stockfish.
+ * Twelve calibrated engine levels. Levels 1-2 use Fairy-Stockfish's negative
+ * Skill Level support; levels 3-12 run on the bundled official Stockfish.
  */
 enum class DifficultyLevel(
     val level: Int,
@@ -13,21 +12,21 @@ enum class DifficultyLevel(
     val threads: Int,
     val hashMb: Int,
 ) {
-    LEVEL_1(1, 0, 10, 100L, 1, 16),
-    LEVEL_2(2, 1, 8, 150L, 1, 16),
-    LEVEL_3(3, 3, 6, 200L, 1, 16),
-    LEVEL_4(4, 4, 4, 300L, 1, 24),
-    LEVEL_5(5, 6, 3, 400L, 1, 24),
-    LEVEL_6(6, 8, 2, 500L, 1, 32),
-    LEVEL_7(7, 10, 2, 600L, 1, 32),
-    LEVEL_8(8, 12, 1, 750L, 1, 48),
-    LEVEL_9(9, 14, 1, 900L, 2, 64),
-    LEVEL_10(10, 16, 1, 1_100L, 2, 64),
-    LEVEL_11(11, 18, 1, 1_400L, 3, 96),
-    LEVEL_12(12, 20, 1, 1_800L, 4, 128),
+    LEVEL_1(1, -12, 10, 500L, 1, 16),
+    LEVEL_2(2, -6, 8, 500L, 1, 16),
+    LEVEL_3(3, 0, 6, 610L, 1, 24),
+    LEVEL_4(4, 4, 5, 765L, 1, 24),
+    LEVEL_5(5, 7, 5, 920L, 1, 32),
+    LEVEL_6(6, 9, 4, 1_075L, 2, 32),
+    LEVEL_7(7, 11, 4, 1_225L, 2, 48),
+    LEVEL_8(8, 13, 4, 1_380L, 2, 48),
+    LEVEL_9(9, 15, 4, 1_535L, 2, 64),
+    LEVEL_10(10, 17, 4, 1_690L, 2, 64),
+    LEVEL_11(11, 19, 4, 1_845L, 2, 96),
+    LEVEL_12(12, 20, 4, 2_000L, 2, 128),
     ;
 
-    val displayName: String get() = "Level $level"
+    val displayName: String get() = "Stockfish level $level"
 
     fun engineConfig(maxThreads: Int = Runtime.getRuntime().availableProcessors()): EngineConfiguration =
         EngineConfiguration(

@@ -93,7 +93,7 @@ fun HomeScreen(
                                 onStart = if (state.hasOngoingGame) onContinueGame else onStartQuickMatch,
                             )
                             ModeTiles(
-                                botName = state.bot.displayName,
+                                opponentName = state.opponentName,
                                 onOpenComputer = onOpenComputer,
                                 onOpenOverTheBoard = onOpenOverTheBoard,
                             )
@@ -115,7 +115,7 @@ fun HomeScreen(
                         onStart = if (state.hasOngoingGame) onContinueGame else onStartQuickMatch,
                     )
                     ModeTiles(
-                        botName = state.bot.displayName,
+                        opponentName = state.opponentName,
                         onOpenComputer = onOpenComputer,
                         onOpenOverTheBoard = onOpenOverTheBoard,
                     )
@@ -275,7 +275,7 @@ private fun HeroCard(
 
 @Composable
 private fun ModeTiles(
-    botName: String,
+    opponentName: String,
     onOpenComputer: () -> Unit,
     onOpenOverTheBoard: () -> Unit,
 ) {
@@ -283,7 +283,7 @@ private fun ModeTiles(
     Row(horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md)) {
         ModeTile(
             title = "vs Computer",
-            subtitle = botName,
+            subtitle = opponentName,
             tint = tints.washBlush,
             icon = {
                 Icon(

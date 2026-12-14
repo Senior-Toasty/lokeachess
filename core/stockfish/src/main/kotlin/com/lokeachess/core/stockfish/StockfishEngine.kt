@@ -165,19 +165,23 @@ class ProcessStockfishEngine(
                 if (existing != null && existing.isAlive && existingInfo != null &&
                     _lifecycleState.value == EngineLifecycleState.READY
                 ) {
-                    val reconfigResult = runCatching {
-                        applyConfigIfNeededLocked(existing, config)
+                    if (existingInfo.isFairyStockfish != config.requiresFairyStockfish) {
+                        resetClosedTransportLocked()
+                    } else {
+                        val reconfigResult = runCatching {
+                            applyConfigIfNeededLocked(existing, config)
+                        }
+                        if (reconfigResult.isSuccess) {
+                            return@withLock Result.success(existingInfo)
+                        }
+                        resetClosedTransportLocked()
                     }
-                    if (reconfigResult.isSuccess) {
-                        return@withLock Result.success(existingInfo)
-                    }
-                    resetClosedTransportLocked()
                 }
 
                 closeTransportLocked(sendQuit = false)
                 _lifecycleState.value = EngineLifecycleState.INITIALIZING
 
-                val binaryFile = binaryLocator.locateExecutable().getOrElse { err ->
+                val binaryFile = binaryLocator.locateExecutable(config).getOrElse { err ->
                     _lifecycleState.value = EngineLifecycleState.FAILED
                     return@withLock Result.failure(err)
                 }
@@ -576,7 +580,8 @@ class ProcessStockfishEngine(
         force: Boolean = false,
     ) {
         if (!force && appliedConfig == config) return
-        for (cmd in UciProtocolCodec.formatOptions(config)) {
+        val fairyEngine = activeInfo?.isFairyStockfish == true
+        for (cmd in UciProtocolCodec.formatOptions(config, includeVariantOption = fairyEngine)) {
             sendCommandLocked(transport, cmd)
         }
         awaitReadyOkLocked(transport)

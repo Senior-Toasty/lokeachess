@@ -54,8 +54,8 @@ echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME (jobs=$JOBS)"
 # 1. Fetch & SHA-256 verify official Stockfish default NNUE networks into src/
 make -C "$SF_SRC_DIR" net
 
-rm -rf "$JNI_LIBS_DIR"
 mkdir -p "$JNI_LIBS_DIR"
+rm -f "$JNI_LIBS_DIR"/*/libstockfish.so
 
 build_abi() {
   local abi="$1"

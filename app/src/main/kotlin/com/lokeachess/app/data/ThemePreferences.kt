@@ -21,7 +21,6 @@ data class AppPreferences(
     val showCoordinates: Boolean = true,
     val highlightLegalMoves: Boolean = true,
     val moveSounds: Boolean = true,
-    val botId: String = "clara",
 ) {
     val boardPaletteId: String get() = themeId
 }
@@ -47,8 +46,6 @@ class ThemePreferencesRepository(context: Context) {
 
     fun setMoveSounds(enabled: Boolean) = update { it.copy(moveSounds = enabled) }
 
-    fun setBot(botId: String) = update { it.copy(botId = botId) }
-
     fun reset() {
         prefs.edit().clear().apply()
         _state.value = AppPreferences()
@@ -61,7 +58,6 @@ class ThemePreferencesRepository(context: Context) {
             .putBoolean(KEY_COORDINATES, next.showCoordinates)
             .putBoolean(KEY_LEGAL_MOVES, next.highlightLegalMoves)
             .putBoolean(KEY_SOUNDS, next.moveSounds)
-            .putString(KEY_BOT, next.botId)
             .apply()
         _state.value = next
     }
@@ -73,7 +69,6 @@ class ThemePreferencesRepository(context: Context) {
         showCoordinates = prefs.getBoolean(KEY_COORDINATES, true),
         highlightLegalMoves = prefs.getBoolean(KEY_LEGAL_MOVES, true),
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),
-        botId = prefs.getString(KEY_BOT, null) ?: "clara",
     )
 
     private companion object {
@@ -85,7 +80,6 @@ class ThemePreferencesRepository(context: Context) {
         const val KEY_COORDINATES = "show_coordinates"
         const val KEY_LEGAL_MOVES = "highlight_legal_moves"
         const val KEY_SOUNDS = "move_sounds"
-        const val KEY_BOT = "bot_id"
     }
 }
 

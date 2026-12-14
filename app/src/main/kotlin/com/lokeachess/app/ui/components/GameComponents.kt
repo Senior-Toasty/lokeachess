@@ -40,6 +40,38 @@ import com.lokeachess.core.designsystem.theme.PillShape
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.PocketPieceModel
+
+
+@Composable
+fun PocketRow(
+    pieces: List<PocketPieceModel>,
+    modifier: Modifier = Modifier,
+) {
+    val visible = pieces.filter { it.count > 0 }
+    if (visible.isEmpty()) return
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        visible.forEach { pocket ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChessPieceArt(
+                    piece = ChessPieceModel(side = pocket.side, role = pocket.role),
+                    modifier = Modifier.size(18.dp),
+                )
+                if (pocket.count > 1) {
+                    Text(
+                        text = pocket.count.toString(),
+                        style = LokeType.MonoSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ClockPill(

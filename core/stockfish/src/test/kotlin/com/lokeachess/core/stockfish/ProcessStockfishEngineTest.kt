@@ -196,6 +196,59 @@ class ProcessStockfishEngineTest {
     }
 
     @Test
+    fun initializeRestartsTheProcessWhenSwitchingBetweenOfficialAndFairyBinaries() = runTest {
+        val official = tempFolder.newFile("libstockfish.so").apply {
+            writeText("#!/bin/sh\nexit 0\n")
+            assertTrue(setExecutable(true))
+        }
+        val fairy = tempFolder.newFile("libfairy_stockfish.so").apply {
+            writeText("#!/bin/sh\nexit 0\n")
+            assertTrue(setExecutable(true))
+        }
+        val openedPaths = mutableListOf<String>()
+        val factory = object : StockfishTransportFactory {
+            override fun open(executablePath: String): StockfishTransport {
+                openedPaths += executablePath
+                val isFairy = executablePath.endsWith("libfairy_stockfish.so")
+                return ScriptedTransport { cmd, t ->
+                    when (cmd) {
+                        "uci" -> t.emit(
+                            "id name ${if (isFairy) "Fairy-Stockfish 141226" else "Stockfish 17.1"}",
+                            "id author the Stockfish developers",
+                            if (isFairy) {
+                                "option name Skill Level type spin default 20 min -20 max 20"
+                            } else {
+                                "option name Skill Level type spin default 20 min 0 max 20"
+                            },
+                            "option name UCI_Variant type combo default chess var chess",
+                            "option name MultiPV type spin default 1 min 1 max 5",
+                            "uciok",
+                        )
+                        "isready" -> t.emit("readyok")
+                    }
+                }
+            }
+        }
+        val locator = object : StockfishBinaryLocator {
+            override fun locateExecutable(config: EngineConfiguration): Result<File> =
+                Result.success(if (config.requiresFairyStockfish) fairy else official)
+        }
+        val engine = ProcessStockfishEngine(binaryLocator = locator, transportFactory = factory)
+
+        val officialInfo = engine.initialize(DifficultyLevel.LEVEL_4.engineConfig(1)).getOrThrow()
+        val fairyInfo = engine.initialize(DifficultyLevel.LEVEL_1.engineConfig(1)).getOrThrow()
+        val officialAgain = engine.initialize(DifficultyLevel.LEVEL_4.engineConfig(1)).getOrThrow()
+
+        assertEquals("Stockfish 17.1", officialInfo.name)
+        assertEquals("Fairy-Stockfish 141226", fairyInfo.name)
+        assertEquals("Stockfish 17.1", officialAgain.name)
+        assertEquals(
+            listOf(official.absolutePath, fairy.absolutePath, official.absolutePath),
+            openedPaths,
+        )
+    }
+
+    @Test
     fun cancelSearchAndUnexpectedTerminationRecoverCleanly() = runTest {
         val exe = createDummyExecutable()
         val goStarted = CompletableDeferred<Unit>()

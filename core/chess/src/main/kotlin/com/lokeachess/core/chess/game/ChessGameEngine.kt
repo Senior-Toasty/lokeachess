@@ -123,6 +123,7 @@ interface ChessGameEngine {
 
     suspend fun analyzeCurrentPosition(
         limits: EngineSearchLimits,
+        config: EngineConfiguration? = null,
     ): Result<EngineSearchResult>
 
     suspend fun cancelComputerSearch(): Result<Unit>
@@ -888,6 +889,7 @@ class LocalChessGameEngine(
 
     override suspend fun analyzeCurrentPosition(
         limits: EngineSearchLimits,
+        config: EngineConfiguration?,
     ): Result<EngineSearchResult> {
         val engine = stockfishEngine
             ?: return Result.failure(
@@ -899,7 +901,7 @@ class LocalChessGameEngine(
         } ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
 
         engine.initialize(
-            EngineConfiguration.ANALYSIS_DEFAULT.copy(
+            (config ?: EngineConfiguration.ANALYSIS_DEFAULT).copy(
                 multiPv = limits.multiPv,
                 uciVariant = variant.uciVariant,
                 chess960 = variant == ChessVariant.CHESS960,

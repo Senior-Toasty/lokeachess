@@ -103,7 +103,6 @@ fun LokeachessNavHost(
                             chessCore = appContainer.chessCoreGateway,
                             puzzleCatalog = appContainer.puzzleCatalog,
                             progressStore = appContainer.puzzleProgressStore,
-                            preferences = appContainer.themePreferences,
                             sessionRepository = appContainer.playSessionRepository,
                         )
                     },
@@ -136,19 +135,19 @@ fun LokeachessNavHost(
                             engine = appContainer.chessGameEngine,
                             chessCore = appContainer.chessCoreGateway,
                             sessionRepository = appContainer.playSessionRepository,
-                            preferences = appContainer.themePreferences,
                         )
                     },
                 )
                 val state by vm.state.collectAsStateWithLifecycle()
                 PlaySetupScreen(
                     state = state,
-                    onPreviousBot = vm::previousBot,
-                    onNextBot = vm::nextBot,
                     onSelectSide = vm::selectSide,
                     onSelectTime = vm::selectTime,
                     onSelectVariant = vm::selectVariant,
                     onSelectDifficulty = vm::selectDifficulty,
+                    onPracticeMode = vm::setPracticeMode,
+                    onCasual = vm::setCasual,
+                    onFromPositionFen = vm::setFromPositionFen,
                     onStartMatch = {
                         vm.startMatch { navController.navigate(LokeachessDestination.Game) }
                     },
@@ -245,6 +244,7 @@ fun LokeachessNavHost(
                     onCancelPromotion = vm::cancelPromotion,
                     onUndo = vm::undo,
                     onRedo = vm::redo,
+                    onHint = vm::hint,
                     onResign = vm::resign,
                     onAcceptDraw = vm::acceptDraw,
                     onClaimThreefold = vm::claimThreefold,

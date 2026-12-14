@@ -4,18 +4,22 @@ plugins {
 }
 
 val requiredAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val requiredLibraries = listOf("libstockfish.so", "libfairy_stockfish.so")
 val jniLibsDir = file("src/main/jniLibs")
 val requireStockfish = System.getenv("LOKEACHESS_REQUIRE_STOCKFISH")?.equals("true", ignoreCase = true) == true
 
 if (requireStockfish) {
-    val missingAbis = requiredAbis.filter { abi ->
-        !file("src/main/jniLibs/$abi/libstockfish.so").isFile
+    val missing = requiredAbis.flatMap { abi ->
+        requiredLibraries
+            .filterNot { library -> file("src/main/jniLibs/$abi/$library").isFile }
+            .map { library -> "$abi/$library" }
     }
-    if (missingAbis.isNotEmpty()) {
+    if (missing.isNotEmpty()) {
         throw GradleException(
-            "LOKEACHESS_REQUIRE_STOCKFISH=true but libstockfish.so is missing for ABI(s): " +
-                "${missingAbis.joinToString(", ")} under $jniLibsDir. " +
-                "Run ./scripts/build_stockfish_android.sh before invoking Gradle.",
+            "LOKEACHESS_REQUIRE_STOCKFISH=true but engine binaries are missing: " +
+                "${missing.joinToString(", ")} under $jniLibsDir. " +
+                "Run both scripts/build_stockfish_android.sh and " +
+                "scripts/build_fairy_stockfish_android.sh before invoking Gradle.",
         )
     }
 }

@@ -25,7 +25,10 @@ internal object UciProtocolCodec {
         return "setoption name $name value $value"
     }
 
-    fun formatOptions(config: EngineConfiguration): List<String> = buildList {
+    fun formatOptions(
+        config: EngineConfiguration,
+        includeVariantOption: Boolean = false,
+    ): List<String> = buildList {
         add(formatSetOption("Threads", config.threads.toString()))
         add(formatSetOption("Hash", config.hashMb.toString()))
         add(formatSetOption("MultiPV", config.multiPv.toString()))
@@ -34,7 +37,7 @@ internal object UciProtocolCodec {
         if (config.limitStrength && config.uciElo != null) {
             add(formatSetOption("UCI_Elo", config.uciElo.toString()))
         }
-        if (config.uciVariant != "chess") {
+        if (includeVariantOption || config.uciVariant != "chess") {
             add(formatSetOption("UCI_Variant", config.uciVariant))
         }
         if (config.chess960) {
