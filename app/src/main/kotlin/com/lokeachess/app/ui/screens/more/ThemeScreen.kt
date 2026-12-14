@@ -34,13 +34,16 @@ import androidx.compose.ui.unit.dp
 import com.lokeachess.app.BuildConfig
 import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.BoardPalettes
+import com.lokeachess.app.data.PieceSetCatalog
 import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.app.data.toBoardColors
 import com.lokeachess.app.ui.components.MiniBoard
 import com.lokeachess.app.ui.components.ScreenSurface
+import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.designsystem.components.LokeBadge
 import com.lokeachess.core.designsystem.components.LokePillChip
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
+import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeToggleRow
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
@@ -56,6 +59,8 @@ fun ThemeScreen(
     onShowCoordinates: (Boolean) -> Unit,
     onHighlightLegalMoves: (Boolean) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
+    onSetOrientation: (BoardOrientationMode) -> Unit,
+    onSymmetricPieces: (Boolean) -> Unit,
     onToggleShowAll: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
@@ -205,12 +210,68 @@ fun ThemeScreen(
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PieceStyle.entries.forEach { style ->
-                        LokePillChip(
-                            text = style.label,
-                            selected = preferences.pieceStyle == style,
-                            onClick = { onSelectPieceStyle(style) },
+                val pieceSet = PieceSetCatalog.byId(preferences.pieceSetId)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PieceStyle.entries.forEach { style ->
+                            LokePillChip(
+                                text = style.label,
+                                selected = preferences.pieceStyle == style,
+                                onClick = { onSelectPieceStyle(style) },
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${pieceSet.label} · ${pieceSet.license} · ${pieceSet.attribution}",
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LokeSectionLabel(text = "Board behavior")
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(LokeSpacing.Lg),
+                        verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
+                    ) {
+                        Text(
+                            text = "Board orientation",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        LokeSegmentedPills(
+                            options = BoardOrientationMode.entries.map {
+                                when (it) {
+                                    BoardOrientationMode.MANUAL_WHITE -> "White"
+                                    BoardOrientationMode.MANUAL_BLACK -> "Black"
+                                    BoardOrientationMode.AUTO_TURN -> "Auto"
+                                }
+                            },
+                            selectedIndex = BoardOrientationMode.entries.indexOf(
+                                state.gameSettings.boardOrientationMode,
+                            ).coerceAtLeast(0),
+                            onSelect = { index ->
+                                onSetOrientation(
+                                    BoardOrientationMode.entries.getOrElse(index) {
+                                        BoardOrientationMode.AUTO_TURN
+                                    },
+                                )
+                            },
+                        )
+                        LokeToggleRow(
+                            label = "Mirror black piece art",
+                            checked = state.gameSettings.symmetricPieceOrientation,
+                            onCheckedChange = onSymmetricPieces,
+                            modifier = Modifier.padding(vertical = 4.dp),
                         )
                     }
                 }

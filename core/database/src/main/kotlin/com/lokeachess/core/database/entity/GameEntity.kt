@@ -25,6 +25,12 @@ data class GameEntity(
     val winnerSide: String?,
     @ColumnInfo(name = "draw_reason")
     val drawReason: String?,
+    @ColumnInfo(name = "variant", defaultValue = "STANDARD")
+    val variant: String = "STANDARD",
+    @ColumnInfo(name = "difficulty_level", defaultValue = "4")
+    val difficultyLevel: Int = 4,
+    @ColumnInfo(name = "draw_offer_by")
+    val drawOfferBy: String? = null,
     @ColumnInfo(name = "time_control_base_ms")
     val timeControlBaseMs: Long,
     @ColumnInfo(name = "time_control_increment_ms")

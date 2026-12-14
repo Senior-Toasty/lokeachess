@@ -55,6 +55,8 @@ fun PlaySetupScreen(
     onNextBot: () -> Unit,
     onSelectSide: (Int) -> Unit,
     onSelectTime: (Int) -> Unit,
+    onSelectVariant: (Int) -> Unit,
+    onSelectDifficulty: (Int) -> Unit,
     onStartMatch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -175,6 +177,26 @@ fun PlaySetupScreen(
                             )
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SetupMenu(
+                                label = "Variant",
+                                options = PlaySetupUiState.playableVariants.map { it.displayName },
+                                selectedIndex = state.variantIndex,
+                                onSelect = onSelectVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SetupMenu(
+                                label = "Difficulty",
+                                options = com.lokeachess.core.stockfish.DifficultyLevel.entries.map { it.displayName },
+                                selectedIndex = state.difficultyIndex,
+                                onSelect = onSelectDifficulty,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
                         LokePrimaryButton(
                             text = "Start match",
                             onClick = onStartMatch,
@@ -192,6 +214,48 @@ fun PlaySetupScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupMenu(
+    label: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        Surface(
+            onClick = { expanded = true },
+            shape = PillShape,
+            color = LocalLokeTints.current.washLilac,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = options.getOrElse(selectedIndex) { options.firstOrNull().orEmpty() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEachIndexed { index, item ->
+                DropdownMenuItem(
+                    text = { Text(text = item, style = MaterialTheme.typography.bodyMedium) },
+                    onClick = {
+                        onSelect(index)
+                        expanded = false
+                    },
+                )
             }
         }
     }

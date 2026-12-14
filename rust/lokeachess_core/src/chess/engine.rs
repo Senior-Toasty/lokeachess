@@ -4,12 +4,13 @@ use pgn_reader::{BufferedReader, RawHeader, SanPlus as PgnSanPlus, Skip, Visitor
 use shakmaty::fen::Fen;
 use shakmaty::san::{San, SanPlus};
 use shakmaty::uci::UciMove;
+use shakmaty::variant::{Variant, VariantPosition};
 use shakmaty::{CastlingMode, Chess, EnPassantMode, Move, Position, Role};
 
 use crate::chess::types::{
-    parse_square_name, AppliedMoveResult, BoardPiece, ChessColor, ChessPiece, DrawReason,
-    GameOutcome, GameReplayResult, LegalMoveInfo, ParsedPgnGame, PgnHeader, PieceRole,
-    PositionSnapshot,
+    parse_square_name, AppliedMoveResult, BoardPiece, ChessColor, ChessPiece, ChessVariant,
+    DrawReason, GameOutcome, GameReplayResult, LegalMoveInfo, ParsedPgnGame, PgnHeader,
+    PieceRole, PocketPiece, PositionSnapshot,
 };
 use crate::error::LokeachessCoreError;
 
@@ -17,6 +18,16 @@ pub const STANDARD_START_FEN: &str =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 pub(crate) fn parse_chess_fen(fen_str: &str) -> Result<Chess, LokeachessCoreError> {
+    parse_variant_fen(ChessVariant::Standard, fen_str).map(|pos| match pos {
+        VariantPosition::Chess(chess) => chess,
+        _ => unreachable!("standard FEN must produce a standard position"),
+    })
+}
+
+pub(crate) fn parse_variant_fen(
+    variant: ChessVariant,
+    fen_str: &str,
+) -> Result<VariantPosition, LokeachessCoreError> {
     let trimmed = fen_str.trim();
     if trimmed.is_empty() {
         return Err(LokeachessCoreError::InvalidFen {
@@ -28,51 +39,64 @@ pub(crate) fn parse_chess_fen(fen_str: &str) -> Result<Chess, LokeachessCoreErro
         .map_err(|err| LokeachessCoreError::InvalidFen {
             detail: format!("Malformed FEN '{trimmed}': {err}"),
         })?;
-
-    fen.into_position(CastlingMode::Standard)
+    let setup = fen.into_setup();
+    let (shakmaty_variant, castling_mode) = variant_engine_config(variant);
+    VariantPosition::from_setup(shakmaty_variant, setup, castling_mode)
         .map_err(|err| LokeachessCoreError::InvalidFen {
-            detail: format!("Illegal chess position '{trimmed}': {err}"),
+            detail: format!("Illegal {variant:?} position '{trimmed}': {err}"),
         })
 }
 
-pub(crate) fn position_to_fen(pos: &Chess) -> String {
+fn variant_engine_config(variant: ChessVariant) -> (Variant, CastlingMode) {
+    let shakmaty_variant = match variant {
+        ChessVariant::Standard | ChessVariant::Chess960 | ChessVariant::FromPosition => Variant::Chess,
+        ChessVariant::KingOfTheHill => Variant::KingOfTheHill,
+        ChessVariant::ThreeCheck => Variant::ThreeCheck,
+        ChessVariant::Crazyhouse => Variant::Crazyhouse,
+        ChessVariant::Antichess => Variant::Antichess,
+        ChessVariant::Atomic => Variant::Atomic,
+        ChessVariant::Horde => Variant::Horde,
+        ChessVariant::RacingKings => Variant::RacingKings,
+    };
+    let castling_mode = if variant == ChessVariant::Chess960 {
+        CastlingMode::Chess960
+    } else {
+        CastlingMode::Standard
+    };
+    (shakmaty_variant, castling_mode)
+}
+
+pub(crate) fn position_to_fen(pos: &VariantPosition) -> String {
     Fen::from_position(pos.clone(), EnPassantMode::Legal).to_string()
 }
 
-fn repetition_key(pos: &Chess) -> String {
+fn repetition_key(pos: &VariantPosition) -> String {
     let full = position_to_fen(pos);
-    full.split_whitespace().take(4).collect::<Vec<_>>().join(" ")
+    let fields = full.split_whitespace().collect::<Vec<_>>();
+    let keep = fields.len().saturating_sub(2);
+    fields.into_iter().take(keep).collect::<Vec<_>>().join(" ")
 }
 
-fn castling_rights_string(pos: &Chess) -> String {
-    let castles = pos.castles();
-    let mut s = String::new();
-    if castles.has(shakmaty::Color::White, shakmaty::CastlingSide::KingSide) {
-        s.push('K');
-    }
-    if castles.has(shakmaty::Color::White, shakmaty::CastlingSide::QueenSide) {
-        s.push('Q');
-    }
-    if castles.has(shakmaty::Color::Black, shakmaty::CastlingSide::KingSide) {
-        s.push('k');
-    }
-    if castles.has(shakmaty::Color::Black, shakmaty::CastlingSide::QueenSide) {
-        s.push('q');
-    }
-    if s.is_empty() {
-        "-".to_string()
-    } else {
-        s
-    }
+fn castling_rights_string(pos: &VariantPosition) -> String {
+    let fen = position_to_fen(pos);
+    fen.split_whitespace()
+        .nth(2)
+        .unwrap_or("-")
+        .to_string()
 }
 
-fn build_legal_move_info(pos: &Chess, mv: &Move) -> LegalMoveInfo {
-    let uci = mv.to_uci(CastlingMode::Standard).to_string();
-    let from_square = mv.from().map(|s| s.to_string()).unwrap_or_else(|| uci[..2].to_string());
-    let to_square = if uci.len() >= 4 {
-        uci[2..4].to_string()
+fn build_legal_move_info(pos: &VariantPosition, mv: &Move) -> LegalMoveInfo {
+    let uci = mv.to_uci(pos.castles().mode()).to_string();
+    let is_drop = matches!(mv, Move::Put { .. });
+    let from_square = if is_drop {
+        String::new()
     } else {
-        mv.to().to_string()
+        uci.get(..2).unwrap_or_default().to_string()
+    };
+    let to_square = if is_drop {
+        uci.split('@').nth(1).unwrap_or_default().to_string()
+    } else {
+        uci.get(2..4).unwrap_or_default().to_string()
     };
     let san = SanPlus::from_move(pos.clone(), mv).to_string();
     let captured_role = mv.capture().map(PieceRole::from_shakmaty);
@@ -86,12 +110,14 @@ fn build_legal_move_info(pos: &Chess, mv: &Move) -> LegalMoveInfo {
         is_capture: mv.is_capture(),
         is_castling: mv.is_castle(),
         is_en_passant: mv.is_en_passant(),
+        is_drop,
         captured_role,
     }
 }
 
 pub(crate) fn build_snapshot(
-    pos: &Chess,
+    pos: &VariantPosition,
+    variant: ChessVariant,
     repetition_count_current: u32,
 ) -> PositionSnapshot {
     let fen = position_to_fen(pos);
@@ -108,7 +134,16 @@ pub(crate) fn build_snapshot(
     let can_claim_fifty_move_rule = halfmove_clock >= 100;
     let is_seventy_five_move_rule = halfmove_clock >= 150;
 
-    let outcome = if is_checkmate {
+    let outcome = if let Some(variant_outcome) = pos.variant_outcome() {
+        match variant_outcome {
+            shakmaty::Outcome::Decisive { winner } => GameOutcome::VariantWin {
+                winner: ChessColor::from_shakmaty(winner),
+            },
+            shakmaty::Outcome::Draw => GameOutcome::Draw {
+                reason: DrawReason::VariantDraw,
+            },
+        }
+    } else if is_checkmate {
         GameOutcome::Checkmate {
             winner: turn.opposite(),
         }
@@ -140,6 +175,34 @@ pub(crate) fn build_snapshot(
         });
     }
 
+    let mut pockets = Vec::new();
+    if let Some(pocket_state) = pos.pockets() {
+        let roles = [
+            shakmaty::Role::Pawn,
+            shakmaty::Role::Knight,
+            shakmaty::Role::Bishop,
+            shakmaty::Role::Rook,
+            shakmaty::Role::Queen,
+        ];
+        for color in [shakmaty::Color::White, shakmaty::Color::Black] {
+            for role in roles {
+                let count = *pocket_state.piece(shakmaty::Piece { color, role });
+                if count > 0 {
+                    pockets.push(PocketPiece {
+                        color: ChessColor::from_shakmaty(color),
+                        role: PieceRole::from_shakmaty(role),
+                        count: u32::from(count),
+                    });
+                }
+            }
+        }
+    }
+
+    let (remaining_checks_white, remaining_checks_black) = pos
+        .remaining_checks()
+        .map(|checks| (Some(u32::from(checks.white)), Some(u32::from(checks.black))))
+        .unwrap_or((None, None));
+
     let legal_moves = if matches!(outcome, GameOutcome::Ongoing) {
         pos.legal_moves()
             .into_iter()
@@ -151,6 +214,7 @@ pub(crate) fn build_snapshot(
 
     PositionSnapshot {
         fen,
+        variant,
         turn,
         is_check,
         is_checkmate,
@@ -164,6 +228,9 @@ pub(crate) fn build_snapshot(
         fullmove_number,
         castling_rights: castling_rights_string(pos),
         en_passant_square: pos.legal_ep_square().map(|sq| sq.to_string()),
+        remaining_checks_white,
+        remaining_checks_black,
+        pockets,
         pieces,
         legal_moves,
         outcome,
@@ -171,11 +238,18 @@ pub(crate) fn build_snapshot(
 }
 
 pub fn inspect_position(fen: &str) -> Result<PositionSnapshot, LokeachessCoreError> {
-    let pos = parse_chess_fen(fen)?;
-    Ok(build_snapshot(&pos, 1))
+    inspect_variant_position(ChessVariant::Standard, fen)
 }
 
-fn resolve_uci_move(pos: &Chess, uci_str: &str) -> Result<Move, LokeachessCoreError> {
+pub fn inspect_variant_position(
+    variant: ChessVariant,
+    fen: &str,
+) -> Result<PositionSnapshot, LokeachessCoreError> {
+    let pos = parse_variant_fen(variant, fen)?;
+    Ok(build_snapshot(&pos, variant, 1))
+}
+
+fn resolve_uci_move(pos: &VariantPosition, uci_str: &str) -> Result<Move, LokeachessCoreError> {
     let trimmed = uci_str.trim();
     let uci: UciMove = UciMove::from_ascii(trimmed.as_bytes()).map_err(|err| {
         LokeachessCoreError::IllegalMove {
@@ -189,13 +263,14 @@ fn resolve_uci_move(pos: &Chess, uci_str: &str) -> Result<Move, LokeachessCoreEr
 }
 
 fn apply_resolved_move(
-    pos: &Chess,
+    pos: &VariantPosition,
+    variant: ChessVariant,
     mv: Move,
     repetition_counts: &mut HashMap<String, u32>,
-) -> Result<(Chess, AppliedMoveResult), LokeachessCoreError> {
+) -> Result<(VariantPosition, AppliedMoveResult), LokeachessCoreError> {
     let fen_before = position_to_fen(pos);
     let moved_side = ChessColor::from_shakmaty(pos.turn());
-    let uci = mv.to_uci(CastlingMode::Standard).to_string();
+    let uci = mv.to_uci(pos.castles().mode()).to_string();
     let san = SanPlus::from_move(pos.clone(), &mv).to_string();
     let captured_piece = mv.capture().map(|role| ChessPiece {
         color: moved_side.opposite(),
@@ -204,6 +279,7 @@ fn apply_resolved_move(
     let promotion = mv.promotion().map(PieceRole::from_shakmaty);
     let is_castling = mv.is_castle();
     let is_en_passant = mv.is_en_passant();
+    let is_drop = matches!(mv, Move::Put { .. });
 
     let next_pos = pos.clone().play(&mv).map_err(|err| {
         LokeachessCoreError::IllegalMove {
@@ -216,7 +292,7 @@ fn apply_resolved_move(
     *count += 1;
     let rep_count = *count;
 
-    let snapshot_after = build_snapshot(&next_pos, rep_count);
+    let snapshot_after = build_snapshot(&next_pos, variant, rep_count);
     let result = AppliedMoveResult {
         uci,
         san,
@@ -230,6 +306,7 @@ fn apply_resolved_move(
         is_stalemate: snapshot_after.is_stalemate,
         is_castling,
         is_en_passant,
+        is_drop,
         position_after: snapshot_after,
     };
 
@@ -242,7 +319,23 @@ pub fn apply_move_squares(
     to_square: &str,
     promotion: Option<PieceRole>,
 ) -> Result<AppliedMoveResult, LokeachessCoreError> {
-    let pos = parse_chess_fen(fen)?;
+    apply_variant_move_squares(
+        ChessVariant::Standard,
+        fen,
+        from_square,
+        to_square,
+        promotion,
+    )
+}
+
+pub fn apply_variant_move_squares(
+    variant: ChessVariant,
+    fen: &str,
+    from_square: &str,
+    to_square: &str,
+    promotion: Option<PieceRole>,
+) -> Result<AppliedMoveResult, LokeachessCoreError> {
+    let pos = parse_variant_fen(variant, fen)?;
     if pos.is_game_over() {
         return Err(LokeachessCoreError::IllegalMove {
             detail: "Cannot submit move after game has ended.".to_string(),
@@ -252,10 +345,17 @@ pub fn apply_move_squares(
     let from = parse_square_name(from_square)?;
     let to = parse_square_name(to_square)?;
     let promo_role: Option<Role> = promotion.map(PieceRole::to_shakmaty);
+    let castling_mode = pos.castles().mode();
 
     let mut matched_move: Option<Move> = None;
     for candidate in pos.legal_moves() {
-        let uci = candidate.to_uci(CastlingMode::Standard).to_string();
+        if matches!(candidate, Move::Put { .. }) {
+            continue;
+        }
+        let uci = candidate.to_uci(castling_mode).to_string();
+        if uci.len() < 4 {
+            continue;
+        }
         let candidate_from = &uci[..2];
         let candidate_to = &uci[2..4];
         if candidate_from == from.to_string()
@@ -278,7 +378,7 @@ pub fn apply_move_squares(
 
     let mut counts = HashMap::new();
     counts.insert(repetition_key(&pos), 1);
-    let (_, applied) = apply_resolved_move(&pos, mv, &mut counts)?;
+    let (_, applied) = apply_resolved_move(&pos, variant, mv, &mut counts)?;
     Ok(applied)
 }
 
@@ -286,7 +386,15 @@ pub fn apply_uci_move(
     fen: &str,
     uci: &str,
 ) -> Result<AppliedMoveResult, LokeachessCoreError> {
-    let pos = parse_chess_fen(fen)?;
+    apply_variant_uci_move(ChessVariant::Standard, fen, uci)
+}
+
+pub fn apply_variant_uci_move(
+    variant: ChessVariant,
+    fen: &str,
+    uci: &str,
+) -> Result<AppliedMoveResult, LokeachessCoreError> {
+    let pos = parse_variant_fen(variant, fen)?;
     if pos.is_game_over() {
         return Err(LokeachessCoreError::IllegalMove {
             detail: "Cannot submit move after game has ended.".to_string(),
@@ -295,7 +403,7 @@ pub fn apply_uci_move(
     let mv = resolve_uci_move(&pos, uci)?;
     let mut counts = HashMap::new();
     counts.insert(repetition_key(&pos), 1);
-    let (_, applied) = apply_resolved_move(&pos, mv, &mut counts)?;
+    let (_, applied) = apply_resolved_move(&pos, variant, mv, &mut counts)?;
     Ok(applied)
 }
 
@@ -303,11 +411,19 @@ pub fn replay_game_line(
     initial_fen: Option<&str>,
     moves_uci: &[String],
 ) -> Result<GameReplayResult, LokeachessCoreError> {
+    replay_variant_game_line(ChessVariant::Standard, initial_fen, moves_uci)
+}
+
+pub fn replay_variant_game_line(
+    variant: ChessVariant,
+    initial_fen: Option<&str>,
+    moves_uci: &[String],
+) -> Result<GameReplayResult, LokeachessCoreError> {
     let start_fen_str = initial_fen
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(STANDARD_START_FEN);
-    let mut pos = parse_chess_fen(start_fen_str)?;
+    let mut pos = parse_variant_fen(variant, start_fen_str)?;
     let canonical_initial_fen = position_to_fen(&pos);
 
     let mut counts = HashMap::new();
@@ -316,7 +432,7 @@ pub fn replay_game_line(
     let mut applied_moves = Vec::with_capacity(moves_uci.len());
 
     for (idx, raw_uci) in moves_uci.iter().enumerate() {
-        let current_snapshot = build_snapshot(&pos, last_rep_count);
+        let current_snapshot = build_snapshot(&pos, variant, last_rep_count);
         if !matches!(current_snapshot.outcome, GameOutcome::Ongoing) {
             return Err(LokeachessCoreError::IllegalMove {
                 detail: format!(
@@ -326,13 +442,13 @@ pub fn replay_game_line(
             });
         }
         let mv = resolve_uci_move(&pos, raw_uci)?;
-        let (next_pos, applied) = apply_resolved_move(&pos, mv, &mut counts)?;
+        let (next_pos, applied) = apply_resolved_move(&pos, variant, mv, &mut counts)?;
         last_rep_count = *counts.get(&repetition_key(&next_pos)).unwrap_or(&1);
         pos = next_pos;
         applied_moves.push(applied);
     }
 
-    let current_position = build_snapshot(&pos, last_rep_count);
+    let current_position = build_snapshot(&pos, variant, last_rep_count);
     Ok(GameReplayResult {
         initial_fen: canonical_initial_fen,
         current_position,
@@ -340,10 +456,78 @@ pub fn replay_game_line(
     })
 }
 
+pub fn variant_start_fen(
+    variant: ChessVariant,
+    seed: u64,
+) -> Result<String, LokeachessCoreError> {
+    if variant.requires_custom_fen() {
+        return Err(LokeachessCoreError::InvalidInput {
+            detail: "From Position requires an explicit starting FEN.".to_string(),
+        });
+    }
+    if variant == ChessVariant::Chess960 {
+        return Ok(generate_chess960_start_fen(seed));
+    }
+    let (shakmaty_variant, _) = variant_engine_config(variant);
+    Ok(position_to_fen(&VariantPosition::new(shakmaty_variant)))
+}
+
+fn generate_chess960_start_fen(seed: u64) -> String {
+    let mut state = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut back_rank: [Option<char>; 8] = [None; 8];
+
+    let light_files = [1usize, 3, 5, 7];
+    let light_bishop = light_files[next_random(&mut state) as usize % light_files.len()];
+    back_rank[light_bishop] = Some('b');
+
+    let dark_files = [0usize, 2, 4, 6];
+    let dark_bishop = dark_files[next_random(&mut state) as usize % dark_files.len()];
+    back_rank[dark_bishop] = Some('b');
+
+    let mut free: Vec<usize> = (0..8).filter(|i| back_rank[*i].is_none()).collect();
+    let queen_index = next_random(&mut state) as usize % free.len();
+    back_rank[free.remove(queen_index)] = Some('q');
+
+    let knight_one_index = next_random(&mut state) as usize % free.len();
+    let knight_one = free.remove(knight_one_index);
+    back_rank[knight_one] = Some('n');
+    let knight_two_index = next_random(&mut state) as usize % free.len();
+    let knight_two = free.remove(knight_two_index);
+    back_rank[knight_two] = Some('n');
+
+    let rook_one = free[0];
+    let king = free[1];
+    let rook_two = free[2];
+    back_rank[rook_one] = Some('r');
+    back_rank[king] = Some('k');
+    back_rank[rook_two] = Some('r');
+
+    let white_rank: String = back_rank.iter().map(|piece| piece.unwrap().to_ascii_uppercase()).collect();
+    let black_rank: String = back_rank.iter().map(|piece| piece.unwrap()).collect();
+    let rights = format!(
+        "{}{}{}{}",
+        (b'A' + rook_one as u8) as char,
+        (b'A' + rook_two as u8) as char,
+        (b'a' + rook_one as u8) as char,
+        (b'a' + rook_two as u8) as char,
+    );
+    format!(
+        "{black_rank}/pppppppp/8/8/8/8/PPPPPPPP/{white_rank} w {rights} - 0 1"
+    )
+}
+
+fn next_random(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 struct PgnGameCollector {
     headers: Vec<PgnHeader>,
     initial_fen_override: Option<String>,
-    pos: Option<Chess>,
+    pos: Option<VariantPosition>,
     repetition_counts: HashMap<String, u32>,
     last_rep_count: u32,
     moves_uci: Vec<String>,
@@ -369,13 +553,13 @@ impl Default for PgnGameCollector {
 }
 
 impl PgnGameCollector {
-    fn ensure_position(&mut self) -> Result<&mut Chess, LokeachessCoreError> {
+    fn ensure_position(&mut self) -> Result<&mut VariantPosition, LokeachessCoreError> {
         if self.pos.is_none() {
             let start = self
                 .initial_fen_override
                 .as_deref()
                 .unwrap_or(STANDARD_START_FEN);
-            let chess = parse_chess_fen(start)?;
+            let chess = parse_variant_fen(ChessVariant::Standard, start)?;
             self.repetition_counts.insert(repetition_key(&chess), 1);
             self.last_rep_count = 1;
             self.pos = Some(chess);
@@ -458,7 +642,7 @@ impl Visitor for PgnGameCollector {
             }
         };
 
-        match apply_resolved_move(&pos, mv, &mut self.repetition_counts) {
+        match apply_resolved_move(&pos, ChessVariant::Standard, mv, &mut self.repetition_counts) {
             Ok((next_pos, applied)) => {
                 self.last_rep_count = *self
                     .repetition_counts
@@ -490,15 +674,21 @@ impl Visitor for PgnGameCollector {
         }
         let pos = self.ensure_position()?.clone();
         let initial_fen = match self.initial_fen_override.as_deref() {
-            Some(f) => position_to_fen(&parse_chess_fen(f)?),
+            Some(f) => position_to_fen(&parse_variant_fen(ChessVariant::Standard, f)?),
             None => STANDARD_START_FEN.to_string(),
         };
-        let snapshot = build_snapshot(&pos, self.last_rep_count);
+        let snapshot = build_snapshot(&pos, ChessVariant::Standard, self.last_rep_count);
         let derived_result = match &snapshot.outcome {
             GameOutcome::Checkmate {
                 winner: ChessColor::White,
+            }
+            | GameOutcome::VariantWin {
+                winner: ChessColor::White,
             } => "1-0",
             GameOutcome::Checkmate {
+                winner: ChessColor::Black,
+            }
+            | GameOutcome::VariantWin {
                 winner: ChessColor::Black,
             } => "0-1",
             GameOutcome::Draw { .. } => "1/2-1/2",
@@ -590,8 +780,14 @@ pub fn export_pgn_game(
         .unwrap_or_else(|| match &replay.current_position.outcome {
             GameOutcome::Checkmate {
                 winner: ChessColor::White,
+            }
+            | GameOutcome::VariantWin {
+                winner: ChessColor::White,
             } => "1-0".to_string(),
             GameOutcome::Checkmate {
+                winner: ChessColor::Black,
+            }
+            | GameOutcome::VariantWin {
                 winner: ChessColor::Black,
             } => "0-1".to_string(),
             GameOutcome::Draw { .. } => "1/2-1/2".to_string(),

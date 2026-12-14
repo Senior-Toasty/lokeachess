@@ -21,8 +21,16 @@ class UnavailableChessCoreGateway : ChessCoreGateway {
 
     override suspend fun getStandardStartFen(): Result<String> = Result.failure(error)
 
+    override suspend fun getVariantStartFen(variant: ChessVariant, seed: Long): Result<String> =
+        Result.failure(error)
+
     override suspend fun inspectPosition(fen: String): Result<ChessPositionSnapshot> =
         Result.failure(error)
+
+    override suspend fun inspectVariantPosition(
+        variant: ChessVariant,
+        fen: String,
+    ): Result<ChessPositionSnapshot> = Result.failure(error)
 
     override suspend fun applyMove(
         fen: String,
@@ -34,7 +42,27 @@ class UnavailableChessCoreGateway : ChessCoreGateway {
     override suspend fun applyUciMove(fen: String, uci: String): Result<AppliedMoveModel> =
         Result.failure(error)
 
+    override suspend fun applyVariantMove(
+        variant: ChessVariant,
+        fen: String,
+        fromSquare: String,
+        toSquare: String,
+        promotion: ChessPieceRole?,
+    ): Result<AppliedMoveModel> = Result.failure(error)
+
+    override suspend fun applyVariantUciMove(
+        variant: ChessVariant,
+        fen: String,
+        uci: String,
+    ): Result<AppliedMoveModel> = Result.failure(error)
+
     override suspend fun replayGameLine(
+        initialFen: String?,
+        movesUci: List<String>,
+    ): Result<GameReplayModel> = Result.failure(error)
+
+    override suspend fun replayVariantGameLine(
+        variant: ChessVariant,
         initialFen: String?,
         movesUci: List<String>,
     ): Result<GameReplayModel> = Result.failure(error)

@@ -1,0 +1,399 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "f9e5b47a53d6b5fc4f8fb3468b16b4c4",
+    "entities": [
+      {
+        "tableName": "games",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `white_player_name` TEXT NOT NULL, `black_player_name` TEXT NOT NULL, `initial_fen` TEXT NOT NULL, `current_fen` TEXT NOT NULL, `current_ply` INTEGER NOT NULL, `status` TEXT NOT NULL, `winner_side` TEXT, `draw_reason` TEXT, `variant` TEXT NOT NULL DEFAULT 'STANDARD', `difficulty_level` INTEGER NOT NULL DEFAULT 4, `draw_offer_by` TEXT, `time_control_base_ms` INTEGER NOT NULL, `time_control_increment_ms` INTEGER NOT NULL, `white_remaining_ms` INTEGER NOT NULL, `black_remaining_ms` INTEGER NOT NULL, `active_clock_side` TEXT, `is_clock_running` INTEGER NOT NULL, `created_at_epoch_ms` INTEGER NOT NULL, `updated_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "whitePlayerName",
+            "columnName": "white_player_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blackPlayerName",
+            "columnName": "black_player_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "initialFen",
+            "columnName": "initial_fen",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentFen",
+            "columnName": "current_fen",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentPly",
+            "columnName": "current_ply",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "winnerSide",
+            "columnName": "winner_side",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "drawReason",
+            "columnName": "draw_reason",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "variant",
+            "columnName": "variant",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'STANDARD'"
+          },
+          {
+            "fieldPath": "difficultyLevel",
+            "columnName": "difficulty_level",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "4"
+          },
+          {
+            "fieldPath": "drawOfferBy",
+            "columnName": "draw_offer_by",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "timeControlBaseMs",
+            "columnName": "time_control_base_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeControlIncrementMs",
+            "columnName": "time_control_increment_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "whiteRemainingMs",
+            "columnName": "white_remaining_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blackRemainingMs",
+            "columnName": "black_remaining_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activeClockSide",
+            "columnName": "active_clock_side",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "isClockRunning",
+            "columnName": "is_clock_running",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "created_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "moves",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`game_id` TEXT NOT NULL, `ply_index` INTEGER NOT NULL, `uci` TEXT NOT NULL, `san` TEXT NOT NULL, `fen_before` TEXT NOT NULL, `fen_after` TEXT NOT NULL, `moved_side` TEXT NOT NULL, `captured_side` TEXT, `captured_role` TEXT, `promotion_role` TEXT, `is_check` INTEGER NOT NULL, `is_checkmate` INTEGER NOT NULL, `is_castling` INTEGER NOT NULL, `is_en_passant` INTEGER NOT NULL, `is_drop` INTEGER NOT NULL DEFAULT 0, `white_remaining_ms_before` INTEGER NOT NULL, `black_remaining_ms_before` INTEGER NOT NULL, `white_remaining_ms_after` INTEGER NOT NULL, `black_remaining_ms_after` INTEGER NOT NULL, PRIMARY KEY(`game_id`, `ply_index`), FOREIGN KEY(`game_id`) REFERENCES `games`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "gameId",
+            "columnName": "game_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "plyIndex",
+            "columnName": "ply_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uci",
+            "columnName": "uci",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "san",
+            "columnName": "san",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fenBefore",
+            "columnName": "fen_before",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fenAfter",
+            "columnName": "fen_after",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "movedSide",
+            "columnName": "moved_side",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "capturedSide",
+            "columnName": "captured_side",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "capturedRole",
+            "columnName": "captured_role",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "promotionRole",
+            "columnName": "promotion_role",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "isCheck",
+            "columnName": "is_check",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCheckmate",
+            "columnName": "is_checkmate",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCastling",
+            "columnName": "is_castling",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isEnPassant",
+            "columnName": "is_en_passant",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDrop",
+            "columnName": "is_drop",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "whiteRemainingMsBefore",
+            "columnName": "white_remaining_ms_before",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blackRemainingMsBefore",
+            "columnName": "black_remaining_ms_before",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "whiteRemainingMsAfter",
+            "columnName": "white_remaining_ms_after",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blackRemainingMsAfter",
+            "columnName": "black_remaining_ms_after",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "game_id",
+            "ply_index"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_moves_game_id",
+            "unique": false,
+            "columnNames": [
+              "game_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_moves_game_id` ON `${TABLE_NAME}` (`game_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "games",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "game_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "game_settings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `default_base_time_ms` INTEGER NOT NULL, `default_increment_ms` INTEGER NOT NULL, `default_white_player_name` TEXT NOT NULL, `default_black_player_name` TEXT NOT NULL, `confirm_before_abandon` INTEGER NOT NULL, `auto_promote_to_queen` INTEGER NOT NULL, `default_variant` TEXT NOT NULL DEFAULT 'STANDARD', `default_difficulty_level` INTEGER NOT NULL DEFAULT 4, `board_orientation_mode` TEXT NOT NULL DEFAULT 'AUTO_TURN', `manual_board_orientation` TEXT NOT NULL DEFAULT 'WHITE', `symmetric_piece_orientation` INTEGER NOT NULL DEFAULT 0, `updated_at_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultBaseTimeMs",
+            "columnName": "default_base_time_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultIncrementMs",
+            "columnName": "default_increment_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultWhitePlayerName",
+            "columnName": "default_white_player_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultBlackPlayerName",
+            "columnName": "default_black_player_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confirmBeforeAbandon",
+            "columnName": "confirm_before_abandon",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autoPromoteToQueen",
+            "columnName": "auto_promote_to_queen",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "defaultVariant",
+            "columnName": "default_variant",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'STANDARD'"
+          },
+          {
+            "fieldPath": "defaultDifficultyLevel",
+            "columnName": "default_difficulty_level",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "4"
+          },
+          {
+            "fieldPath": "boardOrientationMode",
+            "columnName": "board_orientation_mode",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'AUTO_TURN'"
+          },
+          {
+            "fieldPath": "manualBoardOrientation",
+            "columnName": "manual_board_orientation",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'WHITE'"
+          },
+          {
+            "fieldPath": "symmetricPieceOrientation",
+            "columnName": "symmetric_piece_orientation",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updated_at_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f9e5b47a53d6b5fc4f8fb3468b16b4c4')"
+    ]
+  }
+}

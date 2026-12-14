@@ -18,8 +18,10 @@ data class ChessClockConfig(
         val BULLET_1_0 = ChessClockConfig(baseTimeMs = 60_000L, incrementMs = 0L)
         val BLITZ_3_2 = ChessClockConfig(baseTimeMs = 180_000L, incrementMs = 2_000L)
         val BLITZ_5_0 = ChessClockConfig(baseTimeMs = 300_000L, incrementMs = 0L)
+        val BLITZ_5_3 = ChessClockConfig(baseTimeMs = 300_000L, incrementMs = 3_000L)
         val RAPID_10_0 = ChessClockConfig(baseTimeMs = 600_000L, incrementMs = 0L)
         val RAPID_15_10 = ChessClockConfig(baseTimeMs = 900_000L, incrementMs = 10_000L)
+        val DEFAULT = BLITZ_5_3
     }
 }
 

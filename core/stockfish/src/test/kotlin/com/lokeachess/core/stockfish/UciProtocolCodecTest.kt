@@ -55,6 +55,16 @@ class UciProtocolCodecTest {
         assertTrue(maxOptions.contains("setoption name Skill Level value 20"))
         assertTrue(maxOptions.contains("setoption name UCI_LimitStrength value false"))
         assertTrue(maxOptions.none { it.contains("UCI_Elo") })
+
+        val negative = UciProtocolCodec.formatOptions(
+            EngineConfiguration(skillLevel = -12, multiPv = 10, uciVariant = "crazyhouse"),
+        )
+        assertTrue(negative.contains("setoption name Skill Level value -12"))
+        assertTrue(negative.contains("setoption name MultiPV value 10"))
+        assertTrue(negative.contains("setoption name UCI_Variant value crazyhouse"))
+
+        val chess960 = UciProtocolCodec.formatOptions(EngineConfiguration(chess960 = true))
+        assertTrue(chess960.contains("setoption name UCI_Chess960 value true"))
     }
 
     @Test

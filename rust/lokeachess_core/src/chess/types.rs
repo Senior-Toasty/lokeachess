@@ -1,6 +1,39 @@
 use crate::error::LokeachessCoreError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum ChessVariant {
+    Standard,
+    Chess960,
+    KingOfTheHill,
+    ThreeCheck,
+    Crazyhouse,
+    Antichess,
+    Atomic,
+    Horde,
+    RacingKings,
+    FromPosition,
+}
+
+impl ChessVariant {
+    pub const fn uci_variant(self) -> &'static str {
+        match self {
+            Self::Standard | Self::Chess960 | Self::FromPosition => "chess",
+            Self::KingOfTheHill => "kingofthehill",
+            Self::ThreeCheck => "3check",
+            Self::Crazyhouse => "crazyhouse",
+            Self::Antichess => "antichess",
+            Self::Atomic => "atomic",
+            Self::Horde => "horde",
+            Self::RacingKings => "racingkings",
+        }
+    }
+
+    pub const fn requires_custom_fen(self) -> bool {
+        matches!(self, Self::FromPosition)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum ChessColor {
     White,
     Black,
@@ -87,7 +120,15 @@ pub struct LegalMoveInfo {
     pub is_capture: bool,
     pub is_castling: bool,
     pub is_en_passant: bool,
+    pub is_drop: bool,
     pub captured_role: Option<PieceRole>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PocketPiece {
+    pub color: ChessColor,
+    pub role: PieceRole,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -99,18 +140,21 @@ pub enum DrawReason {
     FiftyMoveRule,
     SeventyFiveMoveRule,
     Agreement,
+    VariantDraw,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum GameOutcome {
     Ongoing,
     Checkmate { winner: ChessColor },
+    VariantWin { winner: ChessColor },
     Draw { reason: DrawReason },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PositionSnapshot {
     pub fen: String,
+    pub variant: ChessVariant,
     pub turn: ChessColor,
     pub is_check: bool,
     pub is_checkmate: bool,
@@ -124,6 +168,9 @@ pub struct PositionSnapshot {
     pub fullmove_number: u32,
     pub castling_rights: String,
     pub en_passant_square: Option<String>,
+    pub remaining_checks_white: Option<u32>,
+    pub remaining_checks_black: Option<u32>,
+    pub pockets: Vec<PocketPiece>,
     pub pieces: Vec<BoardPiece>,
     pub legal_moves: Vec<LegalMoveInfo>,
     pub outcome: GameOutcome,
@@ -143,6 +190,7 @@ pub struct AppliedMoveResult {
     pub is_stalemate: bool,
     pub is_castling: bool,
     pub is_en_passant: bool,
+    pub is_drop: bool,
     pub position_after: PositionSnapshot,
 }
 

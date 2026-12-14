@@ -47,6 +47,8 @@ data class MoveEntity(
     val isCastling: Boolean,
     @ColumnInfo(name = "is_en_passant")
     val isEnPassant: Boolean,
+    @ColumnInfo(name = "is_drop", defaultValue = "0")
+    val isDrop: Boolean = false,
     @ColumnInfo(name = "white_remaining_ms_before")
     val whiteRemainingMsBefore: Long,
     @ColumnInfo(name = "black_remaining_ms_before")

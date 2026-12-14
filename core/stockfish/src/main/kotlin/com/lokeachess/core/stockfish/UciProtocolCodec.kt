@@ -34,6 +34,12 @@ internal object UciProtocolCodec {
         if (config.limitStrength && config.uciElo != null) {
             add(formatSetOption("UCI_Elo", config.uciElo.toString()))
         }
+        if (config.uciVariant != "chess") {
+            add(formatSetOption("UCI_Variant", config.uciVariant))
+        }
+        if (config.chess960) {
+            add(formatSetOption("UCI_Chess960", "true"))
+        }
     }
 
     fun formatPosition(fen: String, movesUci: List<String> = emptyList()): String {

@@ -82,6 +82,8 @@ private val LightColorScheme = lightColorScheme(
     inversePrimary = LokeachessColors.LightInversePrimary,
 )
 
+val LocalLokeTheme = staticCompositionLocalOf<LokeTheme?> { null }
+
 val LocalLokeTints = staticCompositionLocalOf {
     LokeTints(
         washLilac = LokeachessColors.WashLilacLight,
@@ -119,8 +121,24 @@ val LocalBoardColors = staticCompositionLocalOf {
 fun LokeachessTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     boardColors: BoardColors? = null,
+    lokeTheme: LokeTheme? = null,
     content: @Composable () -> Unit,
 ) {
+    if (lokeTheme != null) {
+        CompositionLocalProvider(
+            LocalLokeTheme provides lokeTheme,
+            LocalLokeTints provides lokeTheme.tints,
+            LocalBoardColors provides (boardColors ?: lokeTheme.boardColors),
+        ) {
+            MaterialTheme(
+                colorScheme = lokeTheme.colorScheme,
+                typography = LokeachessTypography,
+                shapes = LokeachessShapes,
+                content = content,
+            )
+        }
+        return
+    }
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val tints = if (darkTheme) {
         LokeTints(
@@ -142,6 +160,7 @@ fun LokeachessTheme(
     val resolvedBoard = boardColors ?: defaultBoardColors(darkTheme)
 
     CompositionLocalProvider(
+        LocalLokeTheme provides null,
         LocalLokeTints provides tints,
         LocalBoardColors provides resolvedBoard,
     ) {

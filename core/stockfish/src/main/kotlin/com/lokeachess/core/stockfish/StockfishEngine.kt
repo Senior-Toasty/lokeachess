@@ -248,6 +248,7 @@ class ProcessStockfishEngine(
                         supportedOptions = supportedOptions,
                         binaryPath = binaryFile.absolutePath,
                     )
+                    validateFairyRequirement(config, info)
                     applyConfigIfNeededLocked(transport, config, force = true)
                     activeInfo = info
                     _lifecycleState.value = EngineLifecycleState.READY
@@ -281,6 +282,7 @@ class ProcessStockfishEngine(
                     return@withLock Result.failure(StockfishError.NotInitialized())
                 }
                 runCatching {
+                    validateFairyRequirement(config, activeInfo)
                     applyConfigIfNeededLocked(transport, config, force = true)
                 }.fold(
                     onSuccess = { Result.success(Unit) },
@@ -553,6 +555,19 @@ class ProcessStockfishEngine(
                 _lifecycleState.value = if (alive) EngineLifecycleState.READY else EngineLifecycleState.FAILED
             }
         }
+    }
+
+    private fun validateFairyRequirement(
+        config: EngineConfiguration,
+        info: EngineInfo?,
+    ) {
+        if (!config.requiresFairyStockfish) return
+        if (info?.isFairyStockfish == true) return
+        throw StockfishError.UnsupportedConfiguration(
+            "Difficulty/variant configuration requires Fairy-Stockfish " +
+                "(skillLevel=${config.skillLevel}, uciVariant=${config.uciVariant}); " +
+                "the bundled engine reports '${info?.name ?: "unknown"}'.",
+        )
     }
 
     private suspend fun applyConfigIfNeededLocked(

@@ -5,6 +5,8 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
+import com.lokeachess.core.stockfish.DifficultyLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +22,8 @@ data class PlaySession(
     val bot: ChessBot? = null,
     val playerSide: ChessSide = ChessSide.WHITE,
     val clockConfig: ChessClockConfig = ChessClockConfig.RAPID_10_0,
+    val variant: ChessVariant = ChessVariant.STANDARD,
+    val difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
 )
 
 /**
@@ -31,24 +35,38 @@ class PlaySessionRepository(context: Context) {
     private val _session = MutableStateFlow(read())
     val session: StateFlow<PlaySession> = _session.asStateFlow()
 
-    fun startComputerGame(bot: ChessBot, playerSide: ChessSide, clockConfig: ChessClockConfig) {
+    fun startComputerGame(
+        bot: ChessBot,
+        playerSide: ChessSide,
+        clockConfig: ChessClockConfig,
+        variant: ChessVariant = ChessVariant.STANDARD,
+        difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+    ) {
         save(
             PlaySession(
                 mode = PlayMode.VS_COMPUTER,
                 bot = bot,
                 playerSide = playerSide,
                 clockConfig = clockConfig,
+                variant = variant,
+                difficulty = difficulty,
             ),
         )
     }
 
-    fun startOverTheBoardGame(clockConfig: ChessClockConfig) {
+    fun startOverTheBoardGame(
+        clockConfig: ChessClockConfig,
+        variant: ChessVariant = ChessVariant.STANDARD,
+        difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+    ) {
         save(
             PlaySession(
                 mode = PlayMode.OVER_THE_BOARD,
                 bot = null,
                 playerSide = ChessSide.WHITE,
                 clockConfig = clockConfig,
+                variant = variant,
+                difficulty = difficulty,
             ),
         )
     }
@@ -60,6 +78,8 @@ class PlaySessionRepository(context: Context) {
             .putString(KEY_SIDE, session.playerSide.name)
             .putLong(KEY_BASE_TIME, session.clockConfig.baseTimeMs)
             .putLong(KEY_INCREMENT, session.clockConfig.incrementMs)
+            .putString(KEY_VARIANT, session.variant.name)
+            .putInt(KEY_DIFFICULTY, session.difficulty.level)
             .apply()
         _session.value = session
     }
@@ -73,6 +93,14 @@ class PlaySessionRepository(context: Context) {
             ?: ChessSide.WHITE
         val base = prefs.getLong(KEY_BASE_TIME, ChessClockConfig.RAPID_10_0.baseTimeMs)
         val increment = prefs.getLong(KEY_INCREMENT, ChessClockConfig.RAPID_10_0.incrementMs)
+        val variant = prefs.getString(KEY_VARIANT, null)
+            ?.let { name -> ChessVariant.entries.firstOrNull { it.name == name } }
+            ?: ChessVariant.STANDARD
+        val persistedDifficulty = if (prefs.contains(KEY_DIFFICULTY)) {
+            DifficultyLevel.fromLevel(prefs.getInt(KEY_DIFFICULTY, DifficultyLevel.DEFAULT.level))
+        } else {
+            null
+        }
         return PlaySession(
             mode = mode,
             bot = if (mode == PlayMode.VS_COMPUTER) {
@@ -82,6 +110,13 @@ class PlaySessionRepository(context: Context) {
             },
             playerSide = side,
             clockConfig = ChessClockConfig(baseTimeMs = base, incrementMs = increment),
+            variant = variant,
+            difficulty = persistedDifficulty
+                ?: if (mode == PlayMode.VS_COMPUTER) {
+                    BotCatalog.byId(prefs.getString(KEY_BOT, null) ?: "clara").suggestedDifficulty
+                } else {
+                    DifficultyLevel.DEFAULT
+                },
         )
     }
 
@@ -92,6 +127,8 @@ class PlaySessionRepository(context: Context) {
         const val KEY_SIDE = "side"
         const val KEY_BASE_TIME = "base_time"
         const val KEY_INCREMENT = "increment"
+        const val KEY_VARIANT = "variant"
+        const val KEY_DIFFICULTY = "difficulty"
     }
 }
 

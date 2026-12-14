@@ -8,6 +8,9 @@ import com.lokeachess.app.data.BoardPalettes
 import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.PaletteAssetLoader
+import com.lokeachess.core.chess.game.BoardOrientationMode
+import com.lokeachess.core.chess.game.ChessGameEngine
+import com.lokeachess.core.chess.game.GameSettings
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessCoreGateway
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +23,7 @@ data class ThemeUiState(
     val isLoading: Boolean = true,
     val palettes: List<BoardPalette> = BoardPalettes.builtIn,
     val preferences: AppPreferences = AppPreferences(),
+    val gameSettings: GameSettings = GameSettings(),
     val previewPieces: List<BoardPieceModel> = emptyList(),
     val coreVersion: String? = null,
     val showAllPalettes: Boolean = false,
@@ -36,6 +40,7 @@ class ThemeViewModel(
     private val preferencesRepository: ThemePreferencesRepository,
     private val paletteLoader: PaletteAssetLoader,
     private val chessCore: ChessCoreGateway,
+    private val engine: ChessGameEngine,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ThemeUiState())
@@ -46,6 +51,9 @@ class ThemeViewModel(
             preferencesRepository.state.collect { prefs ->
                 _state.update { it.copy(preferences = prefs) }
             }
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(gameSettings = engine.getSettings()) }
         }
         viewModelScope.launch {
             val loaded = paletteLoader.load()
@@ -74,6 +82,22 @@ class ThemeViewModel(
     fun setHighlightLegalMoves(enabled: Boolean) = preferencesRepository.setHighlightLegalMoves(enabled)
 
     fun setMoveSounds(enabled: Boolean) = preferencesRepository.setMoveSounds(enabled)
+
+    fun setBoardOrientationMode(mode: BoardOrientationMode) {
+        viewModelScope.launch {
+            val updated = engine.getSettings().copy(boardOrientationMode = mode)
+            engine.saveSettings(updated)
+            _state.update { it.copy(gameSettings = updated) }
+        }
+    }
+
+    fun setSymmetricPieceOrientation(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = engine.getSettings().copy(symmetricPieceOrientation = enabled)
+            engine.saveSettings(updated)
+            _state.update { it.copy(gameSettings = updated) }
+        }
+    }
 
     fun toggleShowAllPalettes() {
         _state.update { it.copy(showAllPalettes = !it.showAllPalettes) }

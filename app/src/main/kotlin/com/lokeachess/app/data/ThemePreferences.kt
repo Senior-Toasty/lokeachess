@@ -1,8 +1,10 @@
 package com.lokeachess.app.data
 
 import android.content.Context
+import com.lokeachess.core.designsystem.theme.LokeTheme
 import com.lokeachess.core.designsystem.theme.LokeachessColors
 import com.lokeachess.core.designsystem.theme.defaultBoardColors
+import com.lokeachess.core.designsystem.theme.lokeThemeFromTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +20,9 @@ enum class PieceStyle(val id: String, val label: String) {
     MINIMAL("minimal", "Minimal Staunton"),
     CLASSIC_WOOD("classic", "Classic Wood"),
     PLAYFUL_NEO("neo", "Playful Neo"),
+    TOURNAMENT("tournament", "Tournament Ink"),
+    SLATE("slate", "Slate Mono"),
+    HIGH_CONTRAST("contrast", "High Contrast"),
     ;
 
     companion object {
@@ -25,14 +30,42 @@ enum class PieceStyle(val id: String, val label: String) {
     }
 }
 
+data class PieceSet(
+    val id: String,
+    val label: String,
+    val style: PieceStyle,
+    val license: String,
+    val attribution: String,
+)
+
+object PieceSetCatalog {
+    val builtIn: List<PieceSet> = listOf(
+        PieceSet("staunton_classic", "Staunton Classic", PieceStyle.MINIMAL, "Apache-2.0", "Lokeachess original vectors"),
+        PieceSet("wooden_club", "Wooden Club", PieceStyle.CLASSIC_WOOD, "Apache-2.0", "Lokeachess original vectors"),
+        PieceSet("playful_neo", "Playful Neo", PieceStyle.PLAYFUL_NEO, "Apache-2.0", "Lokeachess original vectors"),
+        PieceSet("tournament_ink", "Tournament Ink", PieceStyle.TOURNAMENT, "Apache-2.0", "Lokeachess original vectors"),
+        PieceSet("slate_mono", "Slate Mono", PieceStyle.SLATE, "Apache-2.0", "Lokeachess original vectors"),
+        PieceSet("high_contrast", "High Contrast", PieceStyle.HIGH_CONTRAST, "Apache-2.0", "Lokeachess original vectors"),
+    )
+    val default: PieceSet = builtIn.first()
+
+    fun byId(id: String?): PieceSet = builtIn.firstOrNull { it.id == id } ?: default
+
+    fun fromStyle(style: PieceStyle): PieceSet =
+        builtIn.firstOrNull { it.style == style } ?: default
+}
+
 data class AppPreferences(
-    val boardPaletteId: String = "mint_club",
-    val pieceStyle: PieceStyle = PieceStyle.MINIMAL,
+    val themeId: String = "mint_club",
+    val pieceSetId: String = PieceSetCatalog.default.id,
     val showCoordinates: Boolean = true,
     val highlightLegalMoves: Boolean = true,
     val moveSounds: Boolean = true,
     val botId: String = "clara",
-)
+) {
+    val boardPaletteId: String get() = themeId
+    val pieceStyle: PieceStyle get() = PieceSetCatalog.byId(pieceSetId).style
+}
 
 class ThemePreferencesRepository(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -40,9 +73,11 @@ class ThemePreferencesRepository(context: Context) {
     private val _state = MutableStateFlow(read())
     val state: StateFlow<AppPreferences> = _state.asStateFlow()
 
-    fun setBoardPalette(paletteId: String) = update { it.copy(boardPaletteId = paletteId) }
+    fun setBoardPalette(paletteId: String) = update { it.copy(themeId = paletteId) }
 
-    fun setPieceStyle(style: PieceStyle) = update { it.copy(pieceStyle = style) }
+    fun setPieceStyle(style: PieceStyle) = setPieceSet(PieceSetCatalog.fromStyle(style).id)
+
+    fun setPieceSet(pieceSetId: String) = update { it.copy(pieceSetId = pieceSetId) }
 
     fun setShowCoordinates(enabled: Boolean) = update { it.copy(showCoordinates = enabled) }
 
@@ -60,8 +95,8 @@ class ThemePreferencesRepository(context: Context) {
     private fun update(transform: (AppPreferences) -> AppPreferences) {
         val next = transform(_state.value)
         prefs.edit()
-            .putString(KEY_BOARD_PALETTE, next.boardPaletteId)
-            .putString(KEY_PIECE_STYLE, next.pieceStyle.id)
+            .putString(KEY_THEME, next.themeId)
+            .putString(KEY_PIECE_SET, next.pieceSetId)
             .putBoolean(KEY_COORDINATES, next.showCoordinates)
             .putBoolean(KEY_LEGAL_MOVES, next.highlightLegalMoves)
             .putBoolean(KEY_SOUNDS, next.moveSounds)
@@ -71,8 +106,11 @@ class ThemePreferencesRepository(context: Context) {
     }
 
     private fun read(): AppPreferences = AppPreferences(
-        boardPaletteId = prefs.getString(KEY_BOARD_PALETTE, null) ?: "mint_club",
-        pieceStyle = PieceStyle.fromId(prefs.getString(KEY_PIECE_STYLE, null)),
+        themeId = prefs.getString(KEY_THEME, null)
+            ?: prefs.getString(KEY_BOARD_PALETTE, null)
+            ?: "mint_club",
+        pieceSetId = prefs.getString(KEY_PIECE_SET, null)
+            ?: PieceSetCatalog.fromStyle(PieceStyle.fromId(prefs.getString(KEY_PIECE_STYLE, null))).id,
         showCoordinates = prefs.getBoolean(KEY_COORDINATES, true),
         highlightLegalMoves = prefs.getBoolean(KEY_LEGAL_MOVES, true),
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),
@@ -81,6 +119,8 @@ class ThemePreferencesRepository(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "lokeachess_preferences"
+        const val KEY_THEME = "theme_id"
+        const val KEY_PIECE_SET = "piece_set_id"
         const val KEY_BOARD_PALETTE = "board_palette"
         const val KEY_PIECE_STYLE = "piece_style"
         const val KEY_COORDINATES = "show_coordinates"
@@ -110,6 +150,10 @@ data class BoardPalette(
     val darkSquare: Color,
     val highlight: Color,
     val accent: Color,
+    val primary: Color = accent,
+    val background: Color = LokeachessColors.LightBackground,
+    val surface: Color = LokeachessColors.LightSurface,
+    val text: Color = LokeachessColors.LightOnSurface,
 )
 
 object BoardPalettes {
@@ -122,6 +166,10 @@ object BoardPalettes {
             darkSquare = LokeachessColors.BoardDarkDefault,
             highlight = LokeachessColors.BoardHighlightDefault,
             accent = LokeachessColors.LightPrimary,
+            primary = LokeachessColors.LightPrimary,
+            background = LokeachessColors.LightBackground,
+            surface = LokeachessColors.LightSurface,
+            text = LokeachessColors.LightOnSurface,
         ),
         BoardPalette(
             id = "sky_mist",
@@ -131,6 +179,10 @@ object BoardPalettes {
             darkSquare = LokeachessColors.LightTertiaryContainer,
             highlight = LokeachessColors.BoardHighlightDefault,
             accent = LokeachessColors.LightTertiary,
+            primary = LokeachessColors.LightTertiary,
+            background = LokeachessColors.WashLilacLight,
+            surface = LokeachessColors.LightSurfaceContainerLowest,
+            text = LokeachessColors.LightOnSurface,
         ),
         BoardPalette(
             id = "sunny_oak",
@@ -140,6 +192,10 @@ object BoardPalettes {
             darkSquare = LokeachessColors.LightSurfaceContainerHighest,
             highlight = LokeachessColors.BoardHighlightDefault,
             accent = LokeachessColors.LightOnSurfaceVariant,
+            primary = LokeachessColors.LightSecondary,
+            background = LokeachessColors.WashButterLight,
+            surface = LokeachessColors.LightSurfaceContainerLowest,
+            text = LokeachessColors.LightOnSurface,
         ),
         BoardPalette(
             id = "coral_clay",
@@ -149,6 +205,10 @@ object BoardPalettes {
             darkSquare = LokeachessColors.LightSecondaryContainer,
             highlight = LokeachessColors.BoardHighlightDefault,
             accent = LokeachessColors.LightSecondary,
+            primary = LokeachessColors.LightSecondary,
+            background = LokeachessColors.WashBlushLight,
+            surface = LokeachessColors.LightSurfaceContainerLowest,
+            text = LokeachessColors.LightOnSurface,
         ),
     )
 
@@ -181,6 +241,10 @@ object BoardPalettes {
                 darkSquare = dark,
                 highlight = highlight,
                 accent = accent,
+                primary = primary,
+                background = background,
+                surface = surface,
+                text = parseHexColor(palette.text) ?: LokeachessColors.LightOnSurface,
             )
         }
 
@@ -215,6 +279,21 @@ class PaletteAssetLoader(private val context: Context) {
         }.getOrElse { emptyList() }
     }
 }
+
+fun AppPreferences.toLokeTheme(palette: BoardPalette, darkTheme: Boolean): LokeTheme =
+    lokeThemeFromTokens(
+        id = palette.id,
+        name = palette.name,
+        category = palette.category,
+        isDark = darkTheme,
+        primary = palette.primary,
+        accent = palette.accent,
+        background = if (darkTheme) LokeachessColors.DarkBackground else palette.background,
+        surface = if (darkTheme) LokeachessColors.DarkSurface else palette.surface,
+        text = if (darkTheme) LokeachessColors.DarkOnSurface else palette.text,
+        boardLight = palette.lightSquare,
+        boardDark = palette.darkSquare,
+    )
 
 fun AppPreferences.toBoardColors(palette: BoardPalette): com.lokeachess.core.designsystem.theme.BoardColors {
     val base = defaultBoardColors(darkTheme = false)

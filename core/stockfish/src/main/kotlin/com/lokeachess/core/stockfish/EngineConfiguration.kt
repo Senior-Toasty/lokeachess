@@ -14,12 +14,17 @@ data class EngineConfiguration(
     val threads: Int = 1,
     val hashMb: Int = 32,
     val multiPv: Int = 1,
+    val uciVariant: String = "chess",
+    val chess960: Boolean = false,
 ) {
     init {
-        require(skillLevel in 0..20) { "Stockfish Skill Level must be in 0..20 (was $skillLevel)" }
+        require(skillLevel in -20..20) { "Stockfish Skill Level must be in -20..20 (was $skillLevel)" }
         require(threads in 1..16) { "Stockfish Threads must be in 1..16 (was $threads)" }
         require(hashMb in 1..512) { "Stockfish Hash MB must be in 1..512 (was $hashMb)" }
-        require(multiPv in 1..5) { "Stockfish MultiPV must be in 1..5 (was $multiPv)" }
+        require(multiPv in 1..10) { "Stockfish MultiPV must be in 1..10 (was $multiPv)" }
+        require(uciVariant.isNotBlank() && !uciVariant.any { it.isWhitespace() }) {
+            "UCI variant must be a non-blank token (was '$uciVariant')"
+        }
         require(uciElo == null || uciElo in 1320..3190) {
             "Stockfish UCI_Elo must be in 1320..3190 (was $uciElo)"
         }
@@ -33,6 +38,13 @@ data class EngineConfiguration(
             "moveTimeMs must be in 20..120000 ms (was $moveTimeMs)"
         }
     }
+
+    /**
+     * Fairy-Stockfish is required for negative Skill Level values and non-standard variants.
+     * The bundled Stockfish 17.1 binary intentionally does not claim either capability.
+     */
+    val requiresFairyStockfish: Boolean
+        get() = skillLevel < 0 || uciVariant != "chess"
 
     fun toSearchLimits(
         whiteTimeMs: Long? = null,

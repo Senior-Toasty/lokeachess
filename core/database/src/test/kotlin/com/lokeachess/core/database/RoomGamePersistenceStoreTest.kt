@@ -2,7 +2,10 @@ package com.lokeachess.core.database
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ApplicationProvider
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.game.GameSettings
@@ -20,6 +23,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +33,14 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RoomGamePersistenceStoreTest {
+
+    @get:Rule
+    val migrationHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        LokeachessDatabase::class.java,
+        emptyList(),
+        FrameworkSQLiteOpenHelperFactory(),
+    )
 
     private lateinit var context: Context
     private lateinit var dbFile: File
@@ -185,8 +197,8 @@ class RoomGamePersistenceStoreTest {
 
         // Verify schema version and non-destructive migration registry
         val sqliteDb: SupportSQLiteDatabase = database.openHelper.writableDatabase
-        assertEquals(1, sqliteDb.version)
-        assertTrue(LokeachessMigrations.ALL.isEmpty())
+        assertEquals(2, sqliteDb.version)
+        assertTrue(LokeachessMigrations.ALL.isNotEmpty())
 
         // Verify unique composite PK prevents duplicate move rows at the SQLite level
         val inMemory = Room.inMemoryDatabaseBuilder(context, LokeachessDatabase::class.java)
@@ -319,8 +331,64 @@ class RoomGamePersistenceStoreTest {
         assertTrue(summaries.none { it.gameId == "g-corrupt-enum" })
 
         val safeSettings = store.getSettings()
-        assertEquals(ChessClockConfig.BLITZ_5_0, safeSettings.defaultClockConfig)
+        assertEquals(ChessClockConfig.DEFAULT, safeSettings.defaultClockConfig)
         assertEquals("White", safeSettings.defaultWhitePlayerName)
         assertEquals("Black", safeSettings.defaultBlackPlayerName)
     }
+    @Test
+    fun migrationFromVersionOnePreservesRowsAndAddsVariantDefaults() {
+        val dbName = "migration-1-2-test.db"
+        val v1 = migrationHelper.createDatabase(dbName, 1)
+        v1.execSQL(
+            "INSERT INTO games (id, white_player_name, black_player_name, initial_fen, current_fen, " +
+                "current_ply, status, winner_side, draw_reason, time_control_base_ms, time_control_increment_ms, " +
+                "white_remaining_ms, black_remaining_ms, active_clock_side, is_clock_running, " +
+                "created_at_epoch_ms, updated_at_epoch_ms) VALUES " +
+                "('migrated-game', 'Alice', 'Bob', 'start', 'start', 0, 'ONGOING', NULL, NULL, " +
+                "300000, 3000, 300000, 300000, 'WHITE', 0, 1000, 2000)",
+        )
+        v1.execSQL(
+            "INSERT INTO moves (game_id, ply_index, uci, san, fen_before, fen_after, moved_side, " +
+                "is_check, is_checkmate, is_castling, is_en_passant, white_remaining_ms_before, " +
+                "black_remaining_ms_before, white_remaining_ms_after, black_remaining_ms_after) VALUES " +
+                "('migrated-game', 1, 'e2e4', 'e4', 'start', 'after', 'WHITE', 0, 0, 0, 0, 1, 1, 1, 1)",
+        )
+        v1.execSQL(
+            "INSERT INTO game_settings (id, default_base_time_ms, default_increment_ms, " +
+                "default_white_player_name, default_black_player_name, confirm_before_abandon, " +
+                "auto_promote_to_queen, updated_at_epoch_ms) VALUES " +
+                "(1, 600000, 5000, 'One', 'Two', 1, 0, 3000)",
+        )
+        v1.close()
+
+        val migrated = migrationHelper.runMigrationsAndValidate(
+            dbName,
+            2,
+            true,
+            LokeachessMigrations.MIGRATION_1_2,
+        )
+        migrated.query("SELECT variant, difficulty_level, draw_offer_by FROM games WHERE id = 'migrated-game'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("STANDARD", c.getString(0))
+            assertEquals(4, c.getInt(1))
+            assertTrue(c.isNull(2))
+        }
+        migrated.query("SELECT is_drop FROM moves WHERE game_id = 'migrated-game'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(0, c.getInt(0))
+        }
+        migrated.query(
+            "SELECT default_variant, default_difficulty_level, board_orientation_mode, " +
+                "manual_board_orientation, symmetric_piece_orientation FROM game_settings WHERE id = 1",
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("STANDARD", c.getString(0))
+            assertEquals(4, c.getInt(1))
+            assertEquals("AUTO_TURN", c.getString(2))
+            assertEquals("WHITE", c.getString(3))
+            assertEquals(0, c.getInt(4))
+        }
+        migrated.close()
+    }
+
 }

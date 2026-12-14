@@ -39,7 +39,10 @@ data class EngineInfo(
     val author: String,
     val supportedOptions: Set<String>,
     val binaryPath: String,
-)
+) {
+    val isFairyStockfish: Boolean
+        get() = name.contains("fairy", ignoreCase = true)
+}
 
 sealed class StockfishError(
     override val message: String,
@@ -53,4 +56,5 @@ sealed class StockfishError(
     class SearchCancelled(detail: String = "Stockfish search was cancelled") : StockfishError(detail)
     class SearchTimedOut(detail: String) : StockfishError(detail)
     class InvalidResponse(detail: String) : StockfishError(detail)
+    class UnsupportedConfiguration(detail: String) : StockfishError(detail)
 }

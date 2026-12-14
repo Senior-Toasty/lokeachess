@@ -1,5 +1,46 @@
 package com.lokeachess.core.rust
 
+enum class ChessVariant {
+    STANDARD,
+    CHESS960,
+    KING_OF_THE_HILL,
+    THREE_CHECK,
+    CRAZYHOUSE,
+    ANTICHESS,
+    ATOMIC,
+    HORDE,
+    RACING_KINGS,
+    FROM_POSITION;
+
+    val displayName: String
+        get() = when (this) {
+            STANDARD -> "Standard"
+            CHESS960 -> "Chess960"
+            KING_OF_THE_HILL -> "King of the Hill"
+            THREE_CHECK -> "Three-check"
+            CRAZYHOUSE -> "Crazyhouse"
+            ANTICHESS -> "Antichess"
+            ATOMIC -> "Atomic"
+            HORDE -> "Horde"
+            RACING_KINGS -> "Racing Kings"
+            FROM_POSITION -> "From Position"
+        }
+
+    val uciVariant: String
+        get() = when (this) {
+            STANDARD, CHESS960, FROM_POSITION -> "chess"
+            KING_OF_THE_HILL -> "kingofthehill"
+            THREE_CHECK -> "3check"
+            CRAZYHOUSE -> "crazyhouse"
+            ANTICHESS -> "antichess"
+            ATOMIC -> "atomic"
+            HORDE -> "horde"
+            RACING_KINGS -> "racingkings"
+        }
+
+    val requiresCustomFen: Boolean get() = this == FROM_POSITION
+}
+
 enum class ChessSide {
     WHITE,
     BLACK;
@@ -29,6 +70,12 @@ data class BoardPieceModel(
     val piece: ChessPieceModel,
 )
 
+data class PocketPieceModel(
+    val side: ChessSide,
+    val role: ChessPieceRole,
+    val count: Int,
+)
+
 data class LegalMoveModel(
     val uci: String,
     val san: String,
@@ -38,7 +85,8 @@ data class LegalMoveModel(
     val isCapture: Boolean,
     val isCastling: Boolean,
     val isEnPassant: Boolean,
-    val capturedRole: ChessPieceRole?,
+    val capturedRole: ChessPieceRole? = null,
+    val isDrop: Boolean = false,
 )
 
 enum class ChessDrawReason {
@@ -49,6 +97,7 @@ enum class ChessDrawReason {
     FIFTY_MOVE_RULE,
     SEVENTY_FIVE_MOVE_RULE,
     AGREEMENT,
+    VARIANT_DRAW,
 }
 
 sealed interface ChessOutcome {
@@ -56,11 +105,14 @@ sealed interface ChessOutcome {
 
     data class Checkmate(val winner: ChessSide) : ChessOutcome
 
+    data class VariantWin(val winner: ChessSide) : ChessOutcome
+
     data class Draw(val reason: ChessDrawReason) : ChessOutcome
 }
 
 data class ChessPositionSnapshot(
     val fen: String,
+    val variant: ChessVariant = ChessVariant.STANDARD,
     val turn: ChessSide,
     val isCheck: Boolean,
     val isCheckmate: Boolean,
@@ -74,6 +126,9 @@ data class ChessPositionSnapshot(
     val fullmoveNumber: Int,
     val castlingRights: String,
     val enPassantSquare: String?,
+    val remainingChecksWhite: Int? = null,
+    val remainingChecksBlack: Int? = null,
+    val pockets: List<PocketPieceModel> = emptyList(),
     val pieces: List<BoardPieceModel>,
     val legalMoves: List<LegalMoveModel>,
     val outcome: ChessOutcome,
@@ -92,6 +147,7 @@ data class AppliedMoveModel(
     val isStalemate: Boolean,
     val isCastling: Boolean,
     val isEnPassant: Boolean,
+    val isDrop: Boolean = false,
     val positionAfter: ChessPositionSnapshot,
 )
 

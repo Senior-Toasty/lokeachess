@@ -10,6 +10,7 @@ import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.rust.CoreCapability
 import com.lokeachess.core.rust.CoreError
 import com.lokeachess.core.rust.CoreMetadata
@@ -17,6 +18,7 @@ import com.lokeachess.core.rust.GameReplayModel
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.rust.ParsedPgnModel
 import com.lokeachess.core.rust.PgnHeaderModel
+import com.lokeachess.core.stockfish.DifficultyLevel
 import com.lokeachess.core.stockfish.EngineConfiguration
 import com.lokeachess.core.stockfish.EngineInfo
 import com.lokeachess.core.stockfish.EngineLifecycleState
@@ -133,6 +135,34 @@ class LocalChessGameEngineTest {
 
         override suspend fun inspectPosition(fen: String): Result<ChessPositionSnapshot> =
             Result.success(snapshotFor(fen))
+
+        override suspend fun getVariantStartFen(variant: ChessVariant, seed: Long): Result<String> =
+            Result.success(startFen)
+
+        override suspend fun inspectVariantPosition(
+            variant: ChessVariant,
+            fen: String,
+        ): Result<ChessPositionSnapshot> = Result.success(snapshotFor(fen).copy(variant = variant))
+
+        override suspend fun applyVariantMove(
+            variant: ChessVariant,
+            fen: String,
+            fromSquare: String,
+            toSquare: String,
+            promotion: ChessPieceRole?,
+        ): Result<AppliedMoveModel> = applyMove(fen, fromSquare, toSquare, promotion)
+
+        override suspend fun applyVariantUciMove(
+            variant: ChessVariant,
+            fen: String,
+            uci: String,
+        ): Result<AppliedMoveModel> = applyUciMove(fen, uci)
+
+        override suspend fun replayVariantGameLine(
+            variant: ChessVariant,
+            initialFen: String?,
+            movesUci: List<String>,
+        ): Result<GameReplayModel> = replayGameLine(initialFen, movesUci)
 
         override suspend fun applyMove(
             fen: String,
@@ -1105,4 +1135,27 @@ class LocalChessGameEngineTest {
         engine.importPgn("[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *", ChessClockConfig.UNTIMED).getOrThrow()
         assertEquals(3, stubStockfish.newGameCalls)
     }
+    @Test
+    fun variantGamePreservesVariantAndDifficultyAndUsesVariantCoreCalls() = runTest {
+        val gateway = ScriptedRuleGateway()
+        val engine = LocalChessGameEngine(
+            rustCore = gateway,
+            persistence = InMemoryPersistenceStore(),
+            timeSource = FakeTimeSource(),
+            wallClockMs = { 1_000L },
+            idGenerator = { "variant-game" },
+        )
+
+        val game = engine.createNewGame(
+            clockConfig = ChessClockConfig.BLITZ_5_3,
+            variant = ChessVariant.KING_OF_THE_HILL,
+            difficulty = DifficultyLevel.LEVEL_8,
+        ).getOrThrow()
+
+        assertEquals(ChessVariant.KING_OF_THE_HILL, game.variant)
+        assertEquals(DifficultyLevel.LEVEL_8, game.difficulty)
+        assertEquals(ChessVariant.KING_OF_THE_HILL, game.position.variant)
+        assertEquals(ChessClockConfig.BLITZ_5_3, game.clockConfig)
+    }
+
 }

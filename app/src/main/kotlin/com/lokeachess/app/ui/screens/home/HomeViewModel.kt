@@ -19,6 +19,7 @@ import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,13 +139,25 @@ class HomeViewModel(
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val preset = TimeControls.byId(current.selectedTimeControlId)
             val bot = current.bot
+            val settings = engine.getSettings()
+            val difficulty = bot.suggestedDifficulty
+            val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
+                ?: ChessVariant.STANDARD
             engine.createNewGame(
                 whitePlayerName = "You",
                 blackPlayerName = bot.name,
                 clockConfig = preset.config,
                 startClockImmediately = true,
+                variant = variant,
+                difficulty = difficulty,
             ).onSuccess {
-                sessionRepository.startComputerGame(bot, ChessSide.WHITE, preset.config)
+                sessionRepository.startComputerGame(
+                    bot = bot,
+                    playerSide = ChessSide.WHITE,
+                    clockConfig = preset.config,
+                    variant = variant,
+                    difficulty = difficulty,
+                )
                 _state.update { it.copy(isStarting = false) }
                 onGameReady()
             }.onFailure { error ->
@@ -169,13 +182,21 @@ class HomeViewModel(
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val settings = engine.getSettings()
             val preset = TimeControls.byId(current.selectedTimeControlId)
+            val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
+                ?: ChessVariant.STANDARD
             engine.createNewGame(
                 whitePlayerName = settings.defaultWhitePlayerName,
                 blackPlayerName = settings.defaultBlackPlayerName,
                 clockConfig = preset.config,
                 startClockImmediately = true,
+                variant = variant,
+                difficulty = settings.defaultDifficulty,
             ).onSuccess {
-                sessionRepository.startOverTheBoardGame(preset.config)
+                sessionRepository.startOverTheBoardGame(
+                    clockConfig = preset.config,
+                    variant = variant,
+                    difficulty = settings.defaultDifficulty,
+                )
                 _state.update { it.copy(isStarting = false) }
                 onGameReady()
             }.onFailure { error ->

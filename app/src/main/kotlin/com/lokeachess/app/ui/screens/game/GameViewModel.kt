@@ -10,6 +10,7 @@ import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.ui.components.BoardGeometry
 import com.lokeachess.app.ui.components.PendingPromotion
 import com.lokeachess.core.chess.clock.ClockSnapshot
+import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
@@ -32,6 +33,8 @@ data class GameUiState(
     val isComputerThinking: Boolean = false,
     val errorMessage: String? = null,
     val flipped: Boolean = false,
+    val orientationMode: BoardOrientationMode = BoardOrientationMode.AUTO_TURN,
+    val manualOrientation: ChessSide = ChessSide.WHITE,
     val isLoading: Boolean = true,
 ) {
     val isComputerGame: Boolean get() = session.mode == PlayMode.VS_COMPUTER
@@ -39,7 +42,15 @@ data class GameUiState(
     val playerSide: ChessSide get() = session.playerSide
 
     val bottomSide: ChessSide
-        get() = if (flipped) ChessSide.BLACK else ChessSide.WHITE
+        get() = when (orientationMode) {
+            BoardOrientationMode.MANUAL_WHITE -> ChessSide.WHITE
+            BoardOrientationMode.MANUAL_BLACK -> ChessSide.BLACK
+            BoardOrientationMode.AUTO_TURN -> when {
+                isComputerGame -> playerSide
+                flipped -> ChessSide.BLACK
+                else -> ChessSide.WHITE
+            }
+        }
 
     val isPlayerTurn: Boolean
         get() = game?.position?.turn == playerSide
@@ -85,6 +96,15 @@ class GameViewModel(
                         flipped = session.mode == PlayMode.VS_COMPUTER && session.playerSide == ChessSide.BLACK,
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            val settings = engine.getSettings()
+            _state.update {
+                it.copy(
+                    orientationMode = settings.boardOrientationMode,
+                    manualOrientation = settings.manualBoardOrientation,
+                )
             }
         }
         viewModelScope.launch {
@@ -180,7 +200,42 @@ class GameViewModel(
     }
 
     fun toggleFlip() {
-        _state.update { it.copy(flipped = !it.flipped) }
+        val next = if (_state.value.bottomSide == ChessSide.WHITE) ChessSide.BLACK else ChessSide.WHITE
+        setManualOrientation(next)
+    }
+
+    fun setOrientationMode(mode: BoardOrientationMode) {
+        viewModelScope.launch {
+            val current = engine.getSettings()
+            engine.saveSettings(current.copy(boardOrientationMode = mode))
+            _state.update { it.copy(orientationMode = mode) }
+        }
+    }
+
+    fun setManualOrientation(side: ChessSide) {
+        viewModelScope.launch {
+            val current = engine.getSettings()
+            engine.saveSettings(
+                current.copy(
+                    boardOrientationMode = if (side == ChessSide.WHITE) {
+                        BoardOrientationMode.MANUAL_WHITE
+                    } else {
+                        BoardOrientationMode.MANUAL_BLACK
+                    },
+                    manualBoardOrientation = side,
+                ),
+            )
+            _state.update {
+                it.copy(
+                    orientationMode = if (side == ChessSide.WHITE) {
+                        BoardOrientationMode.MANUAL_WHITE
+                    } else {
+                        BoardOrientationMode.MANUAL_BLACK
+                    },
+                    manualOrientation = side,
+                )
+            }
+        }
     }
 
     fun startNewGame() {
@@ -256,17 +311,27 @@ class GameViewModel(
         computerMoveInFlight = true
         viewModelScope.launch {
             _state.update { it.copy(isComputerThinking = true, errorMessage = null) }
-            val result = engine.requestComputerMove(bot.engineConfig)
+            val config = session.difficulty.engineConfig().copy(presetName = bot.name)
+            val result = engine.requestComputerMove(config)
             computerMoveInFlight = false
             _state.update { it.copy(isComputerThinking = false) }
             result.onFailure { error ->
-                if (error !is StockfishError.SearchCancelled) {
+                if (error is StockfishError.UnsupportedConfiguration) {
+                    playFallbackComputerMove()
+                } else if (error !is StockfishError.SearchCancelled) {
                     _state.update {
                         it.copy(errorMessage = "Stockfish: ${error.message ?: "search failed"}")
                     }
                 }
             }
         }
+    }
+
+    private suspend fun playFallbackComputerMove() {
+        val game = engine.activeGame.value ?: return
+        val moves = game.position.legalMoves
+        if (moves.isEmpty()) return
+        engine.submitUciMove(moves.random().uci).onFailure(::showError)
     }
 
     private suspend fun createGameForSession() {
@@ -287,6 +352,8 @@ class GameViewModel(
             blackPlayerName = blackName,
             clockConfig = session.clockConfig,
             startClockImmediately = true,
+            variant = session.variant,
+            difficulty = session.difficulty,
         ).onSuccess {
             clearSelection()
             maybePlayComputerMove()

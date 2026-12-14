@@ -1,5 +1,6 @@
 package com.lokeachess.app.data
 
+import com.lokeachess.core.stockfish.DifficultyLevel
 import com.lokeachess.core.stockfish.EngineConfiguration
 
 /**
@@ -14,6 +15,18 @@ data class ChessBot(
     val engineConfig: EngineConfiguration,
 ) {
     val displayName: String get() = "$name · $rating"
+
+    val suggestedDifficulty: DifficultyLevel
+        get() = when {
+            rating <= 1_400 -> DifficultyLevel.LEVEL_2
+            rating <= 1_500 -> DifficultyLevel.LEVEL_4
+            rating <= 1_600 -> DifficultyLevel.LEVEL_5
+            rating <= 1_750 -> DifficultyLevel.LEVEL_7
+            rating <= 1_900 -> DifficultyLevel.LEVEL_9
+            rating <= 2_050 -> DifficultyLevel.LEVEL_10
+            rating <= 2_300 -> DifficultyLevel.LEVEL_11
+            else -> DifficultyLevel.LEVEL_12
+        }
 }
 
 object BotCatalog {

@@ -147,6 +147,8 @@ fun LokeachessNavHost(
                     onNextBot = vm::nextBot,
                     onSelectSide = vm::selectSide,
                     onSelectTime = vm::selectTime,
+                    onSelectVariant = vm::selectVariant,
+                    onSelectDifficulty = vm::selectDifficulty,
                     onStartMatch = {
                         vm.startMatch { navController.navigate(LokeachessDestination.Game) }
                     },
@@ -206,6 +208,7 @@ fun LokeachessNavHost(
                             preferencesRepository = appContainer.themePreferences,
                             paletteLoader = appContainer.paletteLoader,
                             chessCore = appContainer.chessCoreGateway,
+                            engine = appContainer.chessGameEngine,
                         )
                     },
                 )
@@ -217,6 +220,8 @@ fun LokeachessNavHost(
                     onShowCoordinates = vm::setShowCoordinates,
                     onHighlightLegalMoves = vm::setHighlightLegalMoves,
                     onMoveSounds = vm::setMoveSounds,
+                    onSetOrientation = vm::setBoardOrientationMode,
+                    onSymmetricPieces = vm::setSymmetricPieceOrientation,
                     onToggleShowAll = vm::toggleShowAllPalettes,
                     onReset = vm::reset,
                 )

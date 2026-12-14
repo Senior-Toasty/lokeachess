@@ -7,6 +7,8 @@ import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
+import com.lokeachess.core.stockfish.DifficultyLevel
 import com.lokeachess.core.stockfish.EngineSearchResult
 
 enum class OpponentMode {
@@ -22,9 +24,16 @@ data class EngineMoveOutcome(
 enum class GameStatus {
     ONGOING,
     CHECKMATE,
+    VARIANT_WIN,
     DRAW,
     TIMEOUT,
     RESIGNED,
+}
+
+enum class BoardOrientationMode {
+    MANUAL_WHITE,
+    MANUAL_BLACK,
+    AUTO_TURN,
 }
 
 data class MoveRecord(
@@ -40,6 +49,7 @@ data class MoveRecord(
     val isCheckmate: Boolean,
     val isCastling: Boolean,
     val isEnPassant: Boolean,
+    val isDrop: Boolean = false,
     val whiteRemainingMsBefore: Long,
     val blackRemainingMsBefore: Long,
     val whiteRemainingMsAfter: Long,
@@ -51,6 +61,9 @@ data class ChessGameState(
     val whitePlayerName: String,
     val blackPlayerName: String,
     val initialFen: String,
+    val variant: ChessVariant = ChessVariant.STANDARD,
+    val difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+    val drawOfferBy: ChessSide? = null,
     val position: ChessPositionSnapshot,
     val moves: List<MoveRecord>,
     val currentPly: Int,
@@ -68,6 +81,7 @@ data class ChessGameState(
     val isHistoryLocked: Boolean
         get() = status == GameStatus.RESIGNED ||
             status == GameStatus.TIMEOUT ||
+            status == GameStatus.VARIANT_WIN ||
             (
                 status == GameStatus.DRAW &&
                     (
@@ -106,6 +120,8 @@ data class GameSummary(
     val status: GameStatus,
     val winner: ChessSide?,
     val drawReason: ChessDrawReason?,
+    val variant: ChessVariant = ChessVariant.STANDARD,
+    val difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
     val clockConfig: ChessClockConfig,
     val whiteRemainingMs: Long,
     val blackRemainingMs: Long,
@@ -113,11 +129,16 @@ data class GameSummary(
 )
 
 data class GameSettings(
-    val defaultClockConfig: ChessClockConfig = ChessClockConfig.BLITZ_5_0,
+    val defaultClockConfig: ChessClockConfig = ChessClockConfig.DEFAULT,
     val defaultWhitePlayerName: String = "White",
     val defaultBlackPlayerName: String = "Black",
     val confirmBeforeAbandon: Boolean = true,
     val autoPromoteToQueen: Boolean = false,
+    val defaultVariant: ChessVariant = ChessVariant.STANDARD,
+    val defaultDifficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+    val boardOrientationMode: BoardOrientationMode = BoardOrientationMode.AUTO_TURN,
+    val manualBoardOrientation: ChessSide = ChessSide.WHITE,
+    val symmetricPieceOrientation: Boolean = false,
 )
 
 data class PersistedGameSnapshot(
@@ -130,6 +151,9 @@ data class PersistedGameSnapshot(
     val status: GameStatus,
     val winner: ChessSide?,
     val drawReason: ChessDrawReason?,
+    val variant: ChessVariant = ChessVariant.STANDARD,
+    val difficulty: DifficultyLevel = DifficultyLevel.DEFAULT,
+    val drawOfferBy: ChessSide? = null,
     val clockConfig: ChessClockConfig,
     val whiteRemainingMs: Long,
     val blackRemainingMs: Long,

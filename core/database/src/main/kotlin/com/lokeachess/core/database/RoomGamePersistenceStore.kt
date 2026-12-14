@@ -2,6 +2,7 @@ package com.lokeachess.core.database
 
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.game.GamePersistenceStore
+import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.GameSettings
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.chess.game.GameSummary
@@ -16,6 +17,8 @@ import com.lokeachess.core.rust.ChessDrawReason
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
+import com.lokeachess.core.stockfish.DifficultyLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -99,6 +102,14 @@ class RoomGamePersistenceStore(
             defaultBlackPlayerName = entity.defaultBlackPlayerName.ifBlank { defaults.defaultBlackPlayerName },
             confirmBeforeAbandon = entity.confirmBeforeAbandon,
             autoPromoteToQueen = entity.autoPromoteToQueen,
+            defaultVariant = parseEnumOrNull<ChessVariant>(entity.defaultVariant)
+                ?: defaults.defaultVariant,
+            defaultDifficulty = DifficultyLevel.fromLevel(entity.defaultDifficultyLevel),
+            boardOrientationMode = parseEnumOrNull<BoardOrientationMode>(entity.boardOrientationMode)
+                ?: defaults.boardOrientationMode,
+            manualBoardOrientation = parseEnumOrNull<ChessSide>(entity.manualBoardOrientation)
+                ?: defaults.manualBoardOrientation,
+            symmetricPieceOrientation = entity.symmetricPieceOrientation,
         )
     }
 
@@ -112,6 +123,11 @@ class RoomGamePersistenceStore(
                 defaultBlackPlayerName = settings.defaultBlackPlayerName,
                 confirmBeforeAbandon = settings.confirmBeforeAbandon,
                 autoPromoteToQueen = settings.autoPromoteToQueen,
+                defaultVariant = settings.defaultVariant.name,
+                defaultDifficultyLevel = settings.defaultDifficulty.level,
+                boardOrientationMode = settings.boardOrientationMode.name,
+                manualBoardOrientation = settings.manualBoardOrientation.name,
+                symmetricPieceOrientation = settings.symmetricPieceOrientation,
                 updatedAtEpochMs = wallClockMs(),
             ),
         )
@@ -128,6 +144,9 @@ private fun PersistedGameSnapshot.toEntity(): GameEntity = GameEntity(
     status = status.name,
     winnerSide = winner?.name,
     drawReason = drawReason?.name,
+    variant = variant.name,
+    difficultyLevel = difficulty.level,
+    drawOfferBy = drawOfferBy?.name,
     timeControlBaseMs = clockConfig.baseTimeMs,
     timeControlIncrementMs = clockConfig.incrementMs,
     whiteRemainingMs = whiteRemainingMs,
@@ -153,6 +172,7 @@ private fun MoveRecord.toEntity(gameId: String): MoveEntity = MoveEntity(
     isCheckmate = isCheckmate,
     isCastling = isCastling,
     isEnPassant = isEnPassant,
+    isDrop = isDrop,
     whiteRemainingMsBefore = whiteRemainingMsBefore,
     blackRemainingMsBefore = blackRemainingMsBefore,
     whiteRemainingMsAfter = whiteRemainingMsAfter,
@@ -175,6 +195,9 @@ private fun GameWithMoves.toDomainOrNull(): PersistedGameSnapshot? {
     val winner = game.winnerSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
     val drawReason = game.drawReason?.let { parseEnumOrNull<ChessDrawReason>(it) ?: return null }
     val activeClockSide = game.activeClockSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
+    val variant = parseEnumOrNull<ChessVariant>(game.variant) ?: ChessVariant.STANDARD
+    val difficulty = DifficultyLevel.fromLevel(game.difficultyLevel)
+    val drawOfferBy = game.drawOfferBy?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
     val clockConfig = toClockConfigOrNull(
         baseTimeMs = game.timeControlBaseMs,
         incrementMs = game.timeControlIncrementMs,
@@ -201,6 +224,9 @@ private fun GameWithMoves.toDomainOrNull(): PersistedGameSnapshot? {
         status = status,
         winner = winner,
         drawReason = drawReason,
+        variant = variant,
+        difficulty = difficulty,
+        drawOfferBy = drawOfferBy,
         clockConfig = clockConfig,
         whiteRemainingMs = game.whiteRemainingMs,
         blackRemainingMs = game.blackRemainingMs,
@@ -247,6 +273,7 @@ private fun MoveEntity.toDomainOrNull(): MoveRecord? {
         isCheckmate = isCheckmate,
         isCastling = isCastling,
         isEnPassant = isEnPassant,
+        isDrop = isDrop,
         whiteRemainingMsBefore = whiteRemainingMsBefore,
         blackRemainingMsBefore = blackRemainingMsBefore,
         whiteRemainingMsAfter = whiteRemainingMsAfter,
@@ -259,6 +286,8 @@ private fun GameEntity.toSummaryOrNull(): GameSummary? {
     val parsedStatus = parseEnumOrNull<GameStatus>(status) ?: return null
     val parsedWinner = winnerSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
     val parsedDrawReason = drawReason?.let { parseEnumOrNull<ChessDrawReason>(it) ?: return null }
+    val parsedVariant = parseEnumOrNull<ChessVariant>(variant) ?: ChessVariant.STANDARD
+    val parsedDifficulty = DifficultyLevel.fromLevel(difficultyLevel)
     val clockConfig = toClockConfigOrNull(
         baseTimeMs = timeControlBaseMs,
         incrementMs = timeControlIncrementMs,
@@ -274,6 +303,8 @@ private fun GameEntity.toSummaryOrNull(): GameSummary? {
         status = parsedStatus,
         winner = parsedWinner,
         drawReason = parsedDrawReason,
+        variant = parsedVariant,
+        difficulty = parsedDifficulty,
         clockConfig = clockConfig,
         whiteRemainingMs = whiteRemainingMs,
         blackRemainingMs = blackRemainingMs,

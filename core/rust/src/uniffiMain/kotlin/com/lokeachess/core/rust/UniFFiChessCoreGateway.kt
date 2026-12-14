@@ -4,6 +4,7 @@ import com.lokeachess.rust.uniffi.AppliedMoveResult as UniffiAppliedMoveResult
 import com.lokeachess.rust.uniffi.BoardPiece as UniffiBoardPiece
 import com.lokeachess.rust.uniffi.ChessColor as UniffiChessColor
 import com.lokeachess.rust.uniffi.ChessPiece as UniffiChessPiece
+import com.lokeachess.rust.uniffi.ChessVariant as UniffiChessVariant
 import com.lokeachess.rust.uniffi.CoreCapability as UniffiCoreCapability
 import com.lokeachess.rust.uniffi.CoreMetadata as UniffiCoreMetadata
 import com.lokeachess.rust.uniffi.DrawReason as UniffiDrawReason
@@ -15,6 +16,7 @@ import com.lokeachess.rust.uniffi.LokeachessCoreException
 import com.lokeachess.rust.uniffi.ParsedPgnGame as UniffiParsedPgnGame
 import com.lokeachess.rust.uniffi.PgnHeader as UniffiPgnHeader
 import com.lokeachess.rust.uniffi.PieceRole as UniffiPieceRole
+import com.lokeachess.rust.uniffi.PocketPiece as UniffiPocketPiece
 import com.lokeachess.rust.uniffi.PositionSnapshot as UniffiPositionSnapshot
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -57,12 +59,28 @@ class UniFFiChessCoreGateway(
         }
     }
 
+    override suspend fun getVariantStartFen(variant: ChessVariant, seed: Long): Result<String> =
+        withContext(ioDispatcher) {
+            runBridgeCall { core ->
+                core.variantStartFen(variant.toUniffi(), seed.toULong())
+            }
+        }
+
     override suspend fun inspectPosition(fen: String): Result<ChessPositionSnapshot> =
         withContext(ioDispatcher) {
             runBridgeCall { core ->
                 core.inspectPosition(fen).toDomain()
             }
         }
+
+    override suspend fun inspectVariantPosition(
+        variant: ChessVariant,
+        fen: String,
+    ): Result<ChessPositionSnapshot> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.inspectVariantPosition(variant.toUniffi(), fen).toDomain()
+        }
+    }
 
     override suspend fun applyMove(
         fen: String,
@@ -82,12 +100,50 @@ class UniFFiChessCoreGateway(
             }
         }
 
+    override suspend fun applyVariantMove(
+        variant: ChessVariant,
+        fen: String,
+        fromSquare: String,
+        toSquare: String,
+        promotion: ChessPieceRole?,
+    ): Result<AppliedMoveModel> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.applyVariantMoveSquares(
+                variant = variant.toUniffi(),
+                fen = fen,
+                fromSquare = fromSquare,
+                toSquare = toSquare,
+                promotion = promotion?.toUniffi(),
+            ).toDomain()
+        }
+    }
+
+    override suspend fun applyVariantUciMove(
+        variant: ChessVariant,
+        fen: String,
+        uci: String,
+    ): Result<AppliedMoveModel> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.applyVariantUciMove(variant.toUniffi(), fen, uci).toDomain()
+        }
+    }
+
     override suspend fun replayGameLine(
         initialFen: String?,
         movesUci: List<String>,
     ): Result<GameReplayModel> = withContext(ioDispatcher) {
         runBridgeCall { core ->
             core.replayGameLine(initialFen, movesUci).toDomain()
+        }
+    }
+
+    override suspend fun replayVariantGameLine(
+        variant: ChessVariant,
+        initialFen: String?,
+        movesUci: List<String>,
+    ): Result<GameReplayModel> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.replayVariantGameLine(variant.toUniffi(), initialFen, movesUci).toDomain()
         }
     }
 
@@ -162,6 +218,32 @@ internal fun UniffiChessColor.toDomain(): ChessSide = when (this) {
     UniffiChessColor.BLACK -> ChessSide.BLACK
 }
 
+internal fun UniffiChessVariant.toDomain(): ChessVariant = when (this) {
+    UniffiChessVariant.STANDARD -> ChessVariant.STANDARD
+    UniffiChessVariant.CHESS960 -> ChessVariant.CHESS960
+    UniffiChessVariant.KING_OF_THE_HILL -> ChessVariant.KING_OF_THE_HILL
+    UniffiChessVariant.THREE_CHECK -> ChessVariant.THREE_CHECK
+    UniffiChessVariant.CRAZYHOUSE -> ChessVariant.CRAZYHOUSE
+    UniffiChessVariant.ANTICHESS -> ChessVariant.ANTICHESS
+    UniffiChessVariant.ATOMIC -> ChessVariant.ATOMIC
+    UniffiChessVariant.HORDE -> ChessVariant.HORDE
+    UniffiChessVariant.RACING_KINGS -> ChessVariant.RACING_KINGS
+    UniffiChessVariant.FROM_POSITION -> ChessVariant.FROM_POSITION
+}
+
+internal fun ChessVariant.toUniffi(): UniffiChessVariant = when (this) {
+    ChessVariant.STANDARD -> UniffiChessVariant.STANDARD
+    ChessVariant.CHESS960 -> UniffiChessVariant.CHESS960
+    ChessVariant.KING_OF_THE_HILL -> UniffiChessVariant.KING_OF_THE_HILL
+    ChessVariant.THREE_CHECK -> UniffiChessVariant.THREE_CHECK
+    ChessVariant.CRAZYHOUSE -> UniffiChessVariant.CRAZYHOUSE
+    ChessVariant.ANTICHESS -> UniffiChessVariant.ANTICHESS
+    ChessVariant.ATOMIC -> UniffiChessVariant.ATOMIC
+    ChessVariant.HORDE -> UniffiChessVariant.HORDE
+    ChessVariant.RACING_KINGS -> UniffiChessVariant.RACING_KINGS
+    ChessVariant.FROM_POSITION -> UniffiChessVariant.FROM_POSITION
+}
+
 internal fun UniffiPieceRole.toDomain(): ChessPieceRole = when (this) {
     UniffiPieceRole.PAWN -> ChessPieceRole.PAWN
     UniffiPieceRole.KNIGHT -> ChessPieceRole.KNIGHT
@@ -190,6 +272,12 @@ internal fun UniffiBoardPiece.toDomain(): BoardPieceModel = BoardPieceModel(
     piece = piece.toDomain(),
 )
 
+internal fun UniffiPocketPiece.toDomain(): PocketPieceModel = PocketPieceModel(
+    side = color.toDomain(),
+    role = role.toDomain(),
+    count = count.toInt(),
+)
+
 internal fun UniffiLegalMoveInfo.toDomain(): LegalMoveModel = LegalMoveModel(
     uci = uci,
     san = san,
@@ -199,6 +287,7 @@ internal fun UniffiLegalMoveInfo.toDomain(): LegalMoveModel = LegalMoveModel(
     isCapture = isCapture,
     isCastling = isCastling,
     isEnPassant = isEnPassant,
+    isDrop = isDrop,
     capturedRole = capturedRole?.toDomain(),
 )
 
@@ -210,16 +299,19 @@ internal fun UniffiDrawReason.toDomain(): ChessDrawReason = when (this) {
     UniffiDrawReason.FIFTY_MOVE_RULE -> ChessDrawReason.FIFTY_MOVE_RULE
     UniffiDrawReason.SEVENTY_FIVE_MOVE_RULE -> ChessDrawReason.SEVENTY_FIVE_MOVE_RULE
     UniffiDrawReason.AGREEMENT -> ChessDrawReason.AGREEMENT
+    UniffiDrawReason.VARIANT_DRAW -> ChessDrawReason.VARIANT_DRAW
 }
 
 internal fun UniffiGameOutcome.toDomain(): ChessOutcome = when (this) {
     is UniffiGameOutcome.Ongoing -> ChessOutcome.Ongoing
     is UniffiGameOutcome.Checkmate -> ChessOutcome.Checkmate(winner = winner.toDomain())
+    is UniffiGameOutcome.VariantWin -> ChessOutcome.VariantWin(winner = winner.toDomain())
     is UniffiGameOutcome.Draw -> ChessOutcome.Draw(reason = reason.toDomain())
 }
 
 internal fun UniffiPositionSnapshot.toDomain(): ChessPositionSnapshot = ChessPositionSnapshot(
     fen = fen,
+    variant = variant.toDomain(),
     turn = turn.toDomain(),
     isCheck = isCheck,
     isCheckmate = isCheckmate,
@@ -233,6 +325,9 @@ internal fun UniffiPositionSnapshot.toDomain(): ChessPositionSnapshot = ChessPos
     fullmoveNumber = fullmoveNumber.toInt(),
     castlingRights = castlingRights,
     enPassantSquare = enPassantSquare,
+    remainingChecksWhite = remainingChecksWhite?.toInt(),
+    remainingChecksBlack = remainingChecksBlack?.toInt(),
+    pockets = pockets.map { it.toDomain() },
     pieces = pieces.map { it.toDomain() },
     legalMoves = legalMoves.map { it.toDomain() },
     outcome = outcome.toDomain(),
@@ -251,6 +346,7 @@ internal fun UniffiAppliedMoveResult.toDomain(): AppliedMoveModel = AppliedMoveM
     isStalemate = isStalemate,
     isCastling = isCastling,
     isEnPassant = isEnPassant,
+    isDrop = isDrop,
     positionAfter = positionAfter.toDomain(),
 )
 

@@ -74,6 +74,27 @@ fun piecePaint(piece: ChessPieceModel, style: PieceStyle): PiecePaint {
             strokeWidth = 1.9f,
             shadow = null,
         )
+
+        PieceStyle.TOURNAMENT -> PiecePaint(
+            fill = if (isWhite) Color(0xFFF6F2E8) else Color(0xFF24272A),
+            outline = if (isWhite) Color(0xFF1E2024) else Color(0xFFD9DEE3),
+            strokeWidth = 1.1f,
+            shadow = Color(0x22000000),
+        )
+
+        PieceStyle.SLATE -> PiecePaint(
+            fill = if (isWhite) Color(0xFFE6E9ED) else Color(0xFF3B4148),
+            outline = if (isWhite) Color(0xFF4B5563) else Color(0xFFCBD5E1),
+            strokeWidth = 1.0f,
+            shadow = null,
+        )
+
+        PieceStyle.HIGH_CONTRAST -> PiecePaint(
+            fill = if (isWhite) Color(0xFFFFFFFF) else Color(0xFF000000),
+            outline = if (isWhite) Color(0xFF000000) else Color(0xFFFFFFFF),
+            strokeWidth = 2.4f,
+            shadow = null,
+        )
     }
 }
 

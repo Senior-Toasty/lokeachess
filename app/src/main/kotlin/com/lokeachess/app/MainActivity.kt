@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,7 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokeachess.app.data.BoardPalettes
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.data.LocalBoardPalettes
-import com.lokeachess.app.data.toBoardColors
+import com.lokeachess.app.data.toLokeTheme
 import com.lokeachess.app.navigation.LokeachessNavHost
 import com.lokeachess.core.designsystem.theme.LokeachessTheme
 
@@ -37,8 +38,9 @@ class MainActivity : ComponentActivity() {
             }
 
             val boardPalette = BoardPalettes.resolve(preferences.boardPaletteId, palettes)
+            val lokeTheme = preferences.toLokeTheme(boardPalette, isSystemInDarkTheme())
 
-            LokeachessTheme(boardColors = preferences.toBoardColors(boardPalette)) {
+            LokeachessTheme(lokeTheme = lokeTheme) {
                 CompositionLocalProvider(
                     LocalAppPreferences provides preferences,
                     LocalBoardPalettes provides palettes,

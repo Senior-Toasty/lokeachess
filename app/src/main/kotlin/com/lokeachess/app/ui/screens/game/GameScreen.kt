@@ -129,7 +129,7 @@ fun GameScreen(
                     pieces = game.position.pieces,
                     onSquareClick = onSquareClick,
                     modifier = boardModifier,
-                    flipped = state.flipped,
+                    flipped = bottomSide == ChessSide.BLACK,
                     selectedSquare = state.selectedSquare,
                     legalDestinations = if (state.canInteract) state.legalDestinations else emptySet(),
                     lastMoveSquares = lastMoveSquares(game),
@@ -464,9 +464,14 @@ private fun GameStatusArea(
             }
         }
 
-        GameStatus.CHECKMATE -> {
+        GameStatus.CHECKMATE, GameStatus.VARIANT_WIN -> {
+            val winner = game.winner?.let(::sideName) ?: "Game"
             ResultBanner(
-                title = "Checkmate — ${game.winner?.let(::sideName) ?: "game"} wins",
+                title = if (game.status == GameStatus.VARIANT_WIN) {
+                    "$winner wins by variant rule"
+                } else {
+                    "Checkmate — $winner wins"
+                },
                 detail = "The result is saved to your game history.",
             )
             LokePrimaryButton(
@@ -672,5 +677,6 @@ private fun drawReasonLabel(reason: ChessDrawReason?): String = when (reason) {
     ChessDrawReason.FIFTY_MOVE_RULE -> "Fifty-move rule."
     ChessDrawReason.SEVENTY_FIVE_MOVE_RULE -> "Seventy-five-move rule."
     ChessDrawReason.AGREEMENT -> "Draw agreed by both players."
+    ChessDrawReason.VARIANT_DRAW -> "The variant's draw condition was reached."
     null -> "The game ended in a draw."
 }
