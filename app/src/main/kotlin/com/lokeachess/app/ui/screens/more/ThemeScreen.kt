@@ -213,7 +213,11 @@ fun ThemeScreen(
                 }
                 val expanded = query.isNotBlank() || category in expandedCategories
                 val visible = if (expanded) palettes else palettes.take(8)
-                items(visible, key = { it.id }) { palette ->
+                items(
+                    items = visible,
+                    key = { it.id },
+                    span = { if (visible.size == 1) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                ) { palette ->
                     PaletteTile(
                         palette = palette,
                         selected = palette.id == preferences.boardPaletteId,

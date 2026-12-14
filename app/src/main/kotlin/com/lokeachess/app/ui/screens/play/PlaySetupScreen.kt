@@ -254,7 +254,7 @@ private fun SetupChoiceCard(
         Surface(
             onClick = { expanded = true },
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp),
@@ -307,7 +307,7 @@ private fun TimeControlCard(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = modifier.heightIn(min = 64.dp),
     ) {
         Row(
