@@ -288,6 +288,9 @@ fun LokeachessNavHost(
                             catalog = appContainer.openingCatalog,
                             chessCore = appContainer.chessCoreGateway,
                             engine = appContainer.chessGameEngine,
+                            explorerRepository = appContainer.openingExplorerRepository,
+                            tokenStore = appContainer.lichessTokenStore,
+                            preferencesRepository = appContainer.explorerPreferences,
                         )
                     },
                 )
@@ -295,11 +298,20 @@ fun LokeachessNavHost(
                 OpeningsScreen(
                     state = state,
                     onBack = { navController.popBackStack() },
-                    onSearch = vm::updateSearch,
+                    onSelectMove = vm::selectMove,
                     onSelectContinuation = vm::selectContinuation,
-                    onSelectOpening = vm::selectOpening,
                     onStepBack = vm::back,
+                    onStepForward = vm::forward,
                     onReset = vm::resetLine,
+                    onFlip = vm::toggleFlip,
+                    onSelectDatabase = vm::setDatabase,
+                    onToggleSpeed = vm::toggleSpeed,
+                    onToggleRating = vm::toggleRating,
+                    onPreviewMove = vm::previewMove,
+                    onTokenDraft = vm::updateTokenDraft,
+                    onSaveToken = vm::saveToken,
+                    onClearToken = vm::clearToken,
+                    onRefresh = vm::refresh,
                 )
             }
         }

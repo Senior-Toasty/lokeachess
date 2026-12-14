@@ -1,10 +1,14 @@
 package com.lokeachess.app
 
 import android.content.Context
+import com.lokeachess.app.data.LichessTokenStore
 import com.lokeachess.app.data.PaletteAssetLoader
 import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.PuzzleProgressStore
 import com.lokeachess.app.data.ThemePreferencesRepository
+import com.lokeachess.app.data.openings.ExplorerPreferencesRepository
+import com.lokeachess.app.data.openings.OpeningExplorerApi
+import com.lokeachess.app.data.openings.OpeningExplorerRepository
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.PuzzleCatalog
 import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource
@@ -72,4 +76,14 @@ class AppContainer(
     val playSessionRepository: PlaySessionRepository = PlaySessionRepository(applicationContext)
 
     val puzzleProgressStore: PuzzleProgressStore = PuzzleProgressStore(applicationContext)
+
+    val lichessTokenStore: LichessTokenStore = LichessTokenStore(applicationContext)
+
+    val explorerPreferences: ExplorerPreferencesRepository =
+        ExplorerPreferencesRepository(applicationContext)
+
+    val openingExplorerRepository: OpeningExplorerRepository = OpeningExplorerRepository(
+        api = OpeningExplorerApi(),
+        tokenProvider = { lichessTokenStore.read() },
+    )
 }
