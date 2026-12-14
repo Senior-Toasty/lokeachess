@@ -94,7 +94,14 @@ class AnalysisViewModel(
     private var engineInitialized = false
     private val cleanupScope = kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    fun load() {
+    fun load(force: Boolean = false) {
+        val current = _state.value
+        if (!force && current.game != null && (current.reviewCompleted > 0 || current.isReviewing)) {
+            val active = engine.activeGame.value
+            if (active == null || (active.gameId == current.game.gameId && active.currentPly == current.game.currentPly)) {
+                return
+            }
+        }
         viewJob?.cancel()
         analysisJob?.cancel()
         viewJob = viewModelScope.launch {

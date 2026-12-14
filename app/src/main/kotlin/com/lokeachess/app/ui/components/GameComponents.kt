@@ -2,6 +2,7 @@ package com.lokeachess.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -188,7 +191,7 @@ fun PlayerBar(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (active) {
-                                MaterialTheme.colorScheme.primary
+                                MaterialTheme.colorScheme.onSurface
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -216,22 +219,24 @@ fun EvaluationBar(
     modifier: Modifier = Modifier,
 ) {
     val fraction = whiteFraction.coerceIn(0f, 1f)
-    val white = Color(0xFFF8FAF7)
+    val white = Color(0xFFF1F5EF)
     val black = Color(0xFF1E2024)
     Box(
         modifier = modifier
             .width(36.dp)
             .clip(MaterialTheme.shapes.small)
-            .background(black)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
             .semantics { contentDescription = "Evaluation $label" },
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(fraction)
-                .background(white),
-        )
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawRect(black)
+            val whiteHeight = size.height * fraction
+            drawRect(
+                color = white,
+                topLeft = Offset(0f, size.height - whiteHeight),
+                size = Size(size.width, whiteHeight),
+            )
+        }
         Text(
             text = label,
             style = LokeType.MonoSmall.copy(fontSize = 9.sp),
@@ -352,7 +357,7 @@ private fun MoveCell(
             Text(
                 text = san ?: "",
                 style = LokeType.MonoSmall,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

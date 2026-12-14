@@ -195,7 +195,7 @@ fun LokeachessNavHost(
                 AnalysisScreen(
                     state = state,
                     onViewPly = vm::viewPly,
-                    onRefresh = vm::load,
+                    onRefresh = { vm.load(force = true) },
                     onOpenPlay = { navController.selectTab(LokeachessDestination.Play) },
                     onStartReview = vm::startReview,
                     onCancelReview = vm::cancelReview,

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -127,7 +128,7 @@ fun OpeningsScreen(
                 LokeBadge(
                     text = "${state.lineUci.size} plies",
                     containerColor = tints.washMint,
-                    contentColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 )
             }
 
@@ -182,7 +183,7 @@ fun OpeningsScreen(
                             Text(
                                 text = it,
                                 style = LokeType.MonoSmall,
-                                color = MaterialTheme.colorScheme.tertiary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -551,6 +552,10 @@ private fun <T> FilterRow(
                     selected = selected(value),
                     onClick = { onToggle(value) },
                     label = { Text(text = text, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 )
             }
         }
@@ -739,7 +744,7 @@ private fun TokenCard(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

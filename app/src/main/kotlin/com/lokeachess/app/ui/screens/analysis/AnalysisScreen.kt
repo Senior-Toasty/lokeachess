@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -136,7 +137,7 @@ fun AnalysisScreen(
                         Text(
                             text = state.evaluationText,
                             style = LokeType.MonoSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
@@ -313,7 +314,7 @@ fun AnalysisScreen(
                     Text(
                         text = state.depth?.let { "Depth $it" } ?: if (state.isAnalyzing) "…" else "",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -427,7 +428,12 @@ private fun ReviewStatusCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (state.isReviewing) {
-                    TextButton(onClick = onCancelReview) {
+                    TextButton(
+                        onClick = onCancelReview,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = null,
@@ -436,7 +442,12 @@ private fun ReviewStatusCard(
                         Text(text = "Cancel", modifier = Modifier.padding(start = 4.dp))
                     }
                 } else if (state.analyses.isEmpty()) {
-                    TextButton(onClick = onStartReview) {
+                    TextButton(
+                        onClick = onStartReview,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    ) {
                         Text(text = "Analyze game")
                     }
                 }
@@ -444,6 +455,8 @@ private fun ReviewStatusCard(
             if (state.isReviewing) {
                 LinearProgressIndicator(
                     progress = { state.reviewProgress },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
