@@ -1,6 +1,7 @@
 package com.lokeachess.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import com.lokeachess.app.data.PieceStyle
 import com.lokeachess.core.designsystem.theme.LocalBoardColors
@@ -49,54 +51,80 @@ data class PiecePaint(
     val shadow: Color?,
 )
 
+/**
+ * Every piece style is tinted from the active Material theme so the board stays
+ * visually part of the selected palette instead of looking like a separate skin.
+ */
 @Composable
 fun piecePaint(piece: ChessPieceModel, style: PieceStyle): PiecePaint {
     val board = LocalBoardColors.current
+    val scheme = MaterialTheme.colorScheme
     val isWhite = piece.side == ChessSide.WHITE
+    val primary = scheme.primary
+    val secondary = scheme.secondary
     return when (style) {
         PieceStyle.MINIMAL -> PiecePaint(
             fill = if (isWhite) board.whitePieceFill else board.blackPieceFill,
-            outline = if (isWhite) board.pieceOutline else board.blackPieceOutline,
+            outline = if (isWhite) primary else secondary,
             strokeWidth = 1.25f,
             shadow = null,
         )
 
         PieceStyle.CLASSIC_WOOD -> PiecePaint(
-            fill = if (isWhite) Color(0xFFF4E3C1) else Color(0xFF4A2F1B),
-            outline = if (isWhite) Color(0xFF6B4A2A) else Color(0xFF2A1809),
+            fill = if (isWhite) {
+                tint(Color(0xFFF4E3C1), primary, 0.18f)
+            } else {
+                tint(Color(0xFF4A2F1B), secondary, 0.22f)
+            },
+            outline = if (isWhite) {
+                tint(Color(0xFF6B4A2A), primary, 0.36f)
+            } else {
+                tint(Color(0xFF2A1809), secondary, 0.34f)
+            },
             strokeWidth = 1.4f,
             shadow = Color(0x33000000),
         )
 
         PieceStyle.PLAYFUL_NEO -> PiecePaint(
-            fill = if (isWhite) Color(0xFFFFFFFF) else Color(0xFF1E2024),
-            outline = if (isWhite) Color(0xFF00523E) else Color(0xFFFFB4A4),
+            fill = if (isWhite) {
+                tint(scheme.surface, primary, 0.16f)
+            } else {
+                tint(scheme.onSurface, secondary, 0.24f)
+            },
+            outline = if (isWhite) primary else secondary,
             strokeWidth = 1.9f,
             shadow = null,
         )
 
         PieceStyle.TOURNAMENT -> PiecePaint(
-            fill = if (isWhite) Color(0xFFF6F2E8) else Color(0xFF24272A),
-            outline = if (isWhite) Color(0xFF1E2024) else Color(0xFFD9DEE3),
+            fill = if (isWhite) {
+                tint(scheme.surfaceContainerLowest, primary, 0.08f)
+            } else {
+                tint(scheme.onSurface, primary, 0.14f)
+            },
+            outline = if (isWhite) scheme.onSurface else scheme.surface,
             strokeWidth = 1.1f,
             shadow = Color(0x22000000),
         )
 
         PieceStyle.SLATE -> PiecePaint(
-            fill = if (isWhite) Color(0xFFE6E9ED) else Color(0xFF3B4148),
-            outline = if (isWhite) Color(0xFF4B5563) else Color(0xFFCBD5E1),
+            fill = if (isWhite) scheme.surfaceContainerHigh else scheme.onSurfaceVariant,
+            outline = if (isWhite) scheme.outline else scheme.outlineVariant,
             strokeWidth = 1.0f,
             shadow = null,
         )
 
         PieceStyle.HIGH_CONTRAST -> PiecePaint(
-            fill = if (isWhite) Color(0xFFFFFFFF) else Color(0xFF000000),
-            outline = if (isWhite) Color(0xFF000000) else Color(0xFFFFFFFF),
+            fill = if (isWhite) tint(Color.White, primary, 0.06f) else tint(Color.Black, secondary, 0.12f),
+            outline = if (isWhite) Color.Black else Color.White,
             strokeWidth = 2.4f,
             shadow = null,
         )
     }
 }
+
+private fun tint(base: Color, accent: Color, amount: Float): Color =
+    lerp(base, accent, amount.coerceIn(0f, 1f))
 
 @Composable
 fun ChessPieceArt(
