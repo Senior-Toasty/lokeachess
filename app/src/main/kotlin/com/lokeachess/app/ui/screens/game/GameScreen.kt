@@ -31,6 +31,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +64,8 @@ import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.rust.ChessDrawReason
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
+import kotlinx.coroutines.delay
 
 @Composable
 fun GameScreen(
@@ -90,6 +94,33 @@ fun GameScreen(
     var showResignDialog by remember { mutableStateOf(false) }
     var showDrawDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var atomicEffectSquares by remember(game?.gameId) { mutableStateOf<Set<String>>(emptySet()) }
+    var captureEffectSquares by remember(game?.gameId) { mutableStateOf<Set<String>>(emptySet()) }
+    var observedMoveCount by remember(game?.gameId) { mutableIntStateOf(game?.moves?.size ?: 0) }
+
+    LaunchedEffect(game?.gameId, game?.moves?.size) {
+        val current = game ?: return@LaunchedEffect
+        val moveCount = current.moves.size
+        if (moveCount > observedMoveCount) {
+            val lastMove = current.lastMove
+            val squares = com.lokeachess.app.ui.components.BoardGeometry.captureEffectSquares(
+                variant = current.variant,
+                uci = lastMove?.uci,
+                isCapture = lastMove?.capturedPiece != null,
+            )
+            if (current.variant == ChessVariant.ATOMIC) {
+                atomicEffectSquares = squares
+            } else {
+                captureEffectSquares = squares
+            }
+            if (squares.isNotEmpty()) {
+                delay(700)
+                atomicEffectSquares = emptySet()
+                captureEffectSquares = emptySet()
+            }
+        }
+        observedMoveCount = moveCount
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -150,11 +181,8 @@ fun GameScreen(
                     hintSquare = state.hintMove?.first,
                     hintTargetSquare = state.hintMove?.second,
                     enabled = state.canInteract,
-                    explosionSquares = if (game.variant == com.lokeachess.core.rust.ChessVariant.ATOMIC) {
-                        com.lokeachess.app.ui.components.BoardGeometry.atomicExplosionSquares(game.lastMove?.uci)
-                    } else {
-                        emptySet()
-                    },
+                    explosionSquares = atomicEffectSquares,
+                    captureSquares = captureEffectSquares,
                 )
             }
 

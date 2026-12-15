@@ -82,6 +82,7 @@ fun ChessBoard(
     badgeSize: Dp = 20.dp,
     animatePieces: Boolean = true,
     explosionSquares: Set<String> = emptySet(),
+    captureSquares: Set<String> = emptySet(),
 ) {
     val orientation = if (flipped) "Black" else "White"
     var previousPieces by remember { mutableStateOf(pieces) }
@@ -316,6 +317,14 @@ fun ChessBoard(
             )
         }
 
+        if (captureSquares.isNotEmpty()) {
+            CapturePulseOverlay(
+                squares = captureSquares,
+                flipped = flipped,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
         if (arrows.isNotEmpty() || circles.isNotEmpty()) {
             BoardAnnotationsOverlay(
                 arrows = arrows,
@@ -489,6 +498,36 @@ private fun AtomicExplosionOverlay(
 }
 
 private fun easeOut(value: Float): Float = 1f - (1f - value.coerceIn(0f, 1f)) * (1f - value.coerceIn(0f, 1f))
+
+@Composable
+private fun CapturePulseOverlay(
+    squares: Set<String>,
+    flipped: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember { Animatable(0f) }
+    val color = MaterialTheme.colorScheme.primary
+    LaunchedEffect(squares) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = 450))
+    }
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val boardSize = size.minDimension
+        val cell = boardSize / BoardGeometry.BOARD_SIDE
+        val t = progress.value
+        if (t >= 1f) return@Canvas
+        val alpha = (1f - t).coerceIn(0f, 1f)
+        squares.forEach { square ->
+            val center = BoardGeometry.squareCenter(square, flipped, boardSize) ?: return@forEach
+            drawCircle(
+                color = color.copy(alpha = alpha * 0.65f),
+                radius = cell * (0.25f + 0.3f * easeOut(t)),
+                center = center,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = cell * 0.06f),
+            )
+        }
+    }
+}
 
 /**
  * Decorative board crop used by the home hero, puzzle strip and theme preview.

@@ -3,6 +3,7 @@ package com.lokeachess.app.ui.components
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.stockfish.EngineScore
 import kotlin.math.exp
@@ -77,6 +78,24 @@ object BoardGeometry {
                     squareName(file + fileOffset, rank + rankOffset)?.let(::add)
                 }
             }
+        }
+    }
+
+    /**
+     * Squares that should animate after a move. A move without a capture has no
+     * effect; Atomic captures use the explosion area and other variants pulse
+     * only the destination square.
+     */
+    fun captureEffectSquares(
+        variant: ChessVariant,
+        uci: String?,
+        isCapture: Boolean,
+    ): Set<String> {
+        if (!isCapture || uci == null || uci.length < 4) return emptySet()
+        return if (variant == ChessVariant.ATOMIC) {
+            atomicExplosionSquares(uci)
+        } else {
+            setOf(uci.substring(2, 4))
         }
     }
 }
