@@ -37,6 +37,7 @@ fun LokePrimaryButton(
         modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
+        border = LokeControlDefaults.border(),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -70,6 +71,7 @@ fun LokeTonalButton(
         modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
+        border = LokeControlDefaults.border(),
         contentPadding = if (compact) PaddingValues(horizontal = 8.dp) else ButtonDefaults.ContentPadding,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -117,6 +119,7 @@ fun LokeIconButton(
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
+        border = LokeControlDefaults.border(),
     ) {
         Row(
             modifier = Modifier.padding(2.dp),
@@ -149,6 +152,7 @@ fun LokeActionPill(
         shape = PillShape,
         color = containerColor,
         contentColor = contentColor,
+        border = LokeControlDefaults.border(),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),

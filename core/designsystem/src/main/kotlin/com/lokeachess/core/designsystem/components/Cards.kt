@@ -57,6 +57,7 @@ fun LokeSurfaceCard(
         color = containerColor,
         shape = shape,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = LokeControlDefaults.border(),
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -84,6 +85,7 @@ fun LokeClickableCard(
         color = containerColor,
         shape = shape,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = LokeControlDefaults.border(),
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),

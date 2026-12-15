@@ -7,6 +7,8 @@ import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.BoardPalettes
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.PaletteAssetLoader
+import com.lokeachess.app.update.UpdateRepository
+import com.lokeachess.app.update.UpdateUiState
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.GameSettings
@@ -26,6 +28,7 @@ data class ThemeUiState(
     val previewPieces: List<BoardPieceModel> = emptyList(),
     val coreVersion: String? = null,
     val errorMessage: String? = null,
+    val updateState: UpdateUiState = UpdateUiState(),
 ) {
     val selectedPalette: BoardPalette
         get() = palettes.firstOrNull { it.id == preferences.boardPaletteId } ?: palettes.first()
@@ -36,6 +39,7 @@ class ThemeViewModel(
     private val paletteLoader: PaletteAssetLoader,
     private val chessCore: ChessCoreGateway,
     private val engine: ChessGameEngine,
+    private val updateRepository: UpdateRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ThemeUiState())
@@ -49,6 +53,11 @@ class ThemeViewModel(
         }
         viewModelScope.launch {
             _state.update { it.copy(gameSettings = engine.getSettings()) }
+        }
+        viewModelScope.launch {
+            updateRepository.state.collect { update ->
+                _state.update { it.copy(updateState = update) }
+            }
         }
         viewModelScope.launch {
             val loaded = paletteLoader.load()
@@ -93,4 +102,10 @@ class ThemeViewModel(
     }
 
     fun reset() = preferencesRepository.reset()
+
+    fun checkForUpdates() = updateRepository.check(manual = true)
+
+    fun setAutoCheck(enabled: Boolean) = updateRepository.setAutoCheck(enabled)
+
+    fun setWifiOnly(enabled: Boolean) = updateRepository.setWifiOnly(enabled)
 }

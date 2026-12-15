@@ -34,6 +34,7 @@ import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.app.ui.components.uciSquares
 import com.lokeachess.core.designsystem.components.LokeBadge
+import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokeIconButton
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
@@ -52,6 +53,7 @@ fun OpeningsScreen(
     onReset: () -> Unit,
     onFlip: () -> Unit,
     onPreviewMove: (String?) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val preferences = LocalAppPreferences.current
@@ -111,6 +113,11 @@ fun OpeningsScreen(
                     text = state.errorMessage ?: "This line could not be replayed.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
+                )
+                LokeTonalButton(
+                    text = "Try again",
+                    onClick = onRetry,
+                    leadingIcon = Icons.Filled.Refresh,
                 )
                 return@Column
             }
@@ -237,6 +244,11 @@ fun OpeningsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
+                LokeTonalButton(
+                    text = "Try again",
+                    onClick = onRetry,
+                    leadingIcon = Icons.Filled.Refresh,
+                )
             }
         }
     }
@@ -250,6 +262,7 @@ private fun ContinuationRow(
 ) {
     Surface(
         onClick = onClick,
+        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier

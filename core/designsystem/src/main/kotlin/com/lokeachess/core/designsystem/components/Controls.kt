@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -77,7 +78,8 @@ fun LokeSwitch(
             modifier = Modifier
                 .size(width = 44.dp, height = 24.dp)
                 .clip(PillShape)
-                .background(trackColor),
+                .background(trackColor)
+                .border(LokeControlDefaults.border(), PillShape),
         ) {
             Box(
                 modifier = Modifier
@@ -130,6 +132,7 @@ fun LokeSegmentedPills(
         modifier = modifier,
         shape = PillShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = LokeControlDefaults.border(),
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
@@ -141,6 +144,7 @@ fun LokeSegmentedPills(
                 Surface(
                     onClick = { onSelect(index) },
                     shape = PillShape,
+                    border = LokeControlDefaults.border(selected),
                     modifier = Modifier
                         .heightIn(min = LokeTouchTargets.MinHeight)
                         .widthIn(min = LokeTouchTargets.MinWidth),

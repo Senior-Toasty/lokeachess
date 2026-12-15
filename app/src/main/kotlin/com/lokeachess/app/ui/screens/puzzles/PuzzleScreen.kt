@@ -41,6 +41,7 @@ import com.lokeachess.app.ui.components.ResultBanner
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.app.ui.components.formatPuzzleTheme
 import com.lokeachess.core.designsystem.components.LokeBadge
+import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokeEmptyState
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokePillChip
@@ -294,6 +295,7 @@ private fun TacticsCard(
 ) {
     Surface(
         onClick = onClick,
+        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.large,
         color = tint,
         modifier = modifier.heightIn(min = 180.dp),
@@ -339,6 +341,7 @@ private fun PuzzleMenuRow(
 ) {
     Surface(
         onClick = onClick,
+        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.medium,
         color = tint,
         modifier = Modifier

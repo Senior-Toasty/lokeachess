@@ -51,6 +51,7 @@ fun LokePillChip(
         shape = PillShape,
         color = container,
         contentColor = content,
+        border = LokeControlDefaults.border(selected),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
