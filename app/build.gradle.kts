@@ -19,6 +19,9 @@ val hasReleaseSigningConfig: Boolean =
 val debugKeystoreFile = rootProject.file("debug.keystore")
 val hasCustomDebugKeystore = debugKeystoreFile.exists()
 
+val releaseVersionCode: Int? = providers.gradleProperty("lokeachess.versionCode").orNull?.toIntOrNull()
+val releaseVersionName: String? = providers.gradleProperty("lokeachess.versionName").orNull?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.lokeachess.app"
     compileSdk = 35
@@ -27,8 +30,8 @@ android {
         applicationId = "com.lokeachess.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode ?: 1
+        versionName = releaseVersionName ?: "0.1.0"
     }
 
     signingConfigs {

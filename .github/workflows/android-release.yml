@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+      - "[0-9]*"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -27,6 +28,26 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Resolve release version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            VERSION_NAME="${TAG#v}"
+          else
+            VERSION_NAME="0.0.${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[4]:-0}"
+            VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          else
+            VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
+          fi
+          echo "LOKEACHESS_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "LOKEACHESS_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "Release version: $VERSION_NAME ($VERSION_CODE)"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -236,13 +257,13 @@ jobs:
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
           LOKEACHESS_REQUIRE_STOCKFISH: "true"
-        run: gradle testReleaseUnitTest --stacktrace
+        run: gradle testReleaseUnitTest -Plokeachess.versionCode="$LOKEACHESS_VERSION_CODE" -Plokeachess.versionName="$LOKEACHESS_VERSION_NAME" --stacktrace
 
       - name: Run Android release lint
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
           LOKEACHESS_REQUIRE_STOCKFISH: "true"
-        run: gradle lintRelease --stacktrace
+        run: gradle lintRelease -Plokeachess.versionCode="$LOKEACHESS_VERSION_CODE" -Plokeachess.versionName="$LOKEACHESS_VERSION_NAME" --stacktrace
 
       - name: Build signed release APK
         env:
@@ -252,7 +273,7 @@ jobs:
           LOKEACHESS_RELEASE_STORE_PASSWORD: ${{ steps.release_keystore.outputs.store_password }}
           LOKEACHESS_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           LOKEACHESS_RELEASE_KEY_PASSWORD: ${{ steps.release_keystore.outputs.key_password }}
-        run: gradle assembleRelease --stacktrace
+        run: gradle assembleRelease -Plokeachess.versionCode="$LOKEACHESS_VERSION_CODE" -Plokeachess.versionName="$LOKEACHESS_VERSION_NAME" --stacktrace
 
       - name: Verify release APK signature
         run: |
@@ -269,12 +290,15 @@ jobs:
           fi
           mkdir -p "${{ runner.temp }}/release-assets"
           cp "$RELEASE_APK" "${{ runner.temp }}/release-assets/lokeachess-release.apk"
+          (cd "${{ runner.temp }}/release-assets" && sha256sum lokeachess-release.apk | awk '{print $1}' > lokeachess-release.apk.sha256)
 
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Lokeachess-Release-APK
-          path: ${{ runner.temp }}/release-assets/lokeachess-release.apk
+          path: |
+            ${{ runner.temp }}/release-assets/lokeachess-release.apk
+            ${{ runner.temp }}/release-assets/lokeachess-release.apk.sha256
           if-no-files-found: error
 
       - name: Attach signed APK to GitHub Release
@@ -284,6 +308,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           ASSET="${{ runner.temp }}/release-assets/lokeachess-release.apk"
+          CHECKSUM="${{ runner.temp }}/release-assets/lokeachess-release.apk.sha256"
           CREATE_ARGS=()
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
@@ -292,9 +317,9 @@ jobs:
             CREATE_ARGS=(--target "$GITHUB_SHA")
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" --clobber
+            gh release upload "$TAG" "$ASSET" "$CHECKSUM" --clobber
           else
-            gh release create "$TAG" "$ASSET" --title "Lokeachess $TAG" --generate-notes "${CREATE_ARGS[@]}"
+            gh release create "$TAG" "$ASSET" "$CHECKSUM" --title "Lokeachess $TAG" --generate-notes "${CREATE_ARGS[@]}"
           fi
 
       - name: Clean up temporary release keystore

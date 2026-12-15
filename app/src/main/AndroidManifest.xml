@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- GitHub release checks and APK downloads for the in-app updater. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Distinguish Wi-Fi from mobile data for the Wi-Fi-only download setting. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Open the Android package installer for a verified update APK. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".LokeachessApplication"

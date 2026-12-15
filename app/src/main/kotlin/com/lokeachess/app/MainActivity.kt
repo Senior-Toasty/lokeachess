@@ -17,6 +17,7 @@ import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.data.LocalBoardPalettes
 import com.lokeachess.app.data.toLokeTheme
 import com.lokeachess.app.navigation.LokeachessNavHost
+import com.lokeachess.app.ui.components.UpdateDialog
 import com.lokeachess.core.designsystem.theme.LokeachessTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,7 +29,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val preferences by appContainer.themePreferences.state.collectAsStateWithLifecycle()
+            val updateState by appContainer.updateRepository.state.collectAsStateWithLifecycle()
             var palettes by remember { mutableStateOf(BoardPalettes.builtIn) }
+
+            LaunchedEffect(Unit) {
+                appContainer.updateRepository.checkAutomatically()
+            }
 
             LaunchedEffect(Unit) {
                 val loaded = appContainer.paletteLoader.load()
@@ -46,6 +52,12 @@ class MainActivity : ComponentActivity() {
                     LocalBoardPalettes provides palettes,
                 ) {
                     LokeachessNavHost(appContainer = appContainer)
+                    UpdateDialog(
+                        state = updateState,
+                        onDownload = appContainer.updateRepository::download,
+                        onInstall = appContainer.updateRepository::installDownloaded,
+                        onDismiss = appContainer.updateRepository::dismissDialog,
+                    )
                 }
             }
         }

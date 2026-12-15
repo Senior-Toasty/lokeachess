@@ -194,6 +194,7 @@ fun LokeachessNavHost(
                             engine = appContainer.chessGameEngine,
                             chessCore = appContainer.chessCoreGateway,
                             stockfishEngine = appContainer.stockfishEngine,
+                            openingCatalog = appContainer.openingCatalog,
                         )
                     },
                 )
@@ -220,6 +221,8 @@ fun LokeachessNavHost(
                     onImportFen = vm::importFen,
                     onExport = vm::exportCurrent,
                     onDismissExport = vm::dismissExportDialog,
+                    onBack = { navController.popBackStack() },
+                    onPlayUci = vm::playUci,
                 )
             }
 
@@ -231,6 +234,7 @@ fun LokeachessNavHost(
                             paletteLoader = appContainer.paletteLoader,
                             chessCore = appContainer.chessCoreGateway,
                             engine = appContainer.chessGameEngine,
+                            updateRepository = appContainer.updateRepository,
                         )
                     },
                 )
@@ -244,6 +248,9 @@ fun LokeachessNavHost(
                     onSetOrientation = vm::setBoardOrientationMode,
                     onSymmetricPieces = vm::setSymmetricPieceOrientation,
                     onReset = vm::reset,
+                    onCheckForUpdates = vm::checkForUpdates,
+                    onAutoCheck = vm::setAutoCheck,
+                    onWifiOnly = vm::setWifiOnly,
                 )
             }
 
@@ -277,6 +284,13 @@ fun LokeachessNavHost(
                     onBack = { navController.popBackStack() },
                     onAppBackgrounded = vm::onAppBackgrounded,
                     onAppForegrounded = vm::onAppForegrounded,
+                    onOpenSettings = { navController.selectTab(LokeachessDestination.More) },
+                    onShowImport = vm::showImportDialog,
+                    onExportPgn = vm::exportPgn,
+                    onImportPgn = vm::importPgn,
+                    onImportFen = vm::importFen,
+                    onDismissImport = vm::dismissImportDialog,
+                    onDismissPgn = vm::dismissPgnDialog,
                 )
             }
 
@@ -309,7 +323,6 @@ fun LokeachessNavHost(
                         OpeningsViewModel(
                             catalog = appContainer.openingCatalog,
                             chessCore = appContainer.chessCoreGateway,
-                            engine = appContainer.chessGameEngine,
                         )
                     },
                 )
@@ -323,6 +336,7 @@ fun LokeachessNavHost(
                     onReset = vm::resetLine,
                     onFlip = vm::toggleFlip,
                     onPreviewMove = vm::previewMove,
+                    onRetry = vm::retry,
                 )
             }
         }
