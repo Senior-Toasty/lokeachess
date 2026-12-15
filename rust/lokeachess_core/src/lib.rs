@@ -695,6 +695,28 @@ mod tests {
     }
 
     #[test]
+    fn atomic_finished_game_replays_and_reports_the_result() {
+        let core = LokeachessCore::new();
+        let fen = "4k3/4r3/8/8/8/8/8/4Q2K w - - 0 1";
+        let replay = core
+            .replay_variant_game_line(
+                ChessVariant::Atomic,
+                Some(fen.to_string()),
+                vec!["e1e7".to_string()],
+            )
+            .expect("an atomic king explosion must replay");
+        assert_eq!(replay.applied_moves.len(), 1);
+        assert_eq!(
+            replay.current_position.outcome,
+            GameOutcome::VariantWin { winner: ChessColor::White },
+        );
+        let snapshot = core
+            .inspect_variant_position(ChessVariant::Atomic, replay.current_position.fen.clone())
+            .expect("the finished atomic position must be readable");
+        assert_eq!(snapshot.outcome, GameOutcome::VariantWin { winner: ChessColor::White });
+    }
+
+    #[test]
     fn chess960_start_has_legal_layout_and_castling_rights() {
         let core = LokeachessCore::new();
         let fen = core

@@ -165,6 +165,21 @@ fun AnalysisScreen(
                 )
             }
 
+            state.resultText?.let { result ->
+                Surface(
+                    shape = PillShape,
+                    color = tints.washButter,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Result: $result",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
             if (state.isLoading) {
                 LokeLoadingState(message = "Preparing the analysis board…")
                 return@Column

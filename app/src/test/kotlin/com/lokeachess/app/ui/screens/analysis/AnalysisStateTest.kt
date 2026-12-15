@@ -1,5 +1,6 @@
 package com.lokeachess.app.ui.screens.analysis
 
+import com.lokeachess.core.rust.ChessDrawReason
 import com.lokeachess.core.rust.ChessOutcome
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
@@ -11,7 +12,10 @@ import org.junit.Test
 
 class AnalysisStateTest {
 
-    private fun snapshot(fen: String = "start") = ChessPositionSnapshot(
+    private fun snapshot(
+        fen: String = "start",
+        outcome: ChessOutcome = ChessOutcome.Ongoing,
+    ) = ChessPositionSnapshot(
         fen = fen,
         turn = ChessSide.WHITE,
         isCheck = false,
@@ -28,7 +32,7 @@ class AnalysisStateTest {
         enPassantSquare = null,
         pieces = emptyList(),
         legalMoves = emptyList(),
-        outcome = ChessOutcome.Ongoing,
+        outcome = outcome,
     )
 
     private fun node(id: Long, parent: Long?, uci: String?, san: String?, ply: Int, depth: Int) =
@@ -80,5 +84,34 @@ class AnalysisStateTest {
     @Test
     fun variantDefaultsToStandard() {
         assertEquals(ChessVariant.STANDARD, AnalysisUiState().variant)
+    }
+
+    @Test
+    fun finishedGameShowsItsResult() {
+        val mate = node(1, 0, "e2e4", "e4", 1, 1).copy(
+            snapshot = snapshot("mate", ChessOutcome.Checkmate(ChessSide.BLACK)),
+        )
+        assertEquals(
+            "Black wins by checkmate",
+            AnalysisUiState(nodes = listOf(mate), currentNodeId = 1).resultText,
+        )
+    }
+
+    @Test
+    fun loadedResultSurvivesNavigationToEarlierNodes() {
+        val state = AnalysisUiState(
+            nodes = tree,
+            currentNodeId = 1,
+            gameResult = "White wins",
+        )
+        assertEquals("White wins", state.resultText)
+    }
+
+    @Test
+    fun drawReasonIsReadable() {
+        assertEquals(
+            "Draw by stalemate",
+            ChessOutcome.Draw(ChessDrawReason.STALEMATE).describeOutcome(),
+        )
     }
 }

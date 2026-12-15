@@ -10,6 +10,8 @@ import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.app.ui.components.whiteEvaluationFraction
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.rust.ChessCoreGateway
+import com.lokeachess.core.rust.ChessDrawReason
+import com.lokeachess.core.rust.ChessOutcome
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
@@ -58,11 +60,15 @@ data class AnalysisUiState(
     val showExportDialog: Boolean = false,
     val exportPgnText: String = "",
     val exportFenText: String = "",
+    val gameResult: String? = null,
 ) {
     val currentNode: AnalysisNode? get() = nodes.firstOrNull { it.id == currentNodeId } ?: nodes.firstOrNull()
     val position: ChessPositionSnapshot? get() = currentNode?.snapshot
     val moveCount: Int get() = currentNode?.ply ?: 0
     val rootFen: String get() = nodes.firstOrNull()?.fen.orEmpty()
+    val resultText: String?
+        get() = position?.outcome?.takeUnless { it is ChessOutcome.Ongoing }?.describeOutcome()
+            ?: gameResult
     val lastMoveSquares: Set<String>
         get() = currentNode?.uci
             ?.takeIf { it.length >= 4 && it[1] != '@' }
@@ -314,7 +320,13 @@ class AnalysisViewModel(
                 ?.value
                 ?.let(::variantFromPgn)
                 ?: _state.value.variant
-            buildTree(variant, parsed.initialFen, parsed.movesUci, hasGame = false)
+            buildTree(
+                variant = variant,
+                startFen = parsed.initialFen,
+                movesUci = parsed.movesUci,
+                hasGame = false,
+                result = parsed.outcome.describeOutcome(),
+            )
         }
     }
 
@@ -447,6 +459,7 @@ class AnalysisViewModel(
         startFen: String?,
         movesUci: List<String>,
         hasGame: Boolean,
+        result: String? = null,
     ) {
         val replay = chessCore.replayVariantGameLine(variant, startFen, movesUci)
             .getOrElse { error ->
@@ -500,6 +513,7 @@ class AnalysisViewModel(
                 legalDestinations = emptySet(),
                 pendingPromotion = null,
                 hasLoadedGame = hasGame,
+                gameResult = result ?: replay.currentPosition.outcome.describeOutcome(),
                 errorMessage = null,
                 arrows = emptyList(),
                 evaluationText = "0.0",
@@ -543,4 +557,23 @@ class AnalysisViewModel(
         stopEngine()
         super.onCleared()
     }
+}
+
+
+internal fun ChessOutcome.describeOutcome(): String? = when (this) {
+    ChessOutcome.Ongoing -> null
+    is ChessOutcome.Checkmate -> "${if (winner == ChessSide.WHITE) "White" else "Black"} wins by checkmate"
+    is ChessOutcome.VariantWin -> "${if (winner == ChessSide.WHITE) "White" else "Black"} wins"
+    is ChessOutcome.Draw -> "Draw by ${reason.describe()}"
+}
+
+private fun ChessDrawReason.describe(): String = when (this) {
+    ChessDrawReason.STALEMATE -> "stalemate"
+    ChessDrawReason.INSUFFICIENT_MATERIAL -> "insufficient material"
+    ChessDrawReason.THREEFOLD_REPETITION -> "threefold repetition"
+    ChessDrawReason.FIVEFOLD_REPETITION -> "fivefold repetition"
+    ChessDrawReason.FIFTY_MOVE_RULE -> "the fifty-move rule"
+    ChessDrawReason.SEVENTY_FIVE_MOVE_RULE -> "the seventy-five-move rule"
+    ChessDrawReason.AGREEMENT -> "agreement"
+    ChessDrawReason.VARIANT_DRAW -> "the variant rules"
 }
