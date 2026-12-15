@@ -44,7 +44,8 @@ private val LichessIconFamily = FontFamily(
 
 /**
  * Glyphs copied from the Lichess icon font so variant symbols match the
- * reference app without importing Flutter code.
+ * reference app without importing Flutter code. The font and its GPL-3.0
+ * notice live in `third_party/lichess-icons/`.
  */
 enum class LichessGlyph(val codePoint: Int) {
     STANDARD(0xe81a),

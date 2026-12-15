@@ -176,7 +176,7 @@ private fun PuzzleMenu(
             title = "Puzzle of the day",
             detail = buildString {
                 append(state.dailyPosition?.turn?.let { if (it == ChessSide.WHITE) "White to move" else "Black to move" } ?: "Daily puzzle")
-                state.dailyPuzzle?.popularity?.let { append(" · $it plays") }
+                state.dailyPuzzle?.rating?.let { append(" · rating $it") }
             },
             position = state.dailyPosition,
             tint = tints.washMint,

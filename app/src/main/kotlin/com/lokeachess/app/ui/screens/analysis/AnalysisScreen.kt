@@ -246,6 +246,7 @@ fun AnalysisScreen(
             ) {
                 LokeTonalButton(
                     text = "Back",
+                    compact = true,
                     onClick = onBackMove,
                     enabled = state.canGoBack,
                     leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -253,6 +254,7 @@ fun AnalysisScreen(
                 )
                 LokeTonalButton(
                     text = "Forward",
+                    compact = true,
                     onClick = onForwardMove,
                     enabled = state.canGoForward,
                     leadingIcon = Icons.AutoMirrored.Filled.ArrowForward,
@@ -260,12 +262,14 @@ fun AnalysisScreen(
                 )
                 LokeTonalButton(
                     text = "Reset",
+                    compact = true,
                     onClick = onReset,
                     leadingIcon = Icons.Filled.Refresh,
                     modifier = Modifier.weight(1f),
                 )
                 LokeTonalButton(
                     text = "Flip",
+                    compact = true,
                     onClick = onFlip,
                     leadingIcon = Icons.Filled.SwapVert,
                     modifier = Modifier.weight(1f),
@@ -628,7 +632,7 @@ private fun ImportDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text("Close") }
         },
     )
 }
@@ -677,7 +681,7 @@ private fun ExportDialog(
             ) { Text("Copy PGN") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text("Close") }
         },
     )
 }

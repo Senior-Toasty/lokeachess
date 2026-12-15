@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -708,10 +709,10 @@ private fun DrawDialog(
                     text = "Agree a draw, or claim a draw the rules already allow.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = onAcceptDraw) {
+                TextButton(onClick = onAcceptDraw, modifier = Modifier.heightIn(min = 56.dp)) {
                     Text(text = "Agree to a draw")
                 }
-                TextButton(onClick = onClaimThreefold, enabled = game.position.canClaimThreefoldRepetition) {
+                TextButton(onClick = onClaimThreefold, modifier = Modifier.heightIn(min = 56.dp), enabled = game.position.canClaimThreefoldRepetition) {
                     Text(
                         text = if (game.position.canClaimThreefoldRepetition) {
                             "Claim threefold repetition"
@@ -720,7 +721,7 @@ private fun DrawDialog(
                         },
                     )
                 }
-                TextButton(onClick = onClaimFifty, enabled = game.position.canClaimFiftyMoveRule) {
+                TextButton(onClick = onClaimFifty, modifier = Modifier.heightIn(min = 56.dp), enabled = game.position.canClaimFiftyMoveRule) {
                     Text(
                         text = if (game.position.canClaimFiftyMoveRule) {
                             "Claim fifty-move rule"
@@ -732,7 +733,7 @@ private fun DrawDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(text = "Keep playing") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text(text = "Keep playing") }
         },
     )
 }

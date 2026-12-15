@@ -466,7 +466,7 @@ fun PromotionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(text = "Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text(text = "Cancel") }
         },
     )
 }
@@ -485,7 +485,7 @@ fun ConfirmationDialog(
         title = { Text(text = title, style = MaterialTheme.typography.titleLarge) },
         text = { Text(text = message, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = 56.dp)) {
                 Text(
                     text = confirmLabel,
                     color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -493,7 +493,7 @@ fun ConfirmationDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(text = "Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text(text = "Cancel") }
         },
     )
 }
