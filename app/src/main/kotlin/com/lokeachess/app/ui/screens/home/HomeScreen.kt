@@ -44,6 +44,7 @@ import com.lokeachess.app.data.TimeControls
 import com.lokeachess.app.ui.components.TimeControlPicker
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.app.ui.components.MiniBoard
+import com.lokeachess.app.ui.components.VariantPickerDialog
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.designsystem.components.LokePillChip
@@ -54,6 +55,7 @@ import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 
 @Composable
 fun HomeScreen(
@@ -62,13 +64,14 @@ fun HomeScreen(
     onStartQuickMatch: () -> Unit,
     onContinueGame: () -> Unit,
     onOpenComputer: () -> Unit,
-    onOpenOverTheBoard: () -> Unit,
+    onOpenOverTheBoard: (ChessVariant) -> Unit,
     onOpenPuzzles: () -> Unit,
     onOpenClock: () -> Unit,
     onOpenOpenings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
+    var showOverTheBoardVariantPicker by remember { mutableStateOf(false) }
     ScreenSurface(modifier = modifier) {
         if (state.isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -103,7 +106,7 @@ fun HomeScreen(
                             ModeTiles(
                                 opponentName = state.opponentName,
                                 onOpenComputer = onOpenComputer,
-                                onOpenOverTheBoard = onOpenOverTheBoard,
+                                onOpenOverTheBoard = { showOverTheBoardVariantPicker = true },
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LokeSpacing.Lg)) {
@@ -126,7 +129,7 @@ fun HomeScreen(
                     ModeTiles(
                         opponentName = state.opponentName,
                         onOpenComputer = onOpenComputer,
-                        onOpenOverTheBoard = onOpenOverTheBoard,
+                        onOpenOverTheBoard = { showOverTheBoardVariantPicker = true },
                     )
                     DailyPuzzleStrip(
                         state = state,
@@ -152,6 +155,17 @@ fun HomeScreen(
         onSelect = onSelectTimeControl,
         onDismiss = { showTimePicker = false },
     )
+
+    if (showOverTheBoardVariantPicker) {
+        VariantPickerDialog(
+            selectedVariant = ChessVariant.STANDARD,
+            onSelect = { variant ->
+                showOverTheBoardVariantPicker = false
+                onOpenOverTheBoard(variant)
+            },
+            onDismiss = { showOverTheBoardVariantPicker = false },
+        )
+    }
 }
 
 @Composable

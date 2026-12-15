@@ -37,8 +37,12 @@ import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.ScreenSurface
+import com.lokeachess.app.ui.components.LichessGlyphIcon
 import com.lokeachess.app.ui.components.TimeControlPicker
+import com.lokeachess.app.ui.components.VariantPickerDialog
+import com.lokeachess.app.ui.components.lichessGlyph
 import com.lokeachess.core.chess.clock.ChessClockConfig
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeToggleRow
 import com.lokeachess.core.designsystem.components.LokeTopBar
@@ -62,6 +66,7 @@ fun PlaySetupScreen(
     val tints = LocalLokeTints.current
     val preferences = LocalAppPreferences.current
     var showTimePicker by remember { mutableStateOf(false) }
+    var showVariantPicker by remember { mutableStateOf(false) }
 
     ScreenSurface(modifier = modifier) {
         Column(
@@ -160,11 +165,9 @@ fun PlaySetupScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        SetupChoiceCard(
-                            label = "Variant",
-                            options = com.lokeachess.core.rust.ChessVariant.entries.map { it.displayName },
-                            selectedIndex = state.variantIndex,
-                            onSelect = onSelectVariant,
+                        VariantChoiceCard(
+                            variant = ChessVariant.entries.getOrElse(state.variantIndex) { ChessVariant.STANDARD },
+                            onClick = { showVariantPicker = true },
                             modifier = Modifier.fillMaxWidth(),
                         )
 
@@ -251,6 +254,61 @@ fun PlaySetupScreen(
         onSelect = onSelectTime,
         onDismiss = { showTimePicker = false },
     )
+
+    if (showVariantPicker) {
+        VariantPickerDialog(
+            selectedVariant = ChessVariant.entries.getOrElse(state.variantIndex) { ChessVariant.STANDARD },
+            onSelect = { variant ->
+                onSelectVariant(ChessVariant.entries.indexOf(variant))
+                showVariantPicker = false
+            },
+            onDismiss = { showVariantPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun VariantChoiceCard(
+    variant: ChessVariant,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = modifier.heightIn(min = 64.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
+        ) {
+            LichessGlyphIcon(
+                glyph = variant.lichessGlyph(),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                fontSize = 26,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Variant",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = variant.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                text = "Change",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
 }
 
 @Composable

@@ -187,7 +187,7 @@ class HomeViewModel(
         }
     }
 
-    fun startOverTheBoard(onGameReady: () -> Unit) {
+    fun startOverTheBoard(variant: ChessVariant, onGameReady: () -> Unit) {
         val current = _state.value
         val session = sessionRepository.session.value
         if (current.hasOngoingGame && session.mode == PlayMode.OVER_THE_BOARD) {
@@ -199,8 +199,6 @@ class HomeViewModel(
             _state.update { it.copy(isStarting = true, errorMessage = null) }
             val settings = engine.getSettings()
             val clockConfig = current.selectedTimeConfig
-            val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
-                ?: ChessVariant.STANDARD
             safeEngineCall {
                 engine.createNewGame(
                     whitePlayerName = settings.defaultWhitePlayerName,

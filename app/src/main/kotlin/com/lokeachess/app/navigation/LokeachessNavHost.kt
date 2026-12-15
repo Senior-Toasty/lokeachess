@@ -120,8 +120,8 @@ fun LokeachessNavHost(
                         vm.continueGame { navController.navigate(LokeachessDestination.Game) }
                     },
                     onOpenComputer = { navController.selectTab(LokeachessDestination.Play) },
-                    onOpenOverTheBoard = {
-                        vm.startOverTheBoard { navController.navigate(LokeachessDestination.Game) }
+                    onOpenOverTheBoard = { variant ->
+                        vm.startOverTheBoard(variant) { navController.navigate(LokeachessDestination.Game) }
                     },
                     onOpenPuzzles = { navController.selectTab(LokeachessDestination.Puzzles) },
                     onOpenClock = { navController.navigate(LokeachessDestination.ChessClock) },
