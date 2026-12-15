@@ -8,6 +8,7 @@ import com.lokeachess.app.ui.components.PendingPromotion
 import com.lokeachess.app.ui.components.formatEvaluation
 import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.app.ui.components.whiteEvaluationFraction
+import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessDrawReason
@@ -38,6 +39,14 @@ data class AnalysisNode(
     val snapshot: ChessPositionSnapshot,
 )
 
+data class AnalysisOpeningContinuation(
+    val uci: String,
+    val san: String,
+    val label: String,
+    val openingName: String,
+    val eco: String,
+)
+
 data class AnalysisUiState(
     val isLoading: Boolean = true,
     val variant: ChessVariant = ChessVariant.STANDARD,
@@ -61,6 +70,10 @@ data class AnalysisUiState(
     val exportPgnText: String = "",
     val exportFenText: String = "",
     val gameResult: String? = null,
+    val openingName: String? = null,
+    val openingEco: String? = null,
+    val openingContinuations: List<AnalysisOpeningContinuation> = emptyList(),
+    val openingLoading: Boolean = false,
 ) {
     val currentNode: AnalysisNode? get() = nodes.firstOrNull { it.id == currentNodeId } ?: nodes.firstOrNull()
     val position: ChessPositionSnapshot? get() = currentNode?.snapshot
@@ -98,6 +111,7 @@ class AnalysisViewModel(
     private val engine: ChessGameEngine,
     private val chessCore: ChessCoreGateway,
     private val stockfishEngine: StockfishEngine,
+    private val openingCatalog: OpeningCatalog,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AnalysisUiState())
@@ -106,6 +120,7 @@ class AnalysisViewModel(
     private var loadJob: Job? = null
     private var analysisJob: Job? = null
     private var moveJob: Job? = null
+    private var openingJob: Job? = null
     private var nextNodeId = 1L
     private var engineConfig: EngineConfiguration? = null
 
@@ -205,11 +220,14 @@ class AnalysisViewModel(
         _state.update { it.copy(pendingPromotion = null) }
     }
 
+    fun playUci(uci: String) = makeMove(uci)
+
     fun goToNode(nodeId: Long) {
         if (_state.value.nodes.none { it.id == nodeId }) return
         clearSelection()
         _state.update { it.copy(currentNodeId = nodeId, pendingPromotion = null) }
         analyzeCurrentPosition()
+        loadOpeningExplorer()
     }
 
     fun back() {
@@ -229,6 +247,58 @@ class AnalysisViewModel(
 
     fun toggleFlip() {
         _state.update { it.copy(flipped = !it.flipped) }
+    }
+
+    fun loadOpeningExplorer() {
+        val current = _state.value
+        val path = current.currentPath.drop(1).mapNotNull { it.uci }
+        if (current.variant != ChessVariant.STANDARD) {
+            _state.update {
+                it.copy(
+                    openingName = null,
+                    openingEco = null,
+                    openingContinuations = emptyList(),
+                    openingLoading = false,
+                )
+            }
+            return
+        }
+        openingJob?.cancel()
+        openingJob = viewModelScope.launch {
+            _state.update { it.copy(openingLoading = true) }
+            val entries = openingCatalog.findByUciPrefix(path, limit = 12).getOrDefault(emptyList())
+            val position = current.position
+            val continuations = if (position == null) {
+                emptyList()
+            } else {
+                entries.mapNotNull { entry ->
+                    val next = entry.uciMoves.getOrNull(path.size) ?: return@mapNotNull null
+                    val replay = chessCore.replayGameLine(initialFen = null, movesUci = path + next)
+                        .getOrNull() ?: return@mapNotNull null
+                    val san = replay.appliedMoves.lastOrNull()?.san ?: return@mapNotNull null
+                    AnalysisOpeningContinuation(
+                        uci = next,
+                        san = san,
+                        label = formatSanLine(
+                            sanMoves = listOf(san),
+                            startingFullMove = position.fullmoveNumber,
+                            whiteToMove = position.turn == ChessSide.WHITE,
+                        ),
+                        openingName = entry.name,
+                        eco = entry.eco,
+                    )
+                }.distinctBy { it.uci }
+            }
+            val exact = entries.firstOrNull { it.uciMoves.size == path.size }
+            _state.update {
+                it.copy(
+                    openingLoading = false,
+                    openingName = exact?.name,
+                    openingEco = exact?.eco,
+                    openingContinuations = continuations,
+                )
+            }
+        }
     }
 
     fun toggleEvaluation() {
@@ -451,6 +521,7 @@ class AnalysisViewModel(
                 )
             }
             analyzeCurrentPosition()
+            loadOpeningExplorer()
         }
     }
 
@@ -523,6 +594,7 @@ class AnalysisViewModel(
             )
         }
         analyzeCurrentPosition()
+        loadOpeningExplorer()
     }
 
     private fun engineConfiguration(variant: ChessVariant): EngineConfiguration =

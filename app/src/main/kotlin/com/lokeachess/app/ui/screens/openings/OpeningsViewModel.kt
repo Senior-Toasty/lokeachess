@@ -1,20 +1,22 @@
 package com.lokeachess.app.ui.screens.openings
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.OpeningEntry
-import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class OpeningContinuation(
     val uci: String,
@@ -44,7 +46,6 @@ data class OpeningsUiState(
 class OpeningsViewModel(
     private val catalog: OpeningCatalog,
     private val chessCore: ChessCoreGateway,
-    engine: ChessGameEngine,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OpeningsUiState())
@@ -52,17 +53,42 @@ class OpeningsViewModel(
     private var lineJob: Job? = null
     private val history = ArrayDeque<List<String>>()
     private val future = ArrayDeque<List<String>>()
+    private val invalidLines = mutableSetOf<String>()
 
     init {
+        loadLine(emptyList(), recordHistory = false)
         viewModelScope.launch {
-            val active = engine.activeGame.value ?: engine.restoreLatestOngoingGame().getOrNull()
-            val line = active?.moves?.take(active.currentPly)?.map { it.uci }.orEmpty()
-            loadLine(line, recordHistory = false)
+            validateBundledLines()
         }
     }
 
-    fun selectContinuation(continuation: OpeningContinuation) =
-        loadLine(_state.value.lineUci + continuation.uci)
+    fun retry() = loadLine(_state.value.lineUci, recordHistory = false)
+
+    private suspend fun validateBundledLines() = withContext(Dispatchers.IO) {
+        val entries = catalog.allOpenings().getOrElse { error ->
+            Log.w(TAG, "Could not read the bundled opening book", error)
+            return@withContext
+        }
+        var invalid = 0
+        entries.forEach { entry ->
+            val replay = chessCore.replayGameLine(initialFen = null, movesUci = entry.uciMoves)
+            if (replay.isFailure) {
+                invalid++
+                invalidLines += entry.uciMoves.joinToString(" ")
+                Log.w(TAG, "Skipping invalid opening line ${entry.eco} ${entry.name}: ${entry.uciMoves.joinToString(" ")}")
+            }
+        }
+        Log.i(TAG, "Validated ${entries.size} opening lines; skipped $invalid invalid rows")
+    }
+
+    fun selectContinuation(continuation: OpeningContinuation) {
+        val next = _state.value.lineUci + continuation.uci
+        if (next.joinToString(" ") in invalidLines) {
+            _state.update { it.copy(errorMessage = "That opening line is unavailable in the bundled book.") }
+            return
+        }
+        loadLine(next)
+    }
 
     fun back() {
         val previous = history.removeLastOrNull() ?: return
@@ -92,10 +118,11 @@ class OpeningsViewModel(
             _state.update { it.copy(isLoading = true, errorMessage = null) }
             val replay = chessCore.replayGameLine(initialFen = null, movesUci = line)
             if (replay.isFailure) {
+                Log.w(TAG, "Opening line failed: ${line.joinToString(" ")}", replay.exceptionOrNull())
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = replay.exceptionOrNull()?.message ?: "Could not replay that line",
+                        errorMessage = "That opening line could not be shown. Try another line or reset the board.",
                     )
                 }
                 return@launch
@@ -173,5 +200,9 @@ class OpeningsViewModel(
     override fun onCleared() {
         lineJob?.cancel()
         super.onCleared()
+    }
+
+    private companion object {
+        const val TAG = "OpeningsViewModel"
     }
 }

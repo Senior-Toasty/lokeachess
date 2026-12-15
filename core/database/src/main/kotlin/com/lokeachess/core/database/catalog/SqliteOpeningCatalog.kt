@@ -39,6 +39,16 @@ class SqliteOpeningCatalog private constructor(
         ),
     )
 
+    override suspend fun allOpenings(): Result<List<OpeningEntry>> =
+        opener.withReadableDatabase { db ->
+            db.rawQuery(
+                "SELECT eco, name, pgn, uci, epd FROM openings ORDER BY eco ASC, name ASC",
+                emptyArray(),
+            ).use { cursor ->
+                readEntries(cursor)
+            }
+        }
+
     override suspend fun searchOpenings(
         query: String,
         limit: Int,

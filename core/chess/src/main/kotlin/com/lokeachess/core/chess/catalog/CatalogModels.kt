@@ -9,6 +9,8 @@ data class OpeningEntry(
 )
 
 interface OpeningCatalog {
+    suspend fun allOpenings(): Result<List<OpeningEntry>>
+
     suspend fun searchOpenings(query: String, limit: Int = 50): Result<List<OpeningEntry>>
 
     suspend fun findByEco(eco: String, limit: Int = 50): Result<List<OpeningEntry>>

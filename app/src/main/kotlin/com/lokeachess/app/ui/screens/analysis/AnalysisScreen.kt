@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +21,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -29,7 +37,10 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -58,7 +69,10 @@ import com.lokeachess.app.ui.components.PromotionDialog
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.app.ui.components.VariantPickerDialog
 import com.lokeachess.app.ui.components.lichessGlyph
+import com.lokeachess.core.designsystem.components.LokeIconButton
+import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokeLoadingState
+import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
 import com.lokeachess.core.designsystem.components.LokeTonalButton
@@ -88,6 +102,8 @@ fun AnalysisScreen(
     onImportFen: (String) -> Unit,
     onExport: () -> Unit,
     onDismissExport: () -> Unit,
+    onBack: () -> Unit,
+    onPlayUci: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val preferences = LocalAppPreferences.current
@@ -97,6 +113,10 @@ fun AnalysisScreen(
     var drawMode by remember { mutableStateOf(false) }
     var userArrows by remember { mutableStateOf<List<BoardArrow>>(emptyList()) }
     var userCircles by remember { mutableStateOf<List<BoardCircle>>(emptyList()) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) }
+    var engineExpanded by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(state.currentNodeId) {
         userArrows = emptyList()
@@ -112,16 +132,22 @@ fun AnalysisScreen(
                 .padding(horizontal = LokeSpacing.PageMargin)
                 .padding(top = LokeSpacing.Lg, bottom = LokeSpacing.BottomBarClearance)
                 .align(Alignment.TopCenter),
-            verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
             ) {
+                LokeIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = onBack,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Analysis",
+                        text = "Analysis board",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -131,44 +157,64 @@ fun AnalysisScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (state.showEvaluation) {
-                    Surface(shape = PillShape, color = tints.washMint) {
-                        Text(
-                            text = state.evaluationText,
-                            style = LokeType.MonoSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                Box {
+                    LokeIconButton(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = "Analysis menu",
+                        onClick = { menuExpanded = true },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    )
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Import PGN or FEN") },
+                            onClick = {
+                                menuExpanded = false
+                                showImportDialog = true
+                            },
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export PGN or FEN") },
+                            onClick = {
+                                menuExpanded = false
+                                onExport()
+                            },
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy FEN") },
+                            onClick = {
+                                menuExpanded = false
+                                state.position?.fen?.let { clipboard.setText(AnnotatedString(it)) }
+                            },
+                            enabled = state.position != null,
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Flip board") },
+                            onClick = {
+                                menuExpanded = false
+                                onFlip()
+                            },
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Variant and settings") },
+                            onClick = {
+                                menuExpanded = false
+                                showVariantPicker = true
+                            },
+                            modifier = Modifier.heightIn(min = 56.dp),
                         )
                     }
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VariantButton(
-                    variant = state.variant,
-                    onClick = { showVariantPicker = true },
-                    modifier = Modifier.weight(1f),
-                )
-                LokeTonalButton(
-                    text = "Import",
-                    onClick = { showImportDialog = true },
-                    modifier = Modifier.weight(1f),
-                )
-                LokeTonalButton(
-                    text = "Export",
-                    onClick = onExport,
-                    leadingIcon = Icons.Filled.Share,
-                    modifier = Modifier.weight(1f),
-                )
             }
 
             state.resultText?.let { result ->
                 Surface(
                     shape = PillShape,
                     color = tints.washButter,
+                    border = LokeControlDefaults.border(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -197,18 +243,13 @@ fun AnalysisScreen(
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val showBar = state.showEvaluation
-                val boardSize = (maxWidth - if (showBar) 44.dp else 0.dp).coerceAtLeast(120.dp)
+                val barSpace = if (showBar) 44.dp else 0.dp
+                val boardSize = (maxWidth - barSpace).coerceAtLeast(120.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    if (showBar) {
-                        EvaluationBar(
-                            whiteFraction = state.whiteFraction,
-                            label = state.evaluationText,
-                            modifier = Modifier.height(boardSize),
-                        )
-                    }
                     ChessBoard(
                         pieces = position.pieces,
                         onSquareClick = onSquareClick,
@@ -237,43 +278,55 @@ fun AnalysisScreen(
                         },
                         modifier = Modifier.weight(1f),
                     )
+                    if (showBar) {
+                        EvaluationBar(
+                            whiteFraction = state.whiteFraction,
+                            label = state.evaluationText,
+                            modifier = Modifier.height(boardSize),
+                        )
+                    }
                 }
             }
 
-            Row(
+            LokeSegmentedPills(
+                options = listOf("Opening explorer", "Moves and lines"),
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LokeTonalButton(
-                    text = "Back",
-                    compact = true,
-                    onClick = onBackMove,
-                    enabled = state.canGoBack,
-                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
-                    modifier = Modifier.weight(1f),
-                )
-                LokeTonalButton(
-                    text = "Forward",
-                    compact = true,
-                    onClick = onForwardMove,
-                    enabled = state.canGoForward,
-                    leadingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                    modifier = Modifier.weight(1f),
-                )
-                LokeTonalButton(
-                    text = "Reset",
-                    compact = true,
-                    onClick = onReset,
-                    leadingIcon = Icons.Filled.Refresh,
-                    modifier = Modifier.weight(1f),
-                )
-                LokeTonalButton(
-                    text = "Flip",
-                    compact = true,
-                    onClick = onFlip,
-                    leadingIcon = Icons.Filled.SwapVert,
-                    modifier = Modifier.weight(1f),
-                )
+            )
+
+            if (selectedTab == 0) {
+                OpeningExplorerPanel(state = state, onPlayUci = onPlayUci)
+            } else {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = tints.washLilac,
+                    border = LokeControlDefaults.border(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(LokeSpacing.Lg),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LokeSectionLabel(text = "Move tree")
+                        Text(
+                            text = if (state.sanMoves.isEmpty()) {
+                                "Starting position"
+                            } else {
+                                state.sanMoves.joinToString(" ")
+                            },
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        state.nodes.drop(1).forEach { node ->
+                            MoveTreeRow(
+                                node = node,
+                                selected = node.id == state.currentNodeId,
+                                onClick = { onGoToNode(node.id) },
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -315,71 +368,88 @@ fun AnalysisScreen(
                 )
             }
 
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(LokeSpacing.Lg),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+            if (engineExpanded) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = LokeControlDefaults.border(),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.padding(LokeSpacing.Lg),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        LokeSectionLabel(text = "Engine")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LokeSectionLabel(text = "Engine lines")
+                            Text(
+                                text = state.depth?.let { "Depth $it" } ?: "Idle",
+                                style = LokeType.MonoSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Text(
-                            text = state.depth?.let { "Depth $it" } ?: "Idle",
+                            text = state.principalVariation.ifBlank {
+                                if (state.isAnalyzing) "Evaluating the position…" else "No engine line yet."
+                            },
                             style = LokeType.MonoSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                    }
-                    Text(
-                        text = state.principalVariation.ifBlank {
-                            if (state.isAnalyzing) "Evaluating the position…" else "No engine line yet."
-                        },
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    state.engineMessage?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                        state.engineMessage?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             }
 
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = tints.washLilac,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier.padding(LokeSpacing.Lg),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LokeSectionLabel(text = "Move tree")
-                    Text(
-                        text = if (state.sanMoves.isEmpty()) {
-                            "Starting position"
-                        } else {
-                            state.sanMoves.joinToString(" ")
-                        },
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    state.nodes.drop(1).forEach { node ->
-                        MoveTreeRow(
-                            node = node,
-                            selected = node.id == state.currentNodeId,
-                            onClick = { onGoToNode(node.id) },
-                        )
-                    }
-                }
+                LokeIconButton(
+                    icon = Icons.Filled.Menu,
+                    contentDescription = "Analysis menu",
+                    onClick = { menuExpanded = true },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
+                LokeIconButton(
+                    icon = Icons.Filled.UnfoldMore,
+                    contentDescription = if (engineExpanded) "Hide engine lines" else "Show engine lines",
+                    onClick = { engineExpanded = !engineExpanded },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
+                LokeTonalButton(
+                    text = if (state.showEvaluation) {
+                        "Stockfish ${state.depth?.let { "d$it" } ?: ""}".trim()
+                    } else {
+                        "Engine off"
+                    },
+                    onClick = onToggleEvaluation,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
+                )
+                LokeIconButton(
+                    icon = Icons.Filled.ChevronLeft,
+                    contentDescription = "Previous move",
+                    onClick = onBackMove,
+                    enabled = state.canGoBack,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
+                LokeIconButton(
+                    icon = Icons.Filled.ChevronRight,
+                    contentDescription = "Next move",
+                    onClick = onForwardMove,
+                    enabled = state.canGoForward,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
             }
 
             LokeTonalButton(
@@ -442,6 +512,100 @@ fun AnalysisScreen(
 }
 
 @Composable
+private fun OpeningExplorerPanel(
+    state: AnalysisUiState,
+    onPlayUci: (String) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = LokeControlDefaults.border(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(LokeSpacing.Lg),
+            verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.openingName ?: "Opening explorer",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (state.variant == ChessVariant.STANDARD) {
+                            "Bundled chess_openings.db · offline"
+                        } else {
+                            "Standard opening book · ${state.variant.displayName} games use the move tree"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state.openingEco?.let {
+                    Text(
+                        text = it,
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (state.openingLoading) {
+                LokeLoadingState(message = "Reading the opening book…")
+            } else if (state.openingContinuations.isEmpty()) {
+                Text(
+                    text = "No bundled continuation is stored for this position.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                state.openingContinuations.forEach { continuation ->
+                    Surface(
+                        onClick = { onPlayUci(continuation.uci) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = LokeControlDefaults.border(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = LokeSpacing.Md, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
+                        ) {
+                            Text(
+                                text = continuation.label,
+                                style = LokeType.MonoMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = continuation.openingName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = continuation.eco,
+                                style = LokeType.MonoSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun VariantButton(
     variant: ChessVariant,
     onClick: () -> Unit,
@@ -449,6 +613,7 @@ private fun VariantButton(
 ) {
     Surface(
         onClick = onClick,
+        border = LokeControlDefaults.border(),
         shape = PillShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier.heightIn(min = 56.dp),
@@ -483,6 +648,7 @@ private fun MoveTreeRow(
 ) {
     Surface(
         onClick = onClick,
+        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.small,
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -579,7 +745,7 @@ private fun EvaluationBar(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             modifier = Modifier
-                .align(Alignment.Center)
+                .align(Alignment.BottomCenter)
                 .padding(2.dp),
         )
     }
