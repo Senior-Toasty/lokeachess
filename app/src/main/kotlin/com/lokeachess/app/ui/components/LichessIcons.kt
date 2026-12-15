@@ -79,16 +79,16 @@ fun ChessVariant.lichessGlyph(): LichessGlyph = when (this) {
 }
 
 fun ChessVariant.lichessDescription(): String = when (this) {
-    ChessVariant.STANDARD -> "Classic chess rules"
-    ChessVariant.CHESS960 -> "Randomised back rank"
-    ChessVariant.FROM_POSITION -> "Start from a custom position"
-    ChessVariant.ANTICHESS -> "Lose all your pieces to win"
-    ChessVariant.KING_OF_THE_HILL -> "Bring your king to the centre"
-    ChessVariant.THREE_CHECK -> "Give three checks to win"
-    ChessVariant.ATOMIC -> "Captures explode nearby pieces"
-    ChessVariant.HORDE -> "Pawns against a full army"
-    ChessVariant.RACING_KINGS -> "Race your king to the eighth rank"
-    ChessVariant.CRAZYHOUSE -> "Drop captured pieces back"
+    ChessVariant.STANDARD -> "Standard rules of chess (FIDE)"
+    ChessVariant.CHESS960 -> "The starting position of the home rank pieces is randomised."
+    ChessVariant.KING_OF_THE_HILL -> "Bring your King to the centre to win the game."
+    ChessVariant.THREE_CHECK -> "Check your opponent 3 times to win the game."
+    ChessVariant.CRAZYHOUSE -> "Captured pieces can be dropped back on the board instead of moving a piece."
+    ChessVariant.ANTICHESS -> "Lose all your pieces (or get stalemated) to win the game."
+    ChessVariant.ATOMIC -> "Nuke your opponent's king to win."
+    ChessVariant.HORDE -> "One side has a large number of pawns, the other has a normal army."
+    ChessVariant.RACING_KINGS -> "Get your king to the other side of the board to win."
+    ChessVariant.FROM_POSITION -> "Standard chess from a custom position."
 }
 
 @Composable

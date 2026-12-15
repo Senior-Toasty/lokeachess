@@ -17,7 +17,7 @@ enum class ChessVariant {
             STANDARD -> "Standard"
             CHESS960 -> "Chess960"
             KING_OF_THE_HILL -> "King of the Hill"
-            THREE_CHECK -> "Three-check"
+            THREE_CHECK -> "Three-Check"
             CRAZYHOUSE -> "Crazyhouse"
             ANTICHESS -> "Antichess"
             ATOMIC -> "Atomic"
