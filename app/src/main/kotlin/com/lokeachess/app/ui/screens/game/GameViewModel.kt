@@ -47,15 +47,12 @@ data class GameUiState(
     val playerSide: ChessSide get() = session.playerSide
 
     val bottomSide: ChessSide
-        get() = when (orientationMode) {
-            BoardOrientationMode.MANUAL_WHITE -> ChessSide.WHITE
-            BoardOrientationMode.MANUAL_BLACK -> ChessSide.BLACK
-            BoardOrientationMode.AUTO_TURN -> when {
-                isComputerGame -> playerSide
-                flipped -> ChessSide.BLACK
-                else -> ChessSide.WHITE
-            }
-        }
+        get() = resolveBottomSide(
+            orientationMode = orientationMode,
+            isComputerGame = isComputerGame,
+            playerSide = playerSide,
+            flipped = flipped,
+        )
 
     val isPlayerTurn: Boolean
         get() = game?.position?.turn == playerSide
@@ -115,6 +112,11 @@ class GameViewModel(
                 _state.update {
                     it.copy(
                         session = session,
+                        orientationMode = if (session.mode == PlayMode.VS_COMPUTER) {
+                            BoardOrientationMode.AUTO_TURN
+                        } else {
+                            it.orientationMode
+                        },
                         flipped = session.mode == PlayMode.VS_COMPUTER && session.playerSide == ChessSide.BLACK,
                         practiceFeedback = if (session.practiceMode) it.practiceFeedback else null,
                         hintMove = if (session.casual) it.hintMove else null,
@@ -125,10 +127,14 @@ class GameViewModel(
         viewModelScope.launch {
             val settings = engine.getSettings()
             _state.update {
-                it.copy(
-                    orientationMode = settings.boardOrientationMode,
-                    manualOrientation = settings.manualBoardOrientation,
-                )
+                if (it.isComputerGame) {
+                    it.copy(manualOrientation = settings.manualBoardOrientation)
+                } else {
+                    it.copy(
+                        orientationMode = settings.boardOrientationMode,
+                        manualOrientation = settings.manualBoardOrientation,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -528,7 +534,17 @@ class GameViewModel(
                 difficulty = session.difficulty,
             )
         }.onSuccess {
-            _state.update { it.copy(practiceFeedback = null, hintMove = null) }
+            _state.update {
+                it.copy(
+                    practiceFeedback = null,
+                    hintMove = null,
+                    orientationMode = if (session.mode == PlayMode.VS_COMPUTER) {
+                        BoardOrientationMode.AUTO_TURN
+                    } else {
+                        it.orientationMode
+                    },
+                )
+            }
             clearSelection()
             maybePlayComputerMove()
         }.onFailure(::showError)
@@ -542,5 +558,20 @@ class GameViewModel(
     override fun onCleared() {
         soundPlayer.release()
         super.onCleared()
+    }
+}
+
+internal fun resolveBottomSide(
+    orientationMode: BoardOrientationMode,
+    isComputerGame: Boolean,
+    playerSide: ChessSide,
+    flipped: Boolean,
+): ChessSide = when (orientationMode) {
+    BoardOrientationMode.MANUAL_WHITE -> ChessSide.WHITE
+    BoardOrientationMode.MANUAL_BLACK -> ChessSide.BLACK
+    BoardOrientationMode.AUTO_TURN -> when {
+        isComputerGame -> playerSide
+        flipped -> ChessSide.BLACK
+        else -> ChessSide.WHITE
     }
 }
