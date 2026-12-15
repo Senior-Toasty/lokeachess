@@ -185,7 +185,6 @@ fun LokeachessNavHost(
                             engine = appContainer.chessGameEngine,
                             chessCore = appContainer.chessCoreGateway,
                             stockfishEngine = appContainer.stockfishEngine,
-                            openingCatalog = appContainer.openingCatalog,
                         )
                     },
                 )
@@ -196,14 +195,22 @@ fun LokeachessNavHost(
                 val state by vm.state.collectAsStateWithLifecycle()
                 AnalysisScreen(
                     state = state,
-                    onViewPly = vm::viewPly,
-                    onRefresh = { vm.load(force = true) },
-                    onOpenPlay = { navController.selectTab(LokeachessDestination.Play) },
-                    onStartReview = vm::startReview,
-                    onAnalyzePosition = vm::analyzeCurrentPosition,
-                    onCancelReview = vm::cancelReview,
+                    onSquareClick = vm::onSquareClick,
+                    onChoosePromotion = vm::choosePromotion,
+                    onCancelPromotion = vm::cancelPromotion,
+                    onBackMove = vm::back,
+                    onForwardMove = vm::forward,
+                    onReset = vm::reset,
+                    onGoToNode = vm::goToNode,
+                    onFlip = vm::toggleFlip,
                     onToggleEvaluation = vm::toggleEvaluation,
-                    onToggleFlip = vm::toggleFlip,
+                    onAnalyzePosition = vm::analyzeCurrentPosition,
+                    onSelectVariant = vm::setVariant,
+                    onRefresh = { vm.load(force = true) },
+                    onImportPgn = vm::importPgn,
+                    onImportFen = vm::importFen,
+                    onExport = vm::exportCurrent,
+                    onDismissExport = vm::dismissExportDialog,
                 )
             }
 

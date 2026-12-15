@@ -1,9 +1,12 @@
 package com.lokeachess.app.ui.screens.analysis
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -12,24 +15,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FirstPage
-import androidx.compose.material.icons.automirrored.filled.LastPage
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,65 +43,64 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.ui.components.BoardArrow
 import com.lokeachess.app.ui.components.BoardCircle
-import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.ChessBoard
-import com.lokeachess.app.ui.components.ClassificationBadge
-import com.lokeachess.app.ui.components.EvaluationBar
-import com.lokeachess.app.ui.components.MoveList
+import com.lokeachess.app.ui.components.LichessGlyphIcon
+import com.lokeachess.app.ui.components.LichessShapeColors
+import com.lokeachess.app.ui.components.PromotionDialog
 import com.lokeachess.app.ui.components.ScreenSurface
-import com.lokeachess.app.ui.components.classificationLabel
-import com.lokeachess.core.chess.analysis.MoveClassification
-import com.lokeachess.core.designsystem.components.LokeEmptyState
+import com.lokeachess.app.ui.components.VariantPickerDialog
+import com.lokeachess.app.ui.components.lichessGlyph
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
+import com.lokeachess.core.designsystem.components.LokeTonalButton
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.designsystem.theme.PillShape
-import com.lokeachess.core.rust.ChessSide
-import kotlinx.coroutines.delay
+import com.lokeachess.core.rust.ChessPieceRole
+import com.lokeachess.core.rust.ChessVariant
 
 @Composable
 fun AnalysisScreen(
     state: AnalysisUiState,
-    onViewPly: (Int) -> Unit,
-    onRefresh: () -> Unit,
-    onOpenPlay: () -> Unit,
-    onStartReview: () -> Unit,
-    onAnalyzePosition: () -> Unit,
-    onCancelReview: () -> Unit,
+    onSquareClick: (String) -> Unit,
+    onChoosePromotion: (ChessPieceRole) -> Unit,
+    onCancelPromotion: () -> Unit,
+    onBackMove: () -> Unit,
+    onForwardMove: () -> Unit,
+    onReset: () -> Unit,
+    onGoToNode: (Long) -> Unit,
+    onFlip: () -> Unit,
     onToggleEvaluation: () -> Unit,
-    onToggleFlip: () -> Unit,
+    onAnalyzePosition: () -> Unit,
+    onSelectVariant: (ChessVariant) -> Unit,
+    onRefresh: () -> Unit,
+    onImportPgn: (String) -> Unit,
+    onImportFen: (String) -> Unit,
+    onExport: () -> Unit,
+    onDismissExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val preferences = LocalAppPreferences.current
     val tints = LocalLokeTints.current
-    var isPlaying by remember { mutableStateOf(false) }
+    var showVariantPicker by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
     var drawMode by remember { mutableStateOf(false) }
     var userArrows by remember { mutableStateOf<List<BoardArrow>>(emptyList()) }
     var userCircles by remember { mutableStateOf<List<BoardCircle>>(emptyList()) }
-    val lastPly = state.moveCount
 
-    LaunchedEffect(state.viewingPly) {
+    LaunchedEffect(state.currentNodeId) {
         userArrows = emptyList()
         userCircles = emptyList()
-    }
-
-    LaunchedEffect(isPlaying, state.viewingPly, lastPly) {
-        if (isPlaying) {
-            delay(700)
-            if (state.viewingPly < lastPly) {
-                onViewPly(state.viewingPly + 1)
-            } else {
-                isPlaying = false
-            }
-        }
     }
 
     ScreenSurface(modifier = modifier) {
@@ -120,17 +121,14 @@ fun AnalysisScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Game analysis",
+                        text = "Analysis",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = state.openingName
-                            ?: "Move ${state.viewingPly} of $lastPly",
+                        text = "${state.variant.displayName} · ${state.moveCount} plies",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (state.showEvaluation) {
@@ -145,39 +143,42 @@ fun AnalysisScreen(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VariantButton(
+                    variant = state.variant,
+                    onClick = { showVariantPicker = true },
+                    modifier = Modifier.weight(1f),
+                )
+                LokeTonalButton(
+                    text = "Import",
+                    onClick = { showImportDialog = true },
+                    modifier = Modifier.weight(1f),
+                )
+                LokeTonalButton(
+                    text = "Export",
+                    onClick = onExport,
+                    leadingIcon = Icons.Filled.Share,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             if (state.isLoading) {
-                LokeLoadingState(message = "Loading your game…")
+                LokeLoadingState(message = "Preparing the analysis board…")
                 return@Column
             }
 
-            val game = state.game
             val position = state.position
-            if (game == null || position == null) {
-                LokeEmptyState(
-                    title = "Nothing to analyse yet",
-                    message = state.errorMessage ?: "Play a game first, then come back for a full review.",
-                    action = {
-                        LokePrimaryButton(
-                            text = "Play a game",
-                            onClick = onOpenPlay,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    },
+            if (position == null) {
+                Text(
+                    text = state.errorMessage ?: "The analysis board is unavailable.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
                 )
                 return@Column
             }
-
-            val currentAnalysis = state.analysisAtPly(state.viewingPly)
-            val badgeSquare = currentAnalysis?.move?.uci
-                ?.takeIf { it.length >= 4 && it[1] != '@' }
-                ?.substring(2, 4)
-            val badges = if (badgeSquare != null && currentAnalysis.classification != null) {
-                mapOf(badgeSquare to currentAnalysis.classification)
-            } else {
-                emptyMap()
-            }
-            val engineArrows = if (state.showEvaluation) state.arrows else emptyList()
-            val allArrows = engineArrows + userArrows
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val showBar = state.showEvaluation
@@ -195,14 +196,15 @@ fun AnalysisScreen(
                     }
                     ChessBoard(
                         pieces = position.pieces,
-                        onSquareClick = {},
-                        enabled = false,
+                        onSquareClick = onSquareClick,
+                        enabled = state.pendingPromotion == null,
                         flipped = state.flipped,
+                        selectedSquare = state.selectedSquare,
+                        legalDestinations = state.legalDestinations,
                         lastMoveSquares = state.lastMoveSquares,
                         showCoordinates = preferences.showCoordinates,
-                        highlightLegalMoves = false,
-                        classificationBadges = badges,
-                        arrows = allArrows,
+                        highlightLegalMoves = preferences.highlightLegalMoves,
+                        arrows = state.arrows + userArrows,
                         circles = userCircles,
                         drawMode = drawMode,
                         onDrawArrow = { from, to ->
@@ -221,6 +223,38 @@ fun AnalysisScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LokeTonalButton(
+                    text = "Back",
+                    onClick = onBackMove,
+                    enabled = state.canGoBack,
+                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    modifier = Modifier.weight(1f),
+                )
+                LokeTonalButton(
+                    text = "Forward",
+                    onClick = onForwardMove,
+                    enabled = state.canGoForward,
+                    leadingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                    modifier = Modifier.weight(1f),
+                )
+                LokeTonalButton(
+                    text = "Reset",
+                    onClick = onReset,
+                    leadingIcon = Icons.Filled.Refresh,
+                    modifier = Modifier.weight(1f),
+                )
+                LokeTonalButton(
+                    text = "Flip",
+                    onClick = onFlip,
+                    leadingIcon = Icons.Filled.SwapVert,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             Row(
@@ -246,296 +280,217 @@ fun AnalysisScreen(
                     modifier = Modifier.weight(1f),
                 )
                 AnalysisToggle(
-                    label = "Flip",
-                    active = state.flipped,
-                    icon = Icons.Filled.SwapVert,
-                    onClick = onToggleFlip,
-                    modifier = Modifier.weight(1f),
-                )
-                AnalysisToggle(
                     label = "Eval",
                     active = state.showEvaluation,
                     icon = if (state.showEvaluation) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                     onClick = onToggleEvaluation,
                     modifier = Modifier.weight(1f),
                 )
-            }
-
-            if (drawMode) {
-                Text(
-                    text = "Drag between squares to draw an arrow, tap a square to draw a circle. Annotations clear on the next move.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                AnalysisToggle(
+                    label = if (state.isAnalyzing) "Working" else "Analyse",
+                    active = state.isAnalyzing,
+                    icon = Icons.Filled.PlayArrow,
+                    onClick = onAnalyzePosition,
+                    enabled = !state.isAnalyzing,
+                    modifier = Modifier.weight(1f),
                 )
             }
 
-            ReviewStatusCard(
-                state = state,
-                onStartReview = onStartReview,
-                onAnalyzePosition = onAnalyzePosition,
-                onCancelReview = onCancelReview,
-            )
-
-            if (state.analyses.isNotEmpty()) {
-                ReviewSummaryCard(summary = state.reviewSummary)
-            }
-
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = tints.washLilac,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = LokeSpacing.Md, vertical = LokeSpacing.Sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(shape = PillShape, color = MaterialTheme.colorScheme.primary) {
-                        Text(
-                            text = state.evaluationText,
-                            style = LokeType.MonoSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                    Text(
-                        text = state.engineMessage
-                            ?: state.principalVariation.ifBlank {
-                                if (state.isAnalyzing) "Evaluating…" else "No engine line"
-                            },
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = state.depth?.let { "Depth $it" } ?: if (state.isAnalyzing) "…" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = if (state.isAnalyzing) onCancelReview else onAnalyzePosition) {
-                        Text(
-                            text = if (state.isAnalyzing) "Stop" else "Stockfish",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(LokeSpacing.Md)) {
+                Column(
+                    modifier = Modifier.padding(LokeSpacing.Lg),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LokeSectionLabel(text = "Move list")
+                        LokeSectionLabel(text = "Engine")
                         Text(
-                            text = "${state.sanMoves.size} half-moves",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = state.depth?.let { "Depth $it" } ?: "Idle",
+                            style = LokeType.MonoSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        MoveList(
-                            moves = state.sanMoves,
-                            currentPly = state.viewingPly,
-                            onPlySelected = onViewPly,
-                            classifications = state.classifications,
+                    Text(
+                        text = state.principalVariation.ifBlank {
+                            if (state.isAnalyzing) "Evaluating the position…" else "No engine line yet."
+                        },
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    state.engineMessage?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
             }
 
-            PlaybackControls(
-                isPlaying = isPlaying,
-                canStepBack = state.viewingPly > 0,
-                canStepForward = state.viewingPly < lastPly,
-                onFirst = {
-                    isPlaying = false
-                    onViewPly(0)
-                },
-                onPrevious = {
-                    isPlaying = false
-                    onViewPly((state.viewingPly - 1).coerceAtLeast(0))
-                },
-                onTogglePlay = {
-                    if (!isPlaying && state.viewingPly >= lastPly) onViewPly(0)
-                    isPlaying = !isPlaying
-                },
-                onNext = {
-                    isPlaying = false
-                    onViewPly((state.viewingPly + 1).coerceAtMost(lastPly))
-                },
-                onLast = {
-                    isPlaying = false
-                    onViewPly(lastPly)
-                },
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = tints.washLilac,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(LokeSpacing.Lg),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LokeSectionLabel(text = "Move tree")
+                    Text(
+                        text = if (state.sanMoves.isEmpty()) {
+                            "Starting position"
+                        } else {
+                            state.sanMoves.joinToString(" ")
+                        },
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    state.nodes.drop(1).forEach { node ->
+                        MoveTreeRow(
+                            node = node,
+                            selected = node.id == state.currentNodeId,
+                            onClick = { onGoToNode(node.id) },
+                        )
+                    }
+                }
+            }
+
+            LokeTonalButton(
+                text = if (state.hasLoadedGame) "Reload last game" else "Load last game",
+                onClick = onRefresh,
+                leadingIcon = Icons.Filled.Refresh,
+                modifier = Modifier.fillMaxWidth(),
             )
 
-            if (state.errorMessage != null) {
+            state.errorMessage?.let {
                 Text(
-                    text = state.errorMessage,
+                    text = it,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            LokePrimaryButton(
-                text = "Reload game",
-                onClick = onRefresh,
-                modifier = Modifier.fillMaxWidth(),
+        }
+    }
+
+    if (showVariantPicker) {
+        VariantPickerDialog(
+            selectedVariant = state.variant,
+            onSelect = { variant ->
+                showVariantPicker = false
+                onSelectVariant(variant)
+            },
+            onDismiss = { showVariantPicker = false },
+        )
+    }
+
+    if (showImportDialog) {
+        ImportDialog(
+            onImportPgn = { text ->
+                showImportDialog = false
+                onImportPgn(text)
+            },
+            onImportFen = { text ->
+                showImportDialog = false
+                onImportFen(text)
+            },
+            onDismiss = { showImportDialog = false },
+        )
+    }
+
+    if (state.showExportDialog) {
+        ExportDialog(
+            pgn = state.exportPgnText,
+            fen = state.exportFenText,
+            onDismiss = onDismissExport,
+        )
+    }
+
+    state.pendingPromotion?.let { pending ->
+        PromotionDialog(
+            side = state.position?.turn ?: com.lokeachess.core.rust.ChessSide.WHITE,
+            onSelect = onChoosePromotion,
+            onDismiss = onCancelPromotion,
+        )
+    }
+}
+
+@Composable
+private fun VariantButton(
+    variant: ChessVariant,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = PillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.heightIn(min = 56.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LichessGlyphIcon(
+                glyph = variant.lichessGlyph(),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                fontSize = 22,
+            )
+            Text(
+                text = variant.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun ReviewStatusCard(
-    state: AnalysisUiState,
-    onStartReview: () -> Unit,
-    onAnalyzePosition: () -> Unit,
-    onCancelReview: () -> Unit,
+private fun MoveTreeRow(
+    node: AnalysisNode,
+    selected: Boolean,
+    onClick: () -> Unit,
 ) {
-    val message = when {
-        state.isReviewing -> "Analyzing position ${state.reviewCompleted} of ${state.reviewTotal}"
-        state.reviewMessage != null -> state.reviewMessage
-        state.analyses.isNotEmpty() -> "Review complete · ${state.reviewSummary.total} moves classified"
-        else -> "Run the engine review to classify every move."
-    }
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        } else {
+            Color.Transparent
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = ((node.depth - 1).coerceAtLeast(0) * 12).dp)
+            .heightIn(min = 56.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(LokeSpacing.Md),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.isReviewing) {
-                    TextButton(
-                        onClick = onCancelReview,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(text = "Cancel", modifier = Modifier.padding(start = 4.dp))
-                    }
-                } else {
-                    TextButton(
-                        onClick = onAnalyzePosition,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    ) {
-                        Text(text = "Analyze position")
-                    }
-                    if (state.analyses.isEmpty()) {
-                        TextButton(
-                            onClick = onStartReview,
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        ) {
-                            Text(text = "Analyze game")
-                        }
-                    }
-                }
-            }
-            if (state.isReviewing) {
-                LinearProgressIndicator(
-                    progress = { state.reviewProgress },
-                    color = MaterialTheme.colorScheme.onSurface,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReviewSummaryCard(summary: ReviewSummary) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(LokeSpacing.Md),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LokeSectionLabel(text = "Review summary")
-                Text(
-                    text = "White / Black",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            MoveClassification.entries.forEach { classification ->
-                val white = summary.count(ChessSide.WHITE, classification)
-                val black = summary.count(ChessSide.BLACK, classification)
-                if (white == 0 && black == 0) return@forEach
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ClassificationBadge(classification = classification, size = 16.dp)
-                    Text(
-                        text = classificationLabel(classification),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "$white / $black",
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            val average = listOfNotNull(
-                summary.whiteAverageDrop?.let { "White ${"%.1f".format(it)} pp" },
-                summary.blackAverageDrop?.let { "Black ${"%.1f".format(it)} pp" },
-            ).joinToString(" · ")
-            if (average.isNotBlank()) {
-                Text(
-                    text = "Average win-probability drop: $average",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = if (node.ply % 2 == 1) "${(node.ply + 1) / 2}." else "${(node.ply + 1) / 2}...",
+                style = LokeType.MonoSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(34.dp),
+            )
+            Text(
+                text = node.san ?: node.uci.orEmpty(),
+                style = LokeType.MonoMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -553,20 +508,24 @@ private fun AnalysisToggle(
         onClick = onClick,
         enabled = enabled,
         shape = PillShape,
-        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.height(56.dp),
+        color = if (active) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        contentColor = if (active) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        modifier = modifier.heightIn(min = 56.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                modifier = Modifier.size(16.dp),
-            )
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -578,94 +537,132 @@ private fun AnalysisToggle(
 }
 
 @Composable
-private fun PlaybackControls(
-    isPlaying: Boolean,
-    canStepBack: Boolean,
-    canStepForward: Boolean,
-    onFirst: () -> Unit,
-    onPrevious: () -> Unit,
-    onTogglePlay: () -> Unit,
-    onNext: () -> Unit,
-    onLast: () -> Unit,
+private fun EvaluationBar(
+    whiteFraction: Float,
+    label: String,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Box(
+        modifier = modifier
+            .width(32.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, PillShape),
     ) {
-        PlaybackButton(
-            icon = Icons.Filled.FirstPage,
-            description = "First move",
-            onClick = onFirst,
-            enabled = canStepBack,
-            modifier = Modifier.weight(1f),
-        )
-        PlaybackButton(
-            icon = Icons.Filled.ChevronLeft,
-            description = "Previous move",
-            onClick = onPrevious,
-            enabled = canStepBack,
-            modifier = Modifier.weight(1f),
-        )
-        Surface(
-            onClick = onTogglePlay,
-            shape = PillShape,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+        Box(
             modifier = Modifier
-                .weight(1f)
-                .height(56.dp),
-        ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (isPlaying) "Pause playback" else "Play moves",
-                modifier = Modifier
-                    .padding(10.dp)
-                    .size(20.dp),
-            )
-        }
-        PlaybackButton(
-            icon = Icons.Filled.ChevronRight,
-            description = "Next move",
-            onClick = onNext,
-            enabled = canStepForward,
-            modifier = Modifier.weight(1f),
+                .fillMaxWidth()
+                .fillMaxHeight(whiteFraction.coerceIn(0f, 1f))
+                .align(Alignment.BottomCenter)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
         )
-        PlaybackButton(
-            icon = Icons.AutoMirrored.Filled.LastPage,
-            description = "Last move",
-            onClick = onLast,
-            enabled = canStepForward,
-            modifier = Modifier.weight(1f),
+        Text(
+            text = label,
+            style = LokeType.MonoSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(2.dp),
         )
     }
 }
 
 @Composable
-private fun PlaybackButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
+private fun ImportDialog(
+    onImportPgn: (String) -> Unit,
+    onImportFen: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = PillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (enabled) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    var pgn by remember { mutableStateOf("") }
+    var fen by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Load position", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = pgn,
+                    onValueChange = { pgn = it },
+                    label = { Text("PGN") },
+                    minLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LokePrimaryButton(
+                    text = "Import PGN",
+                    onClick = { onImportPgn(pgn) },
+                    enabled = pgn.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = fen,
+                    onValueChange = { fen = it },
+                    label = { Text("FEN") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LokePrimaryButton(
+                    text = "Import FEN",
+                    onClick = { onImportFen(fen) },
+                    enabled = fen.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         },
-        modifier = modifier.height(56.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            modifier = Modifier
-                .padding(10.dp)
-                .size(20.dp),
-        )
-    }
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun ExportDialog(
+    pgn: String,
+    fen: String,
+    onDismiss: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export analysis", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LokeSectionLabel(text = "PGN")
+                SelectionContainer {
+                    Text(
+                        text = pgn,
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                LokeSectionLabel(text = "FEN")
+                SelectionContainer {
+                    Text(
+                        text = fen,
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(pgn.ifBlank { fen }))
+                    onDismiss()
+                },
+            ) { Text("Copy PGN") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
