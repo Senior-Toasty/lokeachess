@@ -27,7 +27,13 @@ data class AppPreferences(
 }
 
 class ThemePreferencesRepository(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val paletteMigrations: Map<String, String> = runCatching {
+        appContext.assets.open("themes/palette_dedup_map.json").bufferedReader().use { reader ->
+            Json.decodeFromString<Map<String, String>>(reader.readText())
+        }
+    }.getOrDefault(emptyMap())
 
     private val _state = MutableStateFlow(read())
     val state: StateFlow<AppPreferences> = _state.asStateFlow()
@@ -64,9 +70,12 @@ class ThemePreferencesRepository(context: Context) {
     }
 
     private fun read(): AppPreferences = AppPreferences(
-        themeId = prefs.getString(KEY_THEME, null)
-            ?: prefs.getString(KEY_BOARD_PALETTE, null)
-            ?: "mint_club",
+        themeId = migratePaletteId(
+            prefs.getString(KEY_THEME, null)
+                ?: prefs.getString(KEY_BOARD_PALETTE, null)
+                ?: "mint_club",
+            paletteMigrations,
+        ),
         showCoordinates = prefs.getBoolean(KEY_COORDINATES, true),
         highlightLegalMoves = prefs.getBoolean(KEY_LEGAL_MOVES, true),
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),
@@ -232,6 +241,16 @@ class PaletteAssetLoader(private val context: Context) {
             }
         }.getOrElse { emptyList() }
     }
+}
+
+internal fun migratePaletteId(id: String, migrations: Map<String, String>): String {
+    var current = id
+    val seen = mutableSetOf<String>()
+    while (current in migrations && current !in seen) {
+        seen += current
+        current = migrations.getValue(current)
+    }
+    return current
 }
 
 fun AppPreferences.toLokeTheme(palette: BoardPalette, darkTheme: Boolean): LokeTheme =
