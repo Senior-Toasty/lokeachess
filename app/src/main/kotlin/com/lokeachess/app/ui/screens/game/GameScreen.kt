@@ -19,7 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapVert
@@ -28,8 +30,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,7 +64,10 @@ import com.lokeachess.app.ui.components.PocketRow
 import com.lokeachess.app.ui.components.PromotionDialog
 import com.lokeachess.app.ui.components.ResultBanner
 import com.lokeachess.core.designsystem.components.LokeActionPill
+import com.lokeachess.core.designsystem.components.LokeSectionLabel
+import com.lokeachess.core.designsystem.components.LokeTonalButton
 import com.lokeachess.core.designsystem.components.LokeIconButton
+import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -87,6 +98,13 @@ fun GameScreen(
     onBack: () -> Unit,
     onAppBackgrounded: () -> Unit,
     onAppForegrounded: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onShowImport: () -> Unit,
+    onExportPgn: () -> Unit,
+    onImportPgn: (String) -> Unit,
+    onImportFen: (String) -> Unit,
+    onDismissImport: () -> Unit,
+    onDismissPgn: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val preferences = LocalAppPreferences.current
@@ -203,6 +221,9 @@ fun GameScreen(
                                 onFlipBoard = onFlipBoard,
                                 onRedo = onRedo,
                                 onHint = onHint,
+                                onShowImport = onShowImport,
+                                onExportPgn = onExportPgn,
+                                onOpenSettings = onOpenSettings,
                             )
                             Spacer(modifier = Modifier.height(LokeSpacing.Md))
                             board(
@@ -248,6 +269,9 @@ fun GameScreen(
                         onFlipBoard = onFlipBoard,
                         onRedo = onRedo,
                         onHint = onHint,
+                        onShowImport = onShowImport,
+                        onExportPgn = onExportPgn,
+                        onOpenSettings = onOpenSettings,
                     )
                     PlayerBar(
                         name = playerName(game, topSide),
@@ -309,6 +333,7 @@ fun GameScreen(
                         }
                     }
                     GameStatusArea(game = game, onStartNewGame = onStartNewGame)
+                    MoveListCard(game = game)
                     GameActionStrip(
                         state = state,
                         onUndo = onUndo,
@@ -390,6 +415,19 @@ fun GameScreen(
             onDismiss = { showResetDialog = false },
         )
     }
+
+    if (state.showImportDialog) {
+        GameImportDialog(
+            errorMessage = state.importErrorMessage,
+            onImportPgn = onImportPgn,
+            onImportFen = onImportFen,
+            onDismiss = onDismissImport,
+        )
+    }
+
+    state.pgnDialogText?.let { pgn ->
+        GamePgnDialog(pgn = pgn, onDismiss = onDismissPgn)
+    }
 }
 
 @Composable
@@ -399,7 +437,11 @@ private fun GameHeader(
     onFlipBoard: () -> Unit,
     onRedo: () -> Unit,
     onHint: () -> Unit,
+    onShowImport: () -> Unit,
+    onExportPgn: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -423,38 +465,75 @@ private fun GameHeader(
                 maxLines = 1,
             )
             Text(
-                text = if (state.isComputerGame) {
-                    "Play vs Computer"
+                text = if (state.game?.status == GameStatus.ONGOING) {
+                    if (state.isComputerGame) "Play vs Computer" else "Pass & play"
                 } else {
-                    "Pass & play"
+                    "Game over · ${state.game?.status?.name?.lowercase()?.replace('_', ' ') ?: "finished"}"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        LokeIconButton(
-            icon = Icons.Filled.Lightbulb,
-            contentDescription = "Show a hint",
-            onClick = onHint,
-            enabled = state.canHint,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            size = 36,
-        )
-        LokeIconButton(
-            icon = Icons.AutoMirrored.Filled.Redo,
-            contentDescription = "Redo move",
-            onClick = onRedo,
-            enabled = state.game?.canRedo == true && state.canTakeback,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            size = 36,
-        )
-        LokeIconButton(
-            icon = Icons.Filled.SwapVert,
-            contentDescription = "Flip board",
-            onClick = onFlipBoard,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            size = 36,
-        )
+        Box {
+            LokeIconButton(
+                icon = Icons.Filled.MoreVert,
+                contentDescription = "Game menu",
+                onClick = { menuExpanded = true },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            )
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Import PGN or FEN") },
+                    onClick = {
+                        menuExpanded = false
+                        onShowImport()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+                DropdownMenuItem(
+                    text = { Text("Export PGN") },
+                    onClick = {
+                        menuExpanded = false
+                        onExportPgn()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+                DropdownMenuItem(
+                    text = { Text("Hint") },
+                    onClick = {
+                        menuExpanded = false
+                        onHint()
+                    },
+                    enabled = state.canHint,
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+                DropdownMenuItem(
+                    text = { Text("Redo move") },
+                    onClick = {
+                        menuExpanded = false
+                        onRedo()
+                    },
+                    enabled = state.game?.canRedo == true && state.canTakeback,
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+                DropdownMenuItem(
+                    text = { Text("Flip board") },
+                    onClick = {
+                        menuExpanded = false
+                        onFlipBoard()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+                DropdownMenuItem(
+                    text = { Text("Game settings") },
+                    onClick = {
+                        menuExpanded = false
+                        onOpenSettings()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+            }
+        }
     }
 }
 
@@ -529,6 +608,7 @@ private fun GamePanel(
         onPieceClick = onPocketClick,
     )
     GameStatusArea(game = game, onStartNewGame = onStartNewGame)
+    MoveListCard(game = game)
     GameActionStrip(
         state = state,
         onUndo = onUndo,
@@ -645,6 +725,149 @@ private fun GameStatusArea(
 }
 
 @Composable
+private fun MoveListCard(game: ChessGameState) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = LokeControlDefaults.border(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LokeSectionLabel(text = "Moves")
+                Text(
+                    text = "${game.currentPly} plies · ${game.status.name.lowercase().replace('_', ' ')}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val moves = game.activeMoves
+            if (moves.isEmpty()) {
+                Text(
+                    text = "No moves yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                moves.chunked(2).forEachIndexed { index, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "${index + 1}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = pair[0].san,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (pair.size > 1) {
+                            Text(
+                                text = pair[1].san,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameImportDialog(
+    errorMessage: String?,
+    onImportPgn: (String) -> Unit,
+    onImportFen: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var pgn by remember { mutableStateOf("") }
+    var fen by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import a game") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = pgn,
+                    onValueChange = { pgn = it },
+                    label = { Text("PGN") },
+                    minLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LokeTonalButton(
+                    text = "Import PGN",
+                    onClick = { onImportPgn(pgn) },
+                    enabled = pgn.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = fen,
+                    onValueChange = { fen = it },
+                    label = { Text("FEN") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LokeTonalButton(
+                    text = "Import FEN",
+                    onClick = { onImportFen(fen) },
+                    enabled = fen.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                errorMessage?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun GamePgnDialog(pgn: String, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Game PGN") },
+        text = {
+            SelectionContainer {
+                Text(
+                    text = pgn,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        },
+        confirmButton = {
+            LokeTonalButton(
+                text = "Copy PGN",
+                onClick = {
+                    clipboard.setText(AnnotatedString(pgn))
+                    onDismiss()
+                },
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 56.dp)) { Text("Close") }
+        },
+    )
+}
+
+@Composable
 private fun GameActionStrip(
     state: GameUiState,
     onUndo: () -> Unit,
@@ -654,41 +877,51 @@ private fun GameActionStrip(
 ) {
     val tints = LocalLokeTints.current
     val ongoing = state.game?.status == GameStatus.ONGOING
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LokeActionPill(
-            text = "Undo",
-            icon = Icons.AutoMirrored.Filled.Undo,
-            onClick = onUndo,
-            enabled = state.game?.canUndo == true && state.canTakeback,
-            modifier = Modifier.weight(1f),
-        )
-        LokeActionPill(
-            text = "Draw",
-            icon = Icons.Filled.Handshake,
-            onClick = onShowDraw,
-            enabled = ongoing,
-            containerColor = tints.washLilac,
-            modifier = Modifier.weight(1f),
-        )
-        LokeActionPill(
-            text = "Resign",
-            icon = Icons.Filled.Flag,
-            onClick = onShowResign,
-            enabled = ongoing,
-            containerColor = tints.washBlush,
-            contentColor = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.weight(1f),
-        )
-        LokeActionPill(
-            text = "Reset",
-            icon = Icons.Filled.RestartAlt,
-            onClick = onShowReset,
-            containerColor = tints.washButter,
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LokeActionPill(
+                text = "Undo",
+                icon = Icons.AutoMirrored.Filled.Undo,
+                onClick = onUndo,
+                enabled = state.game?.canUndo == true && state.canTakeback,
+                modifier = Modifier.weight(1f),
+            )
+            LokeActionPill(
+                text = "Draw",
+                icon = Icons.Filled.Handshake,
+                onClick = onShowDraw,
+                enabled = ongoing,
+                containerColor = tints.washLilac,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LokeActionPill(
+                text = "Resign",
+                icon = Icons.Filled.Flag,
+                onClick = onShowResign,
+                enabled = ongoing,
+                containerColor = tints.washBlush,
+                contentColor = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.weight(1f),
+            )
+            LokeActionPill(
+                text = "Reset",
+                icon = Icons.Filled.RestartAlt,
+                onClick = onShowReset,
+                containerColor = tints.washButter,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -748,19 +981,22 @@ private fun playerName(game: ChessGameState, side: ChessSide): String =
     if (side == ChessSide.WHITE) game.whitePlayerName else game.blackPlayerName
 
 private fun playerSubtitle(game: ChessGameState, side: ChessSide, state: GameUiState): String {
-    val checks = if (side == ChessSide.WHITE) {
-        game.position.remainingChecksWhite
-    } else {
-        game.position.remainingChecksBlack
+    val rating = when {
+        state.isComputerGame && side != state.playerSide -> "${difficultyRating(state.session.difficulty.level)} rated"
+        state.isComputerGame -> "You · unrated"
+        else -> "Unrated"
     }
-    return when {
+    val turn = when {
         game.status != GameStatus.ONGOING -> "Game over"
         game.position.turn != side -> "Waiting"
         state.isComputerGame && side != state.playerSide -> "Thinking"
         state.isComputerGame -> "Your turn"
         else -> "Your turn · Move ${game.position.fullmoveNumber}"
     }
+    return "$rating · $turn"
 }
+
+private fun difficultyRating(level: Int): Int = 700 + level * 100
 
 private fun capturesFor(game: ChessGameState, side: ChessSide): List<com.lokeachess.core.rust.ChessPieceModel> =
     if (side == ChessSide.WHITE) game.capturedByWhite else game.capturedByBlack

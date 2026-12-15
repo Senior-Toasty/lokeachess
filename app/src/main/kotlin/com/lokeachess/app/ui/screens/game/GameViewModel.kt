@@ -37,6 +37,9 @@ data class GameUiState(
     val errorMessage: String? = null,
     val practiceFeedback: String? = null,
     val hintMove: Pair<String, String>? = null,
+    val pgnDialogText: String? = null,
+    val showImportDialog: Boolean = false,
+    val importErrorMessage: String? = null,
     val flipped: Boolean = false,
     val orientationMode: BoardOrientationMode = BoardOrientationMode.AUTO_TURN,
     val manualOrientation: ChessSide = ChessSide.WHITE,
@@ -214,6 +217,58 @@ class GameViewModel(
 
     fun cancelPromotion() {
         _state.update { it.copy(pendingPromotion = null, selectedSquare = null, legalDestinations = emptySet()) }
+    }
+
+    fun showImportDialog() = _state.update { it.copy(showImportDialog = true, importErrorMessage = null) }
+
+    fun dismissImportDialog() = _state.update { it.copy(showImportDialog = false, importErrorMessage = null) }
+
+    fun dismissPgnDialog() = _state.update { it.copy(pgnDialogText = null) }
+
+    fun exportPgn() {
+        viewModelScope.launch {
+            engine.exportPgn().onSuccess { pgn ->
+                _state.update { it.copy(pgnDialogText = pgn) }
+            }.onFailure { error ->
+                _state.update { it.copy(errorMessage = error.message ?: "Could not export this game.") }
+            }
+        }
+    }
+
+    fun importPgn(pgn: String) {
+        if (pgn.isBlank()) return
+        viewModelScope.launch {
+            engine.importPgn(pgn, _state.value.session.clockConfig)
+                .onSuccess {
+                    _state.update {
+                        it.copy(showImportDialog = false, importErrorMessage = null, errorMessage = null)
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(importErrorMessage = error.message ?: "Could not import that PGN.") }
+                }
+        }
+    }
+
+    fun importFen(fen: String) {
+        if (fen.isBlank()) return
+        viewModelScope.launch {
+            val session = _state.value.session
+            engine.createNewGame(
+                whitePlayerName = if (session.mode == PlayMode.VS_COMPUTER) "You" else "White",
+                blackPlayerName = if (session.mode == PlayMode.VS_COMPUTER) session.opponentName else "Black",
+                clockConfig = session.clockConfig,
+                initialFen = fen.trim(),
+                variant = session.variant,
+                difficulty = session.difficulty,
+            ).onSuccess {
+                _state.update {
+                    it.copy(showImportDialog = false, importErrorMessage = null, errorMessage = null)
+                }
+            }.onFailure { error ->
+                _state.update { it.copy(importErrorMessage = error.message ?: "Could not import that FEN.") }
+            }
+        }
     }
 
     fun undo() {
