@@ -24,3 +24,6 @@ third_party/fairy-stockfish/src/nnue/*.o
 third_party/fairy-stockfish/src/nnue/features/*.o
 third_party/fairy-stockfish/src/.depend
 third_party/fairy-stockfish/src/stockfish
+
+__pycache__/
+*.pyc

@@ -41,7 +41,7 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - **Tests & docs (Verified locally)**: Added 12-level calibration tests, Fairy binary-selection tests, official↔Fairy process-restart coverage, forced `UCI_Variant` reset coverage, legacy bot-to-level migration tests, play-session tests, Staunty vector completeness and obsolete-preference tests. Rust suite covers FEN validation, promotions, drops and variant rules (25 passing). Updated `PROGRESS.md`, `HANDOFF.md`, `README.md` and `docs/NATIVE_BUILD.md`; both native engine scripts were exercised locally and the debug APK contains all three ABI variants of `libstockfish.so` and `libfairy_stockfish.so`.
 
 ## Data
-- `assets/themes/palettes.json`: 340 palettes (name, category, primary, accent, background, surface, text)
+- `assets/themes/palettes.json`: 295 palettes (name, category, primary, accent, background, surface, text); 45 near-duplicates removed by `scripts/dedupe_palettes.py`, with before/after contact sheets and the full removed list in `docs/PALETTE_DEDUPE_REPORT.md`.
 - `assets/data/puzzles.db`: SQLite, 50,000 puzzles (puzzles, themes, puzzle_themes) — **missing from this AI Studio container import snapshot**; exists in `Senior-Toasty/lokeachess` on GitHub (do not recreate, delete, or replace it)
 - `assets/data/chess_openings.db`: SQLite, 3,690 named openings (eco, name, pgn, uci, epd). Names and moves only, no game statistics.
 

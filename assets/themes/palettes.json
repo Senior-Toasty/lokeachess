@@ -819,15 +819,6 @@
     "text": "#F2EFE6"
   },
   {
-    "name": "Platform 9",
-    "category": "Train/Transit",
-    "primary": "#2C3E6B",
-    "accent": "#F2A93B",
-    "background": "#F4F1EA",
-    "surface": "#FFFFFF",
-    "text": "#1A1F2E"
-  },
-  {
     "name": "Diesel Smoke",
     "category": "Train/Transit",
     "primary": "#4A4A4F",
@@ -855,24 +846,6 @@
     "text": "#EAF2F7"
   },
   {
-    "name": "Ballast Gray",
-    "category": "Train/Transit",
-    "primary": "#5A5F63",
-    "accent": "#C8481E",
-    "background": "#F0EFEC",
-    "surface": "#FFFFFF",
-    "text": "#232527"
-  },
-  {
-    "name": "Third Rail",
-    "category": "Train/Transit",
-    "primary": "#C8102E",
-    "accent": "#1B2A4A",
-    "background": "#F7EDEC",
-    "surface": "#FFFFFF",
-    "text": "#2A0A0F"
-  },
-  {
     "name": "Sleeper Car Navy",
     "category": "Train/Transit",
     "primary": "#16264A",
@@ -880,15 +853,6 @@
     "background": "#0A1226",
     "surface": "#131F3D",
     "text": "#EFE9DC"
-  },
-  {
-    "name": "Whistle Stop",
-    "category": "Train/Transit",
-    "primary": "#2E7D5B",
-    "accent": "#F0A83A",
-    "background": "#F3F5EE",
-    "surface": "#FFFFFF",
-    "text": "#16241C"
   },
   {
     "name": "Coach Class Cream",
@@ -907,15 +871,6 @@
     "background": "#1A1508",
     "surface": "#26200F",
     "text": "#F7EDD8"
-  },
-  {
-    "name": "Freight Yard Rust",
-    "category": "Train/Transit",
-    "primary": "#9C4B24",
-    "accent": "#5C6B5A",
-    "background": "#F5EFE6",
-    "surface": "#FFFFFF",
-    "text": "#2A1409"
   },
   {
     "name": "Bullet Nose White",
@@ -970,15 +925,6 @@
     "background": "#0A1A1A",
     "surface": "#123333",
     "text": "#E7F5F2"
-  },
-  {
-    "name": "Freight Container Red",
-    "category": "Train/Transit",
-    "primary": "#B5291F",
-    "accent": "#2C4A6B",
-    "background": "#F7EDEA",
-    "surface": "#FFFFFF",
-    "text": "#2A0D0A"
   },
   {
     "name": "Night Express Indigo",
@@ -1134,15 +1080,6 @@
     "text": "#F2E5E8"
   },
   {
-    "name": "Track Switch Gold",
-    "category": "Train/Transit",
-    "primary": "#C89B2C",
-    "accent": "#1B2A4A",
-    "background": "#F7F1DE",
-    "surface": "#FFFFFF",
-    "text": "#2B2008"
-  },
-  {
     "name": "Boiler Room Rust",
     "category": "Train/Transit",
     "primary": "#8A3A1E",
@@ -1188,15 +1125,6 @@
     "text": "#EFEFEF"
   },
   {
-    "name": "Route Map Ochre",
-    "category": "Train/Transit",
-    "primary": "#C87A2C",
-    "accent": "#2C4A5A",
-    "background": "#F7EFE1",
-    "surface": "#FFFFFF",
-    "text": "#2A1608"
-  },
-  {
     "name": "Electric Third Line",
     "category": "Train/Transit",
     "primary": "#2C9BE8",
@@ -1215,15 +1143,6 @@
     "text": "#E9F0E9"
   },
   {
-    "name": "Ticket Booth Brass",
-    "category": "Train/Transit",
-    "primary": "#A8863B",
-    "accent": "#1E3350",
-    "background": "#F7F0DE",
-    "surface": "#FFFFFF",
-    "text": "#2B2008"
-  },
-  {
     "name": "Nightliner Charcoal",
     "category": "Train/Transit",
     "primary": "#2A2E33",
@@ -1240,6 +1159,15 @@
     "background": "#F7EBE9",
     "surface": "#FFFFFF",
     "text": "#2A0906"
+  },
+  {
+    "name": "Carriage Roof Silver",
+    "category": "Train/Transit",
+    "primary": "#A8ACB0",
+    "accent": "#C8481E",
+    "background": "#16181A",
+    "surface": "#212427",
+    "text": "#EEEFF0"
   },
   {
     "name": "Yard Light Amber",
@@ -1314,15 +1242,6 @@
     "text": "#2A0908"
   },
   {
-    "name": "Compartment Walnut",
-    "category": "Train/Transit",
-    "primary": "#4A3524",
-    "accent": "#B08D57",
-    "background": "#F5EEE1",
-    "surface": "#FFFFFF",
-    "text": "#211609"
-  },
-  {
     "name": "Departure Gate Blue",
     "category": "Train/Transit",
     "primary": "#1E5C9B",
@@ -1395,15 +1314,6 @@
     "text": "#EFEFEF"
   },
   {
-    "name": "Whistle Bright Red",
-    "category": "Train/Transit",
-    "primary": "#D9201E",
-    "accent": "#1B2A4A",
-    "background": "#F7E9E8",
-    "surface": "#FFFFFF",
-    "text": "#2A0806"
-  },
-  {
     "name": "Track Marker Yellow",
     "category": "Train/Transit",
     "primary": "#E8C93B",
@@ -1420,6 +1330,15 @@
     "background": "#0F1A22",
     "surface": "#182B38",
     "text": "#E9F0F5"
+  },
+  {
+    "name": "Rusted Boxcar",
+    "category": "Train/Transit",
+    "primary": "#8A3A1E",
+    "accent": "#5C6B5A",
+    "background": "#F5EBE4",
+    "surface": "#FFFFFF",
+    "text": "#2A0F06"
   },
   {
     "name": "Concourse Light",
@@ -1467,40 +1386,22 @@
     "text": "#E5F0FA"
   },
   {
-    "name": "Rail Depot Sand",
+    "name": "Night Freight Amber",
     "category": "Train/Transit",
-    "primary": "#C8A96B",
-    "accent": "#3B5E6B",
-    "background": "#F7F1E1",
-    "surface": "#FFFFFF",
-    "text": "#2B2008"
+    "primary": "#D98A2C",
+    "accent": "#1E2A4A",
+    "background": "#1A1208",
+    "surface": "#26200F",
+    "text": "#F7F0D8"
   },
   {
-    "name": "Overhead Gantry",
+    "name": "Passenger Lounge Teal",
     "category": "Train/Transit",
-    "primary": "#5A6570",
-    "accent": "#E8B93B",
-    "background": "#F0F1F2",
-    "surface": "#FFFFFF",
-    "text": "#20242A"
-  },
-  {
-    "name": "Rail Crossing Amber",
-    "category": "Train/Transit",
-    "primary": "#E8952C",
-    "accent": "#1B1B1B",
-    "background": "#F7F0DE",
-    "surface": "#FFFFFF",
-    "text": "#2B2008"
-  },
-  {
-    "name": "Coupling Steel",
-    "category": "Train/Transit",
-    "primary": "#6B7378",
-    "accent": "#D9762B",
-    "background": "#F1F1F0",
-    "surface": "#FFFFFF",
-    "text": "#232527"
+    "primary": "#1E6B6B",
+    "accent": "#E8952C",
+    "background": "#0A1A1A",
+    "surface": "#123333",
+    "text": "#E7F5F2"
   },
   {
     "name": "Southbound Crimson",
@@ -1539,6 +1440,24 @@
     "text": "#232016"
   },
   {
+    "name": "Overhead Storm Line",
+    "category": "Train/Transit",
+    "primary": "#3B4A5A",
+    "accent": "#E8622C",
+    "background": "#0F1218",
+    "surface": "#181C24",
+    "text": "#EAECEE"
+  },
+  {
+    "name": "Golden Age Rail",
+    "category": "Train/Transit",
+    "primary": "#B08D3B",
+    "accent": "#1B2A4A",
+    "background": "#F7F1DE",
+    "surface": "#FFFFFF",
+    "text": "#2B2208"
+  },
+  {
     "name": "Last Whistle",
     "category": "Train/Transit",
     "primary": "#4A1A1E",
@@ -1566,14 +1485,22 @@
     "text": "#2A1608"
   },
   {
-    "name": "Bullet Express",
+    "name": "Rail Line 8",
     "category": "Train/Transit",
-    "primary": "#0D1B3E",
-    "accent": "#E8622C",
-    "background": "#F5F6F8",
-    "surface": "#FFFFFF",
-    "text": "#0A1226",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+    "primary": "#1E7A5C",
+    "accent": "#E8B93B",
+    "background": "#081A14",
+    "surface": "#0F3325",
+    "text": "#E5F5EC"
+  },
+  {
+    "name": "Final Approach",
+    "category": "Train/Transit",
+    "primary": "#2A2E33",
+    "accent": "#D9622C",
+    "background": "#111316",
+    "surface": "#1C1F23",
+    "text": "#EEEFF0"
   },
   {
     "name": "Maglev Midnight",
@@ -1593,6 +1520,16 @@
     "background": "#141220",
     "surface": "#201C33",
     "text": "#EBE8F2",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "Signal Red",
+    "category": "Train/Transit",
+    "primary": "#B5201E",
+    "accent": "#1B2A4A",
+    "background": "#F7EBE9",
+    "surface": "#FFFFFF",
+    "text": "#2A0906",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -1626,13 +1563,13 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
-    "name": "Tunnel Vision",
+    "name": "Last Stop",
     "category": "Train/Transit",
-    "primary": "#1A1A1E",
-    "accent": "#E8622C",
-    "background": "#0A0A0C",
-    "surface": "#1E1E22",
-    "text": "#EFEFF0",
+    "primary": "#4A1520",
+    "accent": "#D4AF37",
+    "background": "#140A0C",
+    "surface": "#241315",
+    "text": "#F0E6E7",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -1656,13 +1593,13 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
-    "name": "Boarding Call",
+    "name": "Track Switch",
     "category": "Train/Transit",
-    "primary": "#E8B93B",
-    "accent": "#1E3350",
-    "background": "#F7F1DE",
-    "surface": "#FFFFFF",
-    "text": "#2B2208",
+    "primary": "#2C6B4A",
+    "accent": "#E89B2C",
+    "background": "#0A1A12",
+    "surface": "#123322",
+    "text": "#E7F5EC",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -1676,6 +1613,16 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
+    "name": "Crossing Light",
+    "category": "Train/Transit",
+    "primary": "#E8A23B",
+    "accent": "#1E1E1E",
+    "background": "#F7F1E1",
+    "surface": "#FFFFFF",
+    "text": "#2B1E08",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
     "name": "Terminus",
     "category": "Train/Transit",
     "primary": "#1B2A4A",
@@ -1683,6 +1630,16 @@
     "background": "#0A0F20",
     "surface": "#131A38",
     "text": "#E9EBF7",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "High-Speed Run",
+    "category": "Train/Transit",
+    "primary": "#2C9BE8",
+    "accent": "#E8622C",
+    "background": "#081826",
+    "surface": "#0F2A3D",
+    "text": "#E5F2FA",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2016,6 +1973,16 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
+    "name": "Frosted Glass",
+    "category": "Cool",
+    "primary": "#C0D8E0",
+    "accent": "#3A5A6A",
+    "background": "#F2F7F8",
+    "surface": "#FFFFFF",
+    "text": "#1A2A2E",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
     "name": "Moonlit Bay",
     "category": "Cool",
     "primary": "#2A3A5A",
@@ -2076,6 +2043,26 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
+    "name": "Charcoal Noir",
+    "category": "Dark/Moody",
+    "primary": "#2A2A2D",
+    "accent": "#D4AF37",
+    "background": "#111113",
+    "surface": "#1D1D20",
+    "text": "#EFEFEE",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "Blackout",
+    "category": "Dark/Moody",
+    "primary": "#0D0D0D",
+    "accent": "#B5291F",
+    "background": "#050505",
+    "surface": "#161616",
+    "text": "#EEEEEE",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
     "name": "Graphite",
     "category": "Dark/Moody",
     "primary": "#3A3A3C",
@@ -2083,6 +2070,26 @@
     "background": "#151517",
     "surface": "#222224",
     "text": "#EEEEEF",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "Shadow Walker",
+    "category": "Dark/Moody",
+    "primary": "#242430",
+    "accent": "#8B5CC8",
+    "background": "#0C0C12",
+    "surface": "#1A1A24",
+    "text": "#EDEDF2",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "Onyx Edge",
+    "category": "Dark/Moody",
+    "primary": "#1B1B1E",
+    "accent": "#E8622C",
+    "background": "#090909",
+    "surface": "#1A1A1D",
+    "text": "#EEEEEE",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2126,6 +2133,16 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
+    "name": "Pitch",
+    "category": "Dark/Moody",
+    "primary": "#111111",
+    "accent": "#D4AF37",
+    "background": "#080808",
+    "surface": "#181818",
+    "text": "#EEEEEE",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
     "name": "Carbon Fiber",
     "category": "Dark/Moody",
     "primary": "#242424",
@@ -2143,6 +2160,16 @@
     "background": "#0A0A16",
     "surface": "#161628",
     "text": "#EBEBF2",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "Tar Pit",
+    "category": "Dark/Moody",
+    "primary": "#141414",
+    "accent": "#C8481E",
+    "background": "#080808",
+    "surface": "#191919",
+    "text": "#EDEDED",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2166,6 +2193,16 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
+    "name": "Smoke Screen",
+    "category": "Dark/Moody",
+    "primary": "#3A3A3D",
+    "accent": "#E8622C",
+    "background": "#151515",
+    "surface": "#232326",
+    "text": "#EDEDEE",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
     "name": "Coal Bed",
     "category": "Dark/Moody",
     "primary": "#1A1714",
@@ -2173,6 +2210,16 @@
     "background": "#0A0908",
     "surface": "#1E1B18",
     "text": "#EEECE9",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
+    "name": "Dark Matter",
+    "category": "Dark/Moody",
+    "primary": "#16161E",
+    "accent": "#8B5CC8",
+    "background": "#08080C",
+    "surface": "#18181F",
+    "text": "#EDEDF0",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2193,16 +2240,6 @@
     "background": "#F0F2E6",
     "surface": "#FFFFFF",
     "text": "#1D2211",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
-  },
-  {
-    "name": "Cedar Wood",
-    "category": "Earth",
-    "primary": "#8A5A3A",
-    "accent": "#5C6B5A",
-    "background": "#F5EEE3",
-    "surface": "#FFFFFF",
-    "text": "#2B1B0D",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2236,13 +2273,13 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
-    "name": "Harvest Gold",
+    "name": "Walnut",
     "category": "Earth",
-    "primary": "#D9A23B",
-    "accent": "#5C3A24",
-    "background": "#F7F1E1",
+    "primary": "#4A3524",
+    "accent": "#B08D57",
+    "background": "#EEE8DE",
     "surface": "#FFFFFF",
-    "text": "#2B1E08",
+    "text": "#211609",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2276,16 +2313,6 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
-    "name": "Prairie Dust",
-    "category": "Earth",
-    "primary": "#C4A56B",
-    "accent": "#6B7C49",
-    "background": "#F7F1E4",
-    "surface": "#FFFFFF",
-    "text": "#2B2308",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
-  },
-  {
     "name": "Loam",
     "category": "Earth",
     "primary": "#3E2F25",
@@ -2303,36 +2330,6 @@
     "background": "#F0EFEC",
     "surface": "#FFFFFF",
     "text": "#232527",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
-  },
-  {
-    "name": "Sienna Trail",
-    "category": "Earth",
-    "primary": "#A0522D",
-    "accent": "#D9B98E",
-    "background": "#F5EAE3",
-    "surface": "#FFFFFF",
-    "text": "#2A1409",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
-  },
-  {
-    "name": "Highland Peat",
-    "category": "Earth",
-    "primary": "#4A3D2A",
-    "accent": "#6B7C49",
-    "background": "#EEEAE0",
-    "surface": "#FFFFFF",
-    "text": "#211D0D",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
-  },
-  {
-    "name": "Sandstone",
-    "category": "Earth",
-    "primary": "#C4A56B",
-    "accent": "#8A5A3A",
-    "background": "#F7F1E4",
-    "surface": "#FFFFFF",
-    "text": "#2B2308",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
@@ -2616,6 +2613,16 @@
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
+    "name": "Baby Lilac",
+    "category": "Pastel",
+    "primary": "#E0D0F0",
+    "accent": "#6A4B8A",
+    "background": "#F8F3FC",
+    "surface": "#FFFFFF",
+    "text": "#221833",
+    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
+  },
+  {
     "name": "Pale Mimosa",
     "category": "Pastel",
     "primary": "#F2E8B8",
@@ -2753,16 +2760,6 @@
     "background": "#0A0A0A",
     "surface": "#1E1E1E",
     "text": "#EFEFEF",
-    "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
-  },
-  {
-    "name": "Concrete",
-    "category": "Monochrome",
-    "primary": "#8A8A8A",
-    "accent": "#3A3A3A",
-    "background": "#F0F0EF",
-    "surface": "#FFFFFF",
-    "text": "#222222",
     "_meta": "A3 requester gave names; prior-session hex derivation used as supplied in Appendix A."
   },
   {
