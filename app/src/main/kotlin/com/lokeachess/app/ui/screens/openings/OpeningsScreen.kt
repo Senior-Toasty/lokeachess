@@ -86,7 +86,7 @@ fun OpeningsScreen(
                     contentDescription = "Back",
                     onClick = onBack,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    size = 48,
+                    size = 56,
                 )
                 Text(
                     text = "Openings",

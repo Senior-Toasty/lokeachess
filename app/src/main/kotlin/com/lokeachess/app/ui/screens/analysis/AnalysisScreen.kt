@@ -562,7 +562,7 @@ private fun AnalysisToggle(
         shape = PillShape,
         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.height(40.dp),
+        modifier = modifier.height(56.dp),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
@@ -620,7 +620,7 @@ private fun PlaybackControls(
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
                 .weight(1f)
-                .height(44.dp),
+                .height(56.dp),
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -665,7 +665,7 @@ private fun PlaybackButton(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
         },
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(56.dp),
     ) {
         Icon(
             imageVector = icon,

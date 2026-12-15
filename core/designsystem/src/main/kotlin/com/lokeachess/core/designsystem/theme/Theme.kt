@@ -1,6 +1,7 @@
 package com.lokeachess.core.designsystem.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -129,6 +130,7 @@ fun LokeachessTheme(
             LocalLokeTheme provides lokeTheme,
             LocalLokeTints provides lokeTheme.tints,
             LocalBoardColors provides (boardColors ?: lokeTheme.boardColors),
+            LocalMinimumInteractiveComponentSize provides LokeTouchTargets.MinHeight,
         ) {
             MaterialTheme(
                 colorScheme = lokeTheme.colorScheme,
@@ -163,6 +165,7 @@ fun LokeachessTheme(
         LocalLokeTheme provides null,
         LocalLokeTints provides tints,
         LocalBoardColors provides resolvedBoard,
+        LocalMinimumInteractiveComponentSize provides LokeTouchTargets.MinHeight,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

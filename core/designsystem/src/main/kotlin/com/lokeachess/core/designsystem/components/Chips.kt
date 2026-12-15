@@ -2,7 +2,9 @@ package com.lokeachess.core.designsystem.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.lokeachess.core.designsystem.theme.LokeTouchTargets
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.PillShape
 
@@ -42,13 +45,15 @@ fun LokePillChip(
     }
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier
+            .heightIn(min = LokeTouchTargets.MinHeight)
+            .widthIn(min = LokeTouchTargets.MinWidth),
         shape = PillShape,
         color = container,
         contentColor = content,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

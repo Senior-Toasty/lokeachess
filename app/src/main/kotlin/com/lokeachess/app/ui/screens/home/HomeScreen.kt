@@ -499,7 +499,7 @@ private fun ShortcutTile(
         onClick = onClick,
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.heightIn(min = 52.dp),
+        modifier = modifier.heightIn(min = 56.dp),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),

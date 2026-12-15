@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.lokeachess.core.designsystem.theme.LokeTouchTargets
 import com.lokeachess.core.designsystem.theme.PillShape
 
 data class LokeNavItem(
@@ -56,6 +59,8 @@ fun LokeFloatingNavBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = LokeTouchTargets.MinHeight)
+                        .widthIn(min = LokeTouchTargets.MinWidth)
                         .selectable(
                             selected = selected,
                             onClick = { onSelect(index) },

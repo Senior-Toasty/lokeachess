@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.lokeachess.core.designsystem.theme.LokeTouchTargets
 import com.lokeachess.core.designsystem.theme.PillShape
 
 @Composable
@@ -32,7 +33,7 @@ fun LokePrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 52.dp),
+        modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
         colors = ButtonDefaults.buttonColors(
@@ -64,7 +65,7 @@ fun LokeTonalButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
         colors = ButtonDefaults.buttonColors(
@@ -94,12 +95,12 @@ fun LokeIconButton(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    size: Int = 40,
+    size: Int = 56,
     enabled: Boolean = true,
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.size(size.dp),
+        modifier = modifier.size(size.coerceAtLeast(56).dp),
         enabled = enabled,
         shape = CircleShape,
         color = containerColor,
@@ -131,7 +132,7 @@ fun LokeActionPill(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 44.dp),
+        modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
         color = containerColor,

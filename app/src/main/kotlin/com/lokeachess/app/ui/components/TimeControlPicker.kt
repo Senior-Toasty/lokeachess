@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -140,7 +141,9 @@ fun TimeControlPicker(
                         baseMinutes = ((value / 0.25f).roundToInt() * 0.25f).coerceIn(0.25f, 180f)
                     },
                     valueRange = 0.25f..180f,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
                 )
                 Text(
                     text = "Increment · ${incrementSeconds.roundToInt()} s",
@@ -152,7 +155,9 @@ fun TimeControlPicker(
                     onValueChange = { incrementSeconds = it.roundToInt().toFloat() },
                     valueRange = 0f..180f,
                     steps = 179,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
                 )
             }
             LokePrimaryButton(

@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.lokeachess.core.designsystem.theme.LokeTouchTargets
 import com.lokeachess.core.designsystem.theme.PillShape
 
 /**
@@ -60,24 +63,31 @@ fun LokeSwitch(
     )
     Box(
         modifier = modifier
-            .size(width = 44.dp, height = 24.dp)
-            .clip(PillShape)
-            .background(trackColor)
+            .heightIn(min = LokeTouchTargets.MinHeight)
+            .widthIn(min = LokeTouchTargets.MinWidth)
             .toggleable(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
             ),
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
-                .padding(top = 2.dp)
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(thumbColor),
-        )
+                .size(width = 44.dp, height = 24.dp)
+                .clip(PillShape)
+                .background(trackColor),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .padding(top = 2.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(thumbColor),
+            )
+        }
     }
 }
 
@@ -90,7 +100,9 @@ fun LokeToggleRow(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = LokeTouchTargets.MinHeight),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -129,6 +141,9 @@ fun LokeSegmentedPills(
                 Surface(
                     onClick = { onSelect(index) },
                     shape = PillShape,
+                    modifier = Modifier
+                        .heightIn(min = LokeTouchTargets.MinHeight)
+                        .widthIn(min = LokeTouchTargets.MinWidth),
                     color = if (selected) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -145,7 +160,7 @@ fun LokeSegmentedPills(
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     )
                 }
             }
