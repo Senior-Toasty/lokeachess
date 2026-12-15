@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -234,12 +235,13 @@ private fun ControlPill(
                 onClick = onOpenTimePicker,
                 shape = PillShape,
                 color = LocalLokeTints.current.washButter,
+                modifier = Modifier.heightIn(min = 56.dp),
             ) {
                 Text(
                     text = state.timeControlLabel,
                     style = LokeType.MonoSmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
                 )
             }
             LokeIconButton(

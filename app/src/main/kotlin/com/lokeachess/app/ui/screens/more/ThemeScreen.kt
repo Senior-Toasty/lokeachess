@@ -127,12 +127,13 @@ fun ThemeScreen(
                         onClick = onReset,
                         shape = PillShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.heightIn(min = 56.dp),
                     ) {
                         Text(
                             text = "Reset",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
                         )
                     }
                 }
@@ -187,7 +188,10 @@ fun ThemeScreen(
                     },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.size(56.dp),
+                            ) {
                                 Icon(imageVector = Icons.Filled.Close, contentDescription = "Clear search")
                             }
                         }

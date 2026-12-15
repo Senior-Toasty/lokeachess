@@ -90,6 +90,9 @@ fun PocketRow(
                     shape = PillShape,
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest,
                     contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .widthIn(min = 48.dp),
                 ) { content() }
             } else {
                 content()
