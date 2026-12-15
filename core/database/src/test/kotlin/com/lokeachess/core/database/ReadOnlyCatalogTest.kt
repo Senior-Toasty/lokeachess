@@ -187,7 +187,7 @@ class ReadOnlyCatalogTest {
 
             val mate = catalog.findPuzzles(theme = "mateIn1").getOrThrow()
             assertEquals(listOf("1"), mate.map { it.puzzleId })
-            assertEquals(listOf("mateIn1", "endgame"), mate.single().themes.sorted())
+            assertEquals(listOf("endgame", "mateIn1"), mate.single().themes.sorted())
 
             val random = catalog.getRandomPuzzle(theme = "endgame").getOrThrow()
             assertEquals("1", random?.puzzleId)
