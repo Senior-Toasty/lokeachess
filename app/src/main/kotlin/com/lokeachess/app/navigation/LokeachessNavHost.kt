@@ -174,7 +174,16 @@ fun LokeachessNavHost(
                     onCancelPromotion = vm::cancelPromotion,
                     onHint = vm::requestHint,
                     onNextPuzzle = vm::loadNext,
-                    onDailyPuzzle = vm::loadDaily,
+                    onOpenThemes = vm::openThemes,
+                    onOpenDashboard = vm::openDashboard,
+                    onOpenHistory = vm::openHistory,
+                    onStartDaily = vm::startDaily,
+                    onStartHealthyMix = vm::startHealthyMix,
+                    onStartStreak = vm::startStreak,
+                    onStartStorm = vm::startStorm,
+                    onStartTheme = vm::startTheme,
+                    onBackToMenu = vm::backToMenu,
+                    onRetry = vm::loadMenu,
                 )
             }
 

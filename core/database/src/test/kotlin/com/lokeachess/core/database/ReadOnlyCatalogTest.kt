@@ -160,4 +160,43 @@ class ReadOnlyCatalogTest {
             catalog.close()
         }
     }
+    @Test
+    fun puzzleCatalogReadsThemesFromJoinTables() = runTest {
+        val puzzleDb = createTempDbFile("puzzles_join")
+        SQLiteDatabase.openOrCreateDatabase(puzzleDb, null).use { db ->
+            db.execSQL("CREATE TABLE puzzles (id INTEGER PRIMARY KEY, fen TEXT NOT NULL, moves TEXT NOT NULL, rating INTEGER, popularity INTEGER)")
+            db.execSQL("CREATE TABLE themes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)")
+            db.execSQL("CREATE TABLE puzzle_themes (puzzle_id INTEGER NOT NULL, theme_id INTEGER NOT NULL, PRIMARY KEY (puzzle_id, theme_id))")
+            db.execSQL("INSERT INTO puzzles VALUES (1, '8/8/8/8/8/8/4K3/4k2R w - - 0 1', 'h1h8', 1200, 90)")
+            db.execSQL("INSERT INTO puzzles VALUES (2, '4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1', 'e2e7', 1650, 85)")
+            db.execSQL("INSERT INTO themes VALUES (1, 'mateIn1')")
+            db.execSQL("INSERT INTO themes VALUES (2, 'pin')")
+            db.execSQL("INSERT INTO themes VALUES (3, 'endgame')")
+            db.execSQL("INSERT INTO puzzle_themes VALUES (1, 1)")
+            db.execSQL("INSERT INTO puzzle_themes VALUES (1, 3)")
+            db.execSQL("INSERT INTO puzzle_themes VALUES (2, 2)")
+        }
+
+        val catalog = SqlitePuzzleCatalog(puzzleDb)
+        try {
+            assertEquals(listOf("endgame", "mateIn1", "pin"), catalog.listThemes().getOrThrow())
+
+            val pinned = catalog.findPuzzles(theme = "pin").getOrThrow()
+            assertEquals(listOf("2"), pinned.map { it.puzzleId })
+            assertEquals(listOf("pin"), pinned.single().themes)
+
+            val mate = catalog.findPuzzles(theme = "mateIn1").getOrThrow()
+            assertEquals(listOf("1"), mate.map { it.puzzleId })
+            assertEquals(listOf("mateIn1", "endgame"), mate.single().themes.sorted())
+
+            val random = catalog.getRandomPuzzle(theme = "endgame").getOrThrow()
+            assertEquals("1", random?.puzzleId)
+            assertEquals(listOf("endgame", "mateIn1"), random!!.themes.sorted())
+        } finally {
+            catalog.close()
+        }
+    }
+
+
+
 }

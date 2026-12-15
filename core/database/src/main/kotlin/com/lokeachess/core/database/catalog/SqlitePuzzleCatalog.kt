@@ -28,6 +28,8 @@ class SqlitePuzzleCatalog private constructor(
         val popularityColumn: String?,
         val themesColumn: String?,
         val openingTagsColumn: String?,
+        val themesJoinTable: String? = null,
+        val themeNamesTable: String? = null,
     ) {
         val quotedTable: String get() = ReadOnlyAssetDatabaseOpener.quoteIdentifier(tableName)
         val quotedId: String get() = ReadOnlyAssetDatabaseOpener.quoteIdentifier(idColumn)
@@ -37,6 +39,8 @@ class SqlitePuzzleCatalog private constructor(
         val quotedPopularity: String? get() = popularityColumn?.let(ReadOnlyAssetDatabaseOpener::quoteIdentifier)
         val quotedThemes: String? get() = themesColumn?.let(ReadOnlyAssetDatabaseOpener::quoteIdentifier)
         val quotedOpeningTags: String? get() = openingTagsColumn?.let(ReadOnlyAssetDatabaseOpener::quoteIdentifier)
+        val quotedThemesJoin: String? get() = themesJoinTable?.let(ReadOnlyAssetDatabaseOpener::quoteIdentifier)
+        val quotedThemeNames: String? get() = themeNamesTable?.let(ReadOnlyAssetDatabaseOpener::quoteIdentifier)
     }
 
     @Volatile
@@ -73,8 +77,8 @@ class SqlitePuzzleCatalog private constructor(
         }
         return opener.withReadableDatabase { db ->
             val schema = inspectSchema(db)
-            val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable} " +
-                "WHERE ${schema.quotedId} = ? LIMIT 1"
+            val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable} p " +
+                "WHERE p.${schema.quotedId} = ? LIMIT 1"
             db.rawQuery(sql, arrayOf(trimmedId)).use { cursor ->
                 readEntries(cursor, schema).firstOrNull()
             }
@@ -104,8 +108,8 @@ class SqlitePuzzleCatalog private constructor(
             args += safeLimit.toString()
             args += safeOffset.toString()
 
-            val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable}$whereSql " +
-                "ORDER BY $orderCol ASC, ${schema.quotedId} ASC LIMIT ? OFFSET ?"
+            val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable} p$whereSql " +
+                "ORDER BY $orderCol ASC, p.${schema.quotedId} ASC LIMIT ? OFFSET ?"
             db.rawQuery(sql, args.toTypedArray()).use { cursor ->
                 readEntries(cursor, schema)
             }
@@ -126,7 +130,7 @@ class SqlitePuzzleCatalog private constructor(
             theme = theme,
             args = args,
         )
-        val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable}$whereSql " +
+        val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable} p$whereSql " +
             "ORDER BY RANDOM() LIMIT 1"
         db.rawQuery(sql, args.toTypedArray()).use { cursor ->
             readEntries(cursor, schema).firstOrNull()
@@ -135,6 +139,22 @@ class SqlitePuzzleCatalog private constructor(
 
     override suspend fun listThemes(): Result<List<String>> = opener.withReadableDatabase { db ->
         val schema = inspectSchema(db)
+        val joinTable = schema.quotedThemesJoin
+        val namesTable = schema.quotedThemeNames
+        if (joinTable != null && namesTable != null) {
+            val themeSet = sortedSetOf<String>()
+            db.rawQuery(
+                "SELECT DISTINCT t.name FROM $namesTable t " +
+                    "JOIN $joinTable pt ON pt.theme_id = t.id ORDER BY t.name LIMIT 5000",
+                emptyArray(),
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = if (!cursor.isNull(0)) cursor.getString(0) else ""
+                    if (name.isNotBlank()) themeSet += name
+                }
+            }
+            return@withReadableDatabase themeSet.toList()
+        }
         val themesCol = schema.quotedThemes ?: return@withReadableDatabase emptyList()
         val themeSet = sortedSetOf<String>()
         db.rawQuery(
@@ -200,6 +220,8 @@ class SqlitePuzzleCatalog private constructor(
         val movesCol = pick("moves", "uci", "moves_uci", "solution")
             ?: throw IllegalStateException("Puzzle table '$targetTable' is missing a moves column")
 
+        val themesJoin = tables.firstOrNull { it.equals("puzzle_themes", ignoreCase = true) }
+        val themeNames = tables.firstOrNull { it.equals("themes", ignoreCase = true) }
         val schema = PuzzleSchema(
             tableName = targetTable,
             idColumn = idCol,
@@ -209,6 +231,8 @@ class SqlitePuzzleCatalog private constructor(
             popularityColumn = pick("popularity"),
             themesColumn = pick("themes", "theme"),
             openingTagsColumn = pick("opening_tags", "openingtags", "opening", "eco"),
+            themesJoinTable = themesJoin,
+            themeNamesTable = themeNames,
         )
         resolvedSchema = schema
         return schema
@@ -220,8 +244,20 @@ class SqlitePuzzleCatalog private constructor(
         append(schema.quotedMoves).append(" AS moves, ")
         append(schema.quotedRating ?: "NULL").append(" AS rating, ")
         append(schema.quotedPopularity ?: "NULL").append(" AS popularity, ")
-        append(schema.quotedThemes ?: "NULL").append(" AS themes, ")
+        append(themesSelectSql(schema)).append(" AS themes, ")
         append(schema.quotedOpeningTags ?: "NULL").append(" AS opening_tags")
+    }
+
+    private fun themesSelectSql(schema: PuzzleSchema): String {
+        val joinTable = schema.quotedThemesJoin
+        val namesTable = schema.quotedThemeNames
+        return if (joinTable != null && namesTable != null) {
+            "(SELECT GROUP_CONCAT(t.name, ',') FROM $joinTable pt " +
+                "JOIN $namesTable t ON t.id = pt.theme_id " +
+                "WHERE pt.puzzle_id = p.${schema.quotedId})"
+        } else {
+            schema.quotedThemes ?: "NULL"
+        }
     }
 
     private fun buildWhereClause(
@@ -245,15 +281,24 @@ class SqlitePuzzleCatalog private constructor(
         }
         val normalizedTheme = theme?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val themesCol = schema.quotedThemes
+        val joinTable = schema.quotedThemesJoin
+        val namesTable = schema.quotedThemeNames
         if (normalizedTheme != null) {
-            if (themesCol == null) {
-                clauses += "1 = 0"
-            } else {
-                val escaped = ReadOnlyAssetDatabaseOpener.escapeLikePattern(normalizedTheme)
-                clauses += "((' ' || LOWER($themesCol) || ' ') LIKE ? ESCAPE '\\' " +
-                    "OR (',' || LOWER($themesCol) || ',') LIKE ? ESCAPE '\\')"
-                args += "% $escaped %"
-                args += "%,$escaped,%"
+            when {
+                themesCol != null -> {
+                    val escaped = ReadOnlyAssetDatabaseOpener.escapeLikePattern(normalizedTheme)
+                    clauses += "((' ' || LOWER($themesCol) || ' ') LIKE ? ESCAPE '\\' " +
+                        "OR (',' || LOWER($themesCol) || ',') LIKE ? ESCAPE '\\')"
+                    args += "% $escaped %"
+                    args += "%,$escaped,%"
+                }
+                joinTable != null && namesTable != null -> {
+                    clauses += "EXISTS (SELECT 1 FROM $joinTable pt JOIN $namesTable t " +
+                        "ON t.id = pt.theme_id WHERE pt.puzzle_id = p.${schema.quotedId} " +
+                        "AND LOWER(t.name) = ?)"
+                    args += normalizedTheme
+                }
+                else -> clauses += "1 = 0"
             }
         }
         return if (clauses.isEmpty()) "" else " WHERE " + clauses.joinToString(" AND ")

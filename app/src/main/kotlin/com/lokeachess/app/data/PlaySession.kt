@@ -8,6 +8,10 @@ import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.stockfish.DifficultyLevel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Calendar
@@ -197,37 +201,91 @@ internal fun legacyDifficultyLevel(botId: String?): DifficultyLevel? =
 data class PuzzleProgress(
     val streak: Int = 0,
     val solved: Int = 0,
+    val attempts: Int = 0,
+    val bestStorm: Int = 0,
+)
+
+@Serializable
+data class PuzzleAttempt(
+    val puzzleId: String,
+    val theme: String? = null,
+    val solved: Boolean,
+    val timestamp: Long,
 )
 
 class PuzzleProgressStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
     private val _progress = MutableStateFlow(
         PuzzleProgress(
             streak = prefs.getInt(KEY_STREAK, 0),
             solved = prefs.getInt(KEY_SOLVED, 0),
+            attempts = prefs.getInt(KEY_ATTEMPTS, 0),
+            bestStorm = prefs.getInt(KEY_BEST_STORM, 0),
         ),
     )
     val progress: StateFlow<PuzzleProgress> = _progress.asStateFlow()
+    private val _history = MutableStateFlow(readHistory())
+    val history: StateFlow<List<PuzzleAttempt>> = _history.asStateFlow()
 
-    fun recordSolved() {
-        val next = PuzzleProgress(
-            streak = _progress.value.streak + 1,
-            solved = _progress.value.solved + 1,
+    fun recordSolved(
+        puzzleId: String? = null,
+        theme: String? = null,
+        stormScore: Int? = null,
+    ) {
+        val current = _progress.value
+        val next = current.copy(
+            streak = current.streak + 1,
+            solved = current.solved + 1,
+            attempts = current.attempts + 1,
+            bestStorm = maxOf(current.bestStorm, stormScore ?: current.bestStorm),
         )
-        prefs.edit().putInt(KEY_STREAK, next.streak).putInt(KEY_SOLVED, next.solved).apply()
+        prefs.edit()
+            .putInt(KEY_STREAK, next.streak)
+            .putInt(KEY_SOLVED, next.solved)
+            .putInt(KEY_ATTEMPTS, next.attempts)
+            .putInt(KEY_BEST_STORM, next.bestStorm)
+            .apply()
         _progress.value = next
+        appendHistory(puzzleId, theme, solved = true)
     }
 
-    fun recordMissed() {
-        val next = _progress.value.copy(streak = 0)
-        prefs.edit().putInt(KEY_STREAK, next.streak).apply()
+    fun recordMissed(puzzleId: String? = null, theme: String? = null) {
+        val current = _progress.value
+        val next = current.copy(streak = 0, attempts = current.attempts + 1)
+        prefs.edit().putInt(KEY_STREAK, next.streak).putInt(KEY_ATTEMPTS, next.attempts).apply()
         _progress.value = next
+        appendHistory(puzzleId, theme, solved = false)
+    }
+
+    private fun appendHistory(puzzleId: String?, theme: String?, solved: Boolean) {
+        if (puzzleId.isNullOrBlank()) return
+        val entry = PuzzleAttempt(
+            puzzleId = puzzleId,
+            theme = theme,
+            solved = solved,
+            timestamp = System.currentTimeMillis(),
+        )
+        val next = (listOf(entry) + _history.value).take(MAX_HISTORY)
+        _history.value = next
+        prefs.edit().putString(KEY_HISTORY, json.encodeToString(next)).apply()
+    }
+
+    private fun readHistory(): List<PuzzleAttempt> {
+        val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString<List<PuzzleAttempt>>(raw)
+        }.getOrDefault(emptyList())
     }
 
     private companion object {
         const val PREFS_NAME = "lokeachess_puzzles"
         const val KEY_STREAK = "streak"
         const val KEY_SOLVED = "solved"
+        const val KEY_ATTEMPTS = "attempts"
+        const val KEY_BEST_STORM = "best_storm"
+        const val KEY_HISTORY = "history"
+        const val MAX_HISTORY = 100
     }
 }
 
