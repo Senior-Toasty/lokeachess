@@ -133,6 +133,19 @@ impl CustomPosition {
         if !self.duck_placement_required {
             return Vec::new();
         }
+        let mover = self.turn;
+        self.legal_duck_moves_unfiltered()
+            .into_iter()
+            .filter(|to| {
+                let mut next = self.clone();
+                next.duck = Some(*to);
+                next.duck_placement_required = false;
+                !next.is_king_attacked(mover)
+            })
+            .collect()
+    }
+
+    fn legal_duck_moves_unfiltered(&self) -> Vec<Square> {
         let mut squares = Vec::new();
         for sq in !self.occupied() {
             if Some(sq) != self.duck {
@@ -169,8 +182,11 @@ impl CustomPosition {
                         GameOutcome::Ongoing
                     }
                 } else if self.piece_moves().is_empty() {
-                    GameOutcome::VariantWin {
-                        winner: ChessColor::from_shakmaty(self.turn).opposite(),
+                    let winner = ChessColor::from_shakmaty(self.turn).opposite();
+                    if self.is_duck_variant() && self.is_king_attacked(self.turn) {
+                        GameOutcome::Checkmate { winner }
+                    } else {
+                        GameOutcome::VariantWin { winner }
                     }
                 } else {
                     GameOutcome::Ongoing
@@ -179,7 +195,44 @@ impl CustomPosition {
         }
     }
 
+    fn duck_turn_is_legal(&self, mv: &Move) -> bool {
+        let next = match self.apply_piece_move_unchecked(mv) {
+            Ok(next) => next,
+            Err(_) => return false,
+        };
+        !next.legal_duck_moves().is_empty()
+    }
+
+    fn is_king_attacked(&self, color: Color) -> bool {
+        self.king_square(color)
+            .is_some_and(|king| self.is_square_attacked(king, color.other()))
+    }
+
+    fn is_square_attacked(&self, square: Square, by: Color) -> bool {
+        let occupied = self.occupied();
+        self.board.by_color(by).into_iter().any(|from| {
+            let piece = self
+                .board
+                .piece_at(from)
+                .expect("bitboard iteration only yields occupied squares");
+            let targets = if piece.role == Role::Pawn {
+                attacks::pawn_attacks(by, from)
+            } else {
+                attacks::attacks(from, piece, occupied)
+            };
+            targets.contains(square)
+        })
+    }
+
     fn piece_moves(&self) -> Vec<Move> {
+        let mut moves = self.piece_moves_unfiltered();
+        if self.is_duck_variant() {
+            moves.retain(|mv| self.duck_turn_is_legal(mv));
+        }
+        moves
+    }
+
+    fn piece_moves_unfiltered(&self) -> Vec<Move> {
         let mut moves = Vec::new();
         let us = self.turn;
         let occupied = self.occupied();
@@ -317,20 +370,30 @@ impl CustomPosition {
         } else {
             (Square::H8, Square::A8)
         };
-        let (king_path, queen_path) = if us == Color::White {
+        let (king_path, queen_path, queen_travel) = if us == Color::White {
             (
                 [Square::F1, Square::G1],
                 [Square::B1, Square::C1, Square::D1],
+                [Square::D1, Square::C1],
             )
         } else {
             (
                 [Square::F8, Square::G8],
                 [Square::B8, Square::C8, Square::D8],
+                [Square::D8, Square::C8],
             )
+        };
+        let king_safe = |path: &[Square]| {
+            !self.is_duck_variant()
+                || (!self.is_king_attacked(us)
+                    && !path
+                        .iter()
+                        .any(|sq| self.is_square_attacked(*sq, us.other())))
         };
         if self.castling_rights.contains(king_rook)
             && self.rook_present(king_rook, us)
             && king_path.iter().all(|sq| !occupied.contains(*sq))
+            && king_safe(&king_path)
         {
             moves.push(Move::Castle {
                 king,
@@ -340,6 +403,7 @@ impl CustomPosition {
         if self.castling_rights.contains(queen_rook)
             && self.rook_present(queen_rook, us)
             && queen_path.iter().all(|sq| !occupied.contains(*sq))
+            && king_safe(&queen_travel)
         {
             moves.push(Move::Castle {
                 king,
@@ -370,7 +434,10 @@ impl CustomPosition {
                 detail: format!("Illegal move '{}'", move_uci(mv)),
             });
         }
+        self.apply_piece_move_unchecked(mv)
+    }
 
+    fn apply_piece_move_unchecked(&self, mv: &Move) -> Result<Self, LokeachessCoreError> {
         let mover = self.turn;
         let mut next = self.clone();
         let mut captured_king = false;
@@ -506,7 +573,7 @@ impl CustomPosition {
             next.duck_placement_required = true;
         } else {
             next.turn = mover.other();
-            if mover == Color::Black {
+            if mover == Color::Black && !self.is_duck_variant() {
                 next.fullmoves = NonZeroU32::new(self.fullmoves.get().saturating_add(1))
                     .unwrap_or(self.fullmoves);
             }
@@ -657,6 +724,11 @@ pub(crate) fn parse_custom_fen(
                 file_idx += digit;
                 empty += digit;
             } else if ch == '*' {
+                if file_idx >= 8 {
+                    return Err(LokeachessCoreError::InvalidFen {
+                        detail: format!("Duck marker overflows rank '{rank_field}' in FEN."),
+                    });
+                }
                 if variant != ChessVariant::DuckChess {
                     return Err(LokeachessCoreError::InvalidFen {
                         detail: "The '*' duck marker is only valid in Duck Chess.".to_string(),
@@ -849,9 +921,9 @@ pub(crate) fn apply_custom_move(
         moved_side,
         captured_piece,
         promotion,
-        is_check: false,
-        is_checkmate: false,
-        is_stalemate: false,
+        is_check: snapshot_after.is_check,
+        is_checkmate: snapshot_after.is_checkmate,
+        is_stalemate: snapshot_after.is_stalemate,
         is_castling,
         is_en_passant,
         is_drop: false,
@@ -882,9 +954,9 @@ pub(crate) fn apply_custom_duck_move(
         moved_side,
         captured_piece: None,
         promotion: None,
-        is_check: false,
-        is_checkmate: false,
-        is_stalemate: false,
+        is_check: snapshot_after.is_check,
+        is_checkmate: snapshot_after.is_checkmate,
+        is_stalemate: snapshot_after.is_stalemate,
         is_castling: false,
         is_en_passant: false,
         is_drop: false,
@@ -922,6 +994,13 @@ pub(crate) fn build_snapshot(pos: &CustomPosition, repetition_count_current: u32
         });
     }
 
+    let is_check = pos.is_duck_variant() && pos.is_king_attacked(pos.turn);
+    let is_checkmate = pos.is_duck_variant()
+        && !pos.duck_placement_required
+        && matches!(effective_outcome, GameOutcome::Checkmate { .. });
+    let is_stalemate = pos.is_duck_variant()
+        && !pos.duck_placement_required
+        && matches!(effective_outcome, GameOutcome::VariantWin { .. });
     let legal_moves = if matches!(effective_outcome, GameOutcome::Ongoing) {
         if pos.duck_placement_required {
             pos.legal_duck_moves()
@@ -942,9 +1021,9 @@ pub(crate) fn build_snapshot(pos: &CustomPosition, repetition_count_current: u32
         fen,
         variant: pos.variant,
         turn,
-        is_check: false,
-        is_checkmate: false,
-        is_stalemate: false,
+        is_check,
+        is_checkmate,
+        is_stalemate,
         is_insufficient_material: false,
         can_claim_threefold_repetition,
         is_fivefold_repetition,
@@ -1108,8 +1187,12 @@ fn resolve_piece_move(pos: &CustomPosition, uci: &str) -> Result<Move, Lokeaches
             detail: format!("Invalid UCI move '{trimmed}'"),
         });
     }
-    let from = parse_square(&trimmed[..2])?;
-    let to = parse_square(&trimmed[2..4])?;
+    let from = parse_square(trimmed.get(..2).ok_or_else(|| LokeachessCoreError::IllegalMove {
+        detail: format!("Invalid UCI move '{trimmed}'"),
+    })?)?;
+    let to = parse_square(trimmed.get(2..4).ok_or_else(|| LokeachessCoreError::IllegalMove {
+        detail: format!("Invalid UCI move '{trimmed}'"),
+    })?)?;
     let promotion = if trimmed.len() > 4 {
         Role::from_char(trimmed.chars().nth(4).unwrap_or('q')).map(PieceRole::from_shakmaty)
     } else {
@@ -1152,7 +1235,7 @@ pub(crate) fn parse_custom_pgn_game(
     variant: ChessVariant,
     pgn: &str,
 ) -> Result<ParsedPgnGame, LokeachessCoreError> {
-    let trimmed = pgn.trim();
+    let trimmed = pgn.trim_start_matches('\u{feff}').trim();
     if trimmed.is_empty() {
         return Err(LokeachessCoreError::InvalidPgn {
             detail: "PGN text must not be empty.".to_string(),
@@ -1206,14 +1289,16 @@ pub(crate) fn parse_custom_pgn_game(
         if token.starts_with(|c: char| c.is_ascii_digit()) && token.contains('.') {
             token = token.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
         }
-        if token == "0-0" {
+        let castling = token.trim_end_matches('+').trim_end_matches('#');
+        if castling == "0-0" {
             token = "O-O";
-        } else if token == "0-0-0" {
+        } else if castling == "0-0-0" {
             token = "O-O-O";
         }
         if token.is_empty()
             || matches!(token, "1-0" | "0-1" | "1/2-1/2" | "*")
             || token.starts_with('$')
+            || token.chars().all(|c| c == '.')
             || is_move_number(token)
         {
             continue;
@@ -1464,6 +1549,103 @@ mod tests {
         assert!(pgn.contains("[Variant \"Fog of War\"]"), "{pgn}");
         let parsed = parse_custom_pgn_game(ChessVariant::FogOfWar, &pgn).unwrap();
         assert_eq!(parsed.moves_uci, moves);
+    }
+
+    #[test]
+    fn duck_marker_cannot_overflow_a_rank() {
+        assert!(parse_custom_fen(
+            ChessVariant::DuckChess,
+            "4k3/8/8/8/8/8/8/8* w - - 0 1",
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn duck_king_cannot_move_into_knight_attack() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "4k3/8/8/8/8/4n3/8/4K3 w - - 0 1",
+        )
+        .unwrap();
+        let moves = pos.legal_moves();
+        assert!(!moves.iter().any(|mv| move_uci(mv) == "e1f1"));
+        assert!(moves.iter().any(|mv| move_uci(mv) == "e1f2"));
+    }
+
+    #[test]
+    fn duck_piece_move_that_cannot_answer_adjacent_check_is_rejected() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "4k3/8/8/8/8/8/4rP2/4K3 w - - 0 1",
+        )
+        .unwrap();
+        let moves = pos.legal_moves();
+        assert!(!moves.iter().any(|mv| move_uci(mv) == "f2f3"));
+        assert!(moves.iter().any(|mv| move_uci(mv) == "e1e2"));
+    }
+
+    #[test]
+    fn duck_castling_through_check_is_rejected() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "4kr2/8/8/8/8/8/8/4K2R w K - 0 1",
+        )
+        .unwrap();
+        assert!(!pos.legal_moves().iter().any(|mv| move_uci(mv) == "e1g1"));
+    }
+
+    #[test]
+    fn duck_placement_cannot_expose_its_own_king() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "k3r3/8/8/8/4*3/8/P7/4K3 w - - 0 1",
+        )
+        .unwrap();
+        let mv = pos
+            .legal_moves()
+            .into_iter()
+            .find(|mv| move_uci(mv) == "a2a3")
+            .expect("pawn move should be legal");
+        let next = pos.apply_piece_move(&mv).unwrap();
+        let duck_moves = next.legal_duck_moves();
+        assert!(duck_moves.contains(&Square::E3));
+        assert!(!duck_moves.contains(&Square::D4));
+    }
+
+    #[test]
+    fn duck_smothered_mate_is_checkmate() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "6rk/5Npp/8/8/8/8/8/4K3 b - - 0 1",
+        )
+        .unwrap();
+        assert!(pos.legal_moves().is_empty());
+        assert_eq!(
+            pos.outcome(),
+            GameOutcome::Checkmate {
+                winner: ChessColor::White
+            }
+        );
+    }
+
+    #[test]
+    fn duck_fullmove_number_advances_once_per_black_turn() {
+        let start = STANDARD_START_FEN;
+        let white = apply_custom_uci_move(ChessVariant::DuckChess, start, "e2e4").unwrap();
+        assert_eq!(white.position_after.fullmove_number, 1);
+        let white_duck =
+            apply_custom_uci_move(ChessVariant::DuckChess, &white.fen_after, "D@d5").unwrap();
+        assert_eq!(white_duck.position_after.fullmove_number, 1);
+        let black = apply_custom_uci_move(
+            ChessVariant::DuckChess,
+            &white_duck.fen_after,
+            "e7e5",
+        )
+        .unwrap();
+        assert_eq!(black.position_after.fullmove_number, 1);
+        let black_duck =
+            apply_custom_uci_move(ChessVariant::DuckChess, &black.fen_after, "D@e6").unwrap();
+        assert_eq!(black_duck.position_after.fullmove_number, 2);
     }
 
     #[test]
