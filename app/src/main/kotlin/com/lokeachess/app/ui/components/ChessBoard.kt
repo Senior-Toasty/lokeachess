@@ -85,6 +85,7 @@ fun ChessBoard(
     captureSquares: Set<String> = emptySet(),
     duckSquare: String? = null,
     visibleSquares: Set<String> = emptySet(),
+    fogOfWar: Boolean = false,
 ) {
     val orientation = if (flipped) "Black" else "White"
     var previousPieces by remember { mutableStateOf(pieces) }
@@ -136,10 +137,10 @@ fun ChessBoard(
                         val piece = BoardGeometry.pieceAt(pieces, square)
                         val isSelected = square == selectedSquare
                         val isDestination = square in legalDestinations
-                        val isLastMove = square in lastMoveSquares
-                        val isHint = square == hintSquare || square == hintTargetSquare
-                        val isCheck = square == checkSquare
-                        val isFogged = visibleSquares.isNotEmpty() && square !in visibleSquares
+                        val isFogged = fogOfWar && square !in visibleSquares
+                        val isLastMove = square in lastMoveSquares && !isFogged
+                        val isHint = (square == hintSquare || square == hintTargetSquare) && !isFogged
+                        val isCheck = square == checkSquare && !isFogged
                         val isDuck = square == duckSquare
 
                         val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare

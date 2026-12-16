@@ -96,8 +96,12 @@ class GameViewModel(
         viewModelScope.launch {
             engine.activeGame.collect { game ->
                 _state.update { current ->
+                    val gameChanged = game?.gameId != current.game?.gameId
                     val plyChanged = game?.currentPly != current.game?.currentPly
-                    val duckTargets = if (game?.position?.duckPlacementRequired == true) {
+                    val resetSelection = gameChanged || plyChanged
+                    val duckTargets = if (game?.status == GameStatus.ONGOING &&
+                        game.position.duckPlacementRequired
+                    ) {
                         engine.legalDuckMoves().map { it.toSquare }.toSet()
                     } else {
                         emptySet()
@@ -105,11 +109,11 @@ class GameViewModel(
                     current.copy(
                         game = game,
                         isLoading = false,
-                        selectedSquare = if (plyChanged) null else current.selectedSquare,
-                        selectedPocketRole = if (plyChanged) null else current.selectedPocketRole,
+                        selectedSquare = if (resetSelection) null else current.selectedSquare,
+                        selectedPocketRole = if (resetSelection) null else current.selectedPocketRole,
                         legalDestinations = when {
                             duckTargets.isNotEmpty() -> duckTargets
-                            plyChanged -> emptySet()
+                            resetSelection -> emptySet()
                             else -> current.legalDestinations
                         },
                     )
@@ -258,7 +262,9 @@ class GameViewModel(
         viewModelScope.launch {
             engine.importPgn(pgn, _state.value.session.clockConfig)
                 .onSuccess { imported ->
-                    if (imported.variant.isCustomRulesVariant) {
+                    if (imported.variant.isCustomRulesVariant ||
+                        _state.value.session.variant.isCustomRulesVariant
+                    ) {
                         sessionRepository.startOverTheBoardGame(
                             clockConfig = imported.clockConfig,
                             variant = imported.variant,

@@ -53,6 +53,18 @@ class BoardGeometryTest {
     }
 
     @Test
+    fun lastMoveSquaresHandleDropsAndDuckMoves() {
+        val drop = legalMove("", "e4").copy(uci = "P@e4", isDrop = true)
+        assertEquals(setOf("e4"), BoardGeometry.lastMoveSquares(drop))
+        val duck = legalMove("", "d5").copy(uci = "D@d5", isDuckMove = true)
+        assertEquals(setOf("d5"), BoardGeometry.lastMoveSquares(duck))
+        assertEquals(
+            setOf("e2", "e4"),
+            BoardGeometry.lastMoveSquares(legalMove("e2", "e4")),
+        )
+    }
+
+    @Test
     fun promotionOptionsAreDistinctForTarget() {
         val moves = listOf(
             legalMove("e7", "e8", ChessPieceRole.QUEEN),

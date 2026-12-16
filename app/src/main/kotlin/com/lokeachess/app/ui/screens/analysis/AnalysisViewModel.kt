@@ -388,6 +388,14 @@ class AnalysisViewModel(
         analysisJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null) }
+            val declaredVariant = Regex("""(?im)^\s*\[\s*Variant\s+"([^"]*)"\s*]""")
+                .find(pgn.trimStart('\uFEFF'))
+                ?.groupValues
+                ?.get(1)
+                ?.let(::variantFromPgn)
+            if (declaredVariant?.isCustomRulesVariant == true) {
+                return@launch fail("Engine analysis is not available for ${declaredVariant.displayName}.")
+            }
             val parsed = chessCore.parsePgn(pgn).getOrElse {
                 return@launch fail("That PGN could not be read: ${it.message}")
             }
@@ -396,6 +404,9 @@ class AnalysisViewModel(
                 ?.value
                 ?.let(::variantFromPgn)
                 ?: _state.value.variant
+            if (variant.isCustomRulesVariant) {
+                return@launch fail("Engine analysis is not available for ${variant.displayName}.")
+            }
             buildTree(
                 variant = variant,
                 startFen = parsed.initialFen,
@@ -610,12 +621,18 @@ class AnalysisViewModel(
             multiPv = 3,
         )
 
-    private fun variantFromPgn(value: String): ChessVariant =
-        ChessVariant.entries.firstOrNull {
-            it.displayName.equals(value.trim(), ignoreCase = true) ||
-                it.name.equals(value.trim().replace("-", "_"), ignoreCase = true) ||
-                it.uciVariant.equals(value.trim(), ignoreCase = true)
+    private fun variantFromPgn(value: String): ChessVariant {
+        val tag = value.trim()
+        when (tag.lowercase().replace('-', ' ')) {
+            "duck", "duck chess", "duckchess" -> return ChessVariant.DUCK_CHESS
+            "fog", "fog of war", "fogofwar" -> return ChessVariant.FOG_OF_WAR
+        }
+        return ChessVariant.entries.firstOrNull {
+            it.displayName.equals(tag, ignoreCase = true) ||
+                it.name.equals(tag.replace("-", "_"), ignoreCase = true) ||
+                it.uciVariant.equals(tag, ignoreCase = true)
         } ?: _state.value.variant
+    }
 
     private fun clearSelection() {
         _state.update { it.copy(selectedSquare = null, legalDestinations = emptySet()) }

@@ -61,7 +61,7 @@ object BoardGeometry {
 
     fun lastMoveSquares(lastMove: LegalMoveModel?): Set<String> = when {
         lastMove == null -> emptySet()
-        lastMove.isDuckMove -> setOf(lastMove.toSquare)
+        lastMove.isDuckMove || lastMove.isDrop -> setOf(lastMove.toSquare)
         else -> setOf(lastMove.fromSquare, lastMove.toSquare)
     }
 

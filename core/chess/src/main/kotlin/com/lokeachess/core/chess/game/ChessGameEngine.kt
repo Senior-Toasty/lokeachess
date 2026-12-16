@@ -328,7 +328,10 @@ class LocalChessGameEngine(
         }
 
         var targetPly = current.currentPly - 1
-        if (current.variant == ChessVariant.DUCK_CHESS && current.moves[targetPly].isDuckMove) {
+        if (current.variant == ChessVariant.DUCK_CHESS &&
+            targetPly > 0 &&
+            current.moves[targetPly].isDuckMove
+        ) {
             targetPly -= 1
         }
         val undoneMove = current.moves[targetPly]
@@ -1254,15 +1257,28 @@ class LocalChessGameEngine(
 }
 
 private fun detectPgnVariant(pgn: String): ChessVariant {
+    val normalized = pgn.trimStart('\uFEFF')
     val tag = Regex("""(?im)^\s*\[\s*Variant\s+"([^"]*)"\s*]""")
-        .find(pgn)
+        .find(normalized)
         ?.groupValues
         ?.get(1)
         ?.trim()
-        ?: return ChessVariant.STANDARD
+        ?: return if (Regex("""\bD@[a-h][1-8]""").containsMatchIn(normalized)) {
+            ChessVariant.DUCK_CHESS
+        } else {
+            ChessVariant.STANDARD
+        }
+    when (tag.lowercase().replace('-', ' ')) {
+        "duck", "duck chess", "duckchess" -> return ChessVariant.DUCK_CHESS
+        "fog", "fog of war", "fogofwar" -> return ChessVariant.FOG_OF_WAR
+    }
     return ChessVariant.entries.firstOrNull { variant ->
         variant.displayName.equals(tag, ignoreCase = true) ||
             variant.name.equals(tag.replace('-', '_'), ignoreCase = true) ||
             variant.uciVariant.equals(tag, ignoreCase = true)
-    } ?: ChessVariant.STANDARD
+    } ?: if (Regex("""\bD@[a-h][1-8]""").containsMatchIn(normalized)) {
+        ChessVariant.DUCK_CHESS
+    } else {
+        ChessVariant.STANDARD
+    }
 }
