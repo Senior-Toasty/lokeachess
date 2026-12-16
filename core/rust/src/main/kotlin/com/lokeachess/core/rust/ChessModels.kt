@@ -10,7 +10,9 @@ enum class ChessVariant {
     ATOMIC,
     HORDE,
     RACING_KINGS,
-    FROM_POSITION;
+    FROM_POSITION,
+    DUCK_CHESS,
+    FOG_OF_WAR;
 
     val displayName: String
         get() = when (this) {
@@ -24,6 +26,8 @@ enum class ChessVariant {
             HORDE -> "Horde"
             RACING_KINGS -> "Racing Kings"
             FROM_POSITION -> "From Position"
+            DUCK_CHESS -> "Duck Chess"
+            FOG_OF_WAR -> "Fog of War"
         }
 
     val uciVariant: String
@@ -36,9 +40,13 @@ enum class ChessVariant {
             ATOMIC -> "atomic"
             HORDE -> "horde"
             RACING_KINGS -> "racingkings"
+            DUCK_CHESS -> "duck"
+            FOG_OF_WAR -> "fogofwar"
         }
 
     val requiresCustomFen: Boolean get() = this == FROM_POSITION
+
+    val isCustomRulesVariant: Boolean get() = this == DUCK_CHESS || this == FOG_OF_WAR
 }
 
 enum class ChessSide {
@@ -87,6 +95,7 @@ data class LegalMoveModel(
     val isEnPassant: Boolean,
     val capturedRole: ChessPieceRole? = null,
     val isDrop: Boolean = false,
+    val isDuckMove: Boolean = false,
 )
 
 enum class ChessDrawReason {
@@ -132,6 +141,9 @@ data class ChessPositionSnapshot(
     val pieces: List<BoardPieceModel>,
     val legalMoves: List<LegalMoveModel>,
     val outcome: ChessOutcome,
+    val duckSquare: String? = null,
+    val duckPlacementRequired: Boolean = false,
+    val visibleSquares: List<String> = emptyList(),
 )
 
 data class AppliedMoveModel(
@@ -148,6 +160,7 @@ data class AppliedMoveModel(
     val isCastling: Boolean,
     val isEnPassant: Boolean,
     val isDrop: Boolean = false,
+    val isDuckMove: Boolean = false,
     val positionAfter: ChessPositionSnapshot,
 )
 

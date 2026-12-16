@@ -7,6 +7,10 @@ use shakmaty::uci::UciMove;
 use shakmaty::variant::{Variant, VariantPosition};
 use shakmaty::{CastlingMode, Chess, EnPassantMode, Move, Position, Role};
 
+use crate::chess::custom::{
+    apply_custom_move_squares, apply_custom_uci_move, build_snapshot as build_custom_snapshot,
+    parse_custom_fen, parse_custom_pgn_game, replay_custom_game_line,
+};
 use crate::chess::types::{
     parse_square_name, AppliedMoveResult, BoardPiece, ChessColor, ChessPiece, ChessVariant,
     DrawReason, GameOutcome, GameReplayResult, LegalMoveInfo, ParsedPgnGame, PgnHeader,
@@ -57,6 +61,7 @@ fn variant_engine_config(variant: ChessVariant) -> (Variant, CastlingMode) {
         ChessVariant::Atomic => Variant::Atomic,
         ChessVariant::Horde => Variant::Horde,
         ChessVariant::RacingKings => Variant::RacingKings,
+        ChessVariant::DuckChess | ChessVariant::FogOfWar => Variant::Chess,
     };
     let castling_mode = if variant == ChessVariant::Chess960 {
         CastlingMode::Chess960
@@ -112,6 +117,7 @@ fn build_legal_move_info(pos: &VariantPosition, mv: &Move) -> LegalMoveInfo {
         is_en_passant: mv.is_en_passant(),
         is_drop,
         captured_role,
+        is_duck_move: false,
     }
 }
 
@@ -234,6 +240,9 @@ pub(crate) fn build_snapshot(
         pieces,
         legal_moves,
         outcome,
+        duck_square: None,
+        duck_placement_required: false,
+        visible_squares: Vec::new(),
     }
 }
 
@@ -245,6 +254,10 @@ pub fn inspect_variant_position(
     variant: ChessVariant,
     fen: &str,
 ) -> Result<PositionSnapshot, LokeachessCoreError> {
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        let pos = parse_custom_fen(variant, fen)?;
+        return Ok(build_custom_snapshot(&pos, 1));
+    }
     let pos = parse_variant_fen(variant, fen)?;
     Ok(build_snapshot(&pos, variant, 1))
 }
@@ -307,6 +320,7 @@ fn apply_resolved_move(
         is_castling,
         is_en_passant,
         is_drop,
+        is_duck_move: false,
         position_after: snapshot_after,
     };
 
@@ -335,6 +349,15 @@ pub fn apply_variant_move_squares(
     to_square: &str,
     promotion: Option<PieceRole>,
 ) -> Result<AppliedMoveResult, LokeachessCoreError> {
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        return apply_custom_move_squares(
+            variant,
+            fen,
+            from_square,
+            to_square,
+            promotion,
+        );
+    }
     let pos = parse_variant_fen(variant, fen)?;
     if pos.is_game_over() {
         return Err(LokeachessCoreError::IllegalMove {
@@ -394,6 +417,9 @@ pub fn apply_variant_uci_move(
     fen: &str,
     uci: &str,
 ) -> Result<AppliedMoveResult, LokeachessCoreError> {
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        return apply_custom_uci_move(variant, fen, uci);
+    }
     let pos = parse_variant_fen(variant, fen)?;
     if pos.is_game_over() {
         return Err(LokeachessCoreError::IllegalMove {
@@ -419,6 +445,21 @@ pub fn replay_variant_game_line(
     initial_fen: Option<&str>,
     moves_uci: &[String],
 ) -> Result<GameReplayResult, LokeachessCoreError> {
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        let start_fen_str = initial_fen
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(STANDARD_START_FEN);
+        let start = parse_custom_fen(variant, start_fen_str)?;
+        let canonical_initial_fen = start.fen();
+        let (pos, applied_moves, last_rep_count) =
+            replay_custom_game_line(variant, Some(&canonical_initial_fen), moves_uci)?;
+        return Ok(GameReplayResult {
+            initial_fen: canonical_initial_fen,
+            current_position: build_custom_snapshot(&pos, last_rep_count),
+            applied_moves,
+        });
+    }
     let start_fen_str = initial_fen
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -467,6 +508,9 @@ pub fn variant_start_fen(
     }
     if variant == ChessVariant::Chess960 {
         return Ok(generate_chess960_start_fen(seed));
+    }
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        return Ok(STANDARD_START_FEN.to_string());
     }
     let (shakmaty_variant, _) = variant_engine_config(variant);
     Ok(position_to_fen(&VariantPosition::new(shakmaty_variant)))
@@ -710,6 +754,17 @@ impl Visitor for PgnGameCollector {
     }
 }
 
+pub fn parse_variant_pgn_game(
+    variant: ChessVariant,
+    pgn: &str,
+) -> Result<ParsedPgnGame, LokeachessCoreError> {
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        parse_custom_pgn_game(variant, pgn)
+    } else {
+        parse_pgn_game(pgn)
+    }
+}
+
 pub fn parse_pgn_game(pgn: &str) -> Result<ParsedPgnGame, LokeachessCoreError> {
     let trimmed = pgn.trim();
     if trimmed.is_empty() {
@@ -850,5 +905,112 @@ pub fn export_pgn_game(
     out.push_str(&movetext_tokens.join(" "));
     out.push('\n');
 
+    Ok(out)
+}
+
+pub fn export_variant_pgn_game(
+    variant: ChessVariant,
+    headers: &[PgnHeader],
+    initial_fen: Option<&str>,
+    moves_uci: &[String],
+    result_override: Option<&str>,
+) -> Result<String, LokeachessCoreError> {
+    if !matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        return export_pgn_game(headers, initial_fen, moves_uci, result_override);
+    }
+    let start_fen = initial_fen
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(STANDARD_START_FEN);
+    let start = parse_custom_fen(variant, start_fen)?;
+    let (final_pos, applied_moves, _) =
+        replay_custom_game_line(variant, Some(&start.fen()), moves_uci)?;
+    let final_snapshot = build_custom_snapshot(&final_pos, 1);
+    let result_tag = result_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| match &final_snapshot.outcome {
+            GameOutcome::Checkmate {
+                winner: ChessColor::White,
+            }
+            | GameOutcome::VariantWin {
+                winner: ChessColor::White,
+            } => "1-0".to_string(),
+            GameOutcome::Checkmate {
+                winner: ChessColor::Black,
+            }
+            | GameOutcome::VariantWin {
+                winner: ChessColor::Black,
+            } => "0-1".to_string(),
+            GameOutcome::Draw { .. } => "1/2-1/2".to_string(),
+            GameOutcome::Ongoing => "*".to_string(),
+        });
+    validate_pgn_result_tag(&result_tag)?;
+
+    let mut out = String::new();
+    let has_header = |k: &str| headers.iter().any(|h| h.key.eq_ignore_ascii_case(k));
+    if headers.is_empty() {
+        out.push_str("[Event \"Local Over-the-Board\"]\n");
+        out.push_str("[Site \"Lokeachess\"]\n");
+        out.push_str("[Date \"????.??.??\"]\n");
+        out.push_str("[Round \"-\"]\n");
+        out.push_str("[White \"White\"]\n");
+        out.push_str("[Black \"Black\"]\n");
+        out.push_str(&format!("[Variant \"{}\"]\n", variant.display_name()));
+        out.push_str(&format!("[Result \"{result_tag}\"]\n"));
+    } else {
+        for h in headers {
+            let valid_key = validate_pgn_header_key(&h.key)?;
+            if valid_key.eq_ignore_ascii_case("Result") {
+                continue;
+            }
+            let escaped = escape_pgn_header_value(valid_key, &h.value)?;
+            out.push_str(&format!("[{valid_key} \"{escaped}\"]\n"));
+        }
+        if !has_header("Variant") {
+            out.push_str(&format!("[Variant \"{}\"]\n", variant.display_name()));
+        }
+        out.push_str(&format!("[Result \"{result_tag}\"]\n"));
+    }
+    if start.fen() != STANDARD_START_FEN {
+        if !has_header("SetUp") {
+            out.push_str("[SetUp \"1\"]\n");
+        }
+        if !has_header("FEN") {
+            out.push_str(&format!("[FEN \"{}\"]\n", start.fen()));
+        }
+    }
+    out.push('\n');
+
+    let mut fullmove = start.fullmoves.get();
+    let mut white_turn = start.turn == shakmaty::Color::White;
+    let mut tokens = Vec::new();
+    for (idx, applied) in applied_moves.iter().enumerate() {
+        if applied.is_duck_move {
+            tokens.push(applied.san.clone());
+            if !white_turn {
+                fullmove += 1;
+            }
+            white_turn = !white_turn;
+            continue;
+        }
+        if white_turn {
+            tokens.push(format!("{fullmove}. {}", applied.san));
+        } else if idx == 0 {
+            tokens.push(format!("{fullmove}... {}", applied.san));
+        } else {
+            tokens.push(applied.san.clone());
+        }
+        if variant == ChessVariant::FogOfWar {
+            if !white_turn {
+                fullmove += 1;
+            }
+            white_turn = !white_turn;
+        }
+    }
+    tokens.push(result_tag);
+    out.push_str(&tokens.join(" "));
+    out.push('\n');
     Ok(out)
 }

@@ -477,6 +477,7 @@ fun AnalysisScreen(
                 onSelectVariant(variant)
             },
             onDismiss = { showVariantPicker = false },
+            variants = ChessVariant.entries.filter { !it.isCustomRulesVariant },
         )
     }
 

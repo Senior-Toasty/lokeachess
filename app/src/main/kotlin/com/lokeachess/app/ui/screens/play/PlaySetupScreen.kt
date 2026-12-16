@@ -99,8 +99,8 @@ fun PlaySetupScreen(
                     )
                 }
                 LokeTopBar(
-                    title = state.opponentName,
-                    subtitle = "Play vs Computer",
+                    title = if (state.supportsComputer) state.opponentName else "Local game",
+                    subtitle = if (state.supportsComputer) "Play vs Computer" else "Two players, one device",
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -132,39 +132,49 @@ fun PlaySetupScreen(
                         modifier = Modifier.padding(LokeSpacing.Lg),
                         verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Level",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                        if (state.supportsComputer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Level",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = state.difficulty.displayName,
+                                    style = LokeType.MonoSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = state.difficultyIndex.toFloat(),
+                                onValueChange = { onSelectDifficulty(it.toInt()) },
+                                valueRange = 0f..11f,
+                                steps = 10,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
                             )
+                        } else {
                             Text(
-                                text = state.difficulty.displayName,
-                                style = LokeType.MonoSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                text = "${state.variant.displayName} is played locally by two people. Computer play and engine analysis are unavailable.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Slider(
-                            value = state.difficultyIndex.toFloat(),
-                            onValueChange = { onSelectDifficulty(it.toInt()) },
-                            valueRange = 0f..11f,
-                            steps = 10,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp),
-                        )
 
-                        SetupChoiceCard(
-                            label = "Play as",
-                            options = state.sideOptions,
-                            selectedIndex = state.sideIndex,
-                            onSelect = onSelectSide,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        if (state.supportsComputer) {
+                            SetupChoiceCard(
+                                label = "Play as",
+                                options = state.sideOptions,
+                                selectedIndex = state.sideIndex,
+                                onSelect = onSelectSide,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
 
                         VariantChoiceCard(
                             variant = ChessVariant.entries.getOrElse(state.variantIndex) { ChessVariant.STANDARD },
@@ -190,33 +200,35 @@ fun PlaySetupScreen(
                             )
                         }
 
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = LokeSpacing.Md, vertical = 4.dp)) {
-                                LokeToggleRow(
-                                    label = "Practice mode",
-                                    checked = state.practiceMode,
-                                    onCheckedChange = onPracticeMode,
-                                )
-                                Text(
-                                    text = "Shows the engine's preferred move after yours.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
-                                LokeToggleRow(
-                                    label = "Casual",
-                                    checked = state.casual,
-                                    onCheckedChange = onCasual,
-                                )
-                                Text(
-                                    text = "Enables takebacks and engine hints.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
+                        if (state.supportsComputer) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = LokeSpacing.Md, vertical = 4.dp)) {
+                                    LokeToggleRow(
+                                        label = "Practice mode",
+                                        checked = state.practiceMode,
+                                        onCheckedChange = onPracticeMode,
+                                    )
+                                    Text(
+                                        text = "Shows the engine's preferred move after yours.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 4.dp),
+                                    )
+                                    LokeToggleRow(
+                                        label = "Casual",
+                                        checked = state.casual,
+                                        onCheckedChange = onCasual,
+                                    )
+                                    Text(
+                                        text = "Enables takebacks and engine hints.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 4.dp),
+                                    )
+                                }
                             }
                         }
                     }

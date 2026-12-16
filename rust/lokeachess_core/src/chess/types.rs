@@ -12,6 +12,8 @@ pub enum ChessVariant {
     Horde,
     RacingKings,
     FromPosition,
+    DuckChess,
+    FogOfWar,
 }
 
 impl ChessVariant {
@@ -25,11 +27,30 @@ impl ChessVariant {
             Self::Atomic => "atomic",
             Self::Horde => "horde",
             Self::RacingKings => "racingkings",
+            Self::DuckChess => "duck",
+            Self::FogOfWar => "fogofwar",
         }
     }
 
     pub const fn requires_custom_fen(self) -> bool {
         matches!(self, Self::FromPosition)
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::Chess960 => "Chess960",
+            Self::KingOfTheHill => "King of the Hill",
+            Self::ThreeCheck => "Three-Check",
+            Self::Crazyhouse => "Crazyhouse",
+            Self::Antichess => "Antichess",
+            Self::Atomic => "Atomic",
+            Self::Horde => "Horde",
+            Self::RacingKings => "Racing Kings",
+            Self::FromPosition => "From Position",
+            Self::DuckChess => "Duck Chess",
+            Self::FogOfWar => "Fog of War",
+        }
     }
 }
 
@@ -122,6 +143,7 @@ pub struct LegalMoveInfo {
     pub is_en_passant: bool,
     pub is_drop: bool,
     pub captured_role: Option<PieceRole>,
+    pub is_duck_move: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -174,6 +196,9 @@ pub struct PositionSnapshot {
     pub pieces: Vec<BoardPiece>,
     pub legal_moves: Vec<LegalMoveInfo>,
     pub outcome: GameOutcome,
+    pub duck_square: Option<String>,
+    pub duck_placement_required: bool,
+    pub visible_squares: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -191,6 +216,7 @@ pub struct AppliedMoveResult {
     pub is_castling: bool,
     pub is_en_passant: bool,
     pub is_drop: bool,
+    pub is_duck_move: bool,
     pub position_after: PositionSnapshot,
 }
 

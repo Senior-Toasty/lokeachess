@@ -69,7 +69,20 @@ class UnavailableChessCoreGateway : ChessCoreGateway {
 
     override suspend fun parsePgn(pgn: String): Result<ParsedPgnModel> = Result.failure(error)
 
+    override suspend fun parseVariantPgn(
+        variant: ChessVariant,
+        pgn: String,
+    ): Result<ParsedPgnModel> = Result.failure(error)
+
     override suspend fun exportPgn(
+        headers: List<PgnHeaderModel>,
+        initialFen: String?,
+        movesUci: List<String>,
+        resultOverride: String?,
+    ): Result<String> = Result.failure(error)
+
+    override suspend fun exportVariantPgn(
+        variant: ChessVariant,
         headers: List<PgnHeaderModel>,
         initialFen: String?,
         movesUci: List<String>,

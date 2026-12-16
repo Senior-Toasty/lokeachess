@@ -77,6 +77,8 @@ fun ChessVariant.lichessGlyph(): LichessGlyph = when (this) {
     ChessVariant.HORDE -> LichessGlyph.HORDE
     ChessVariant.RACING_KINGS -> LichessGlyph.RACING_KINGS
     ChessVariant.CRAZYHOUSE -> LichessGlyph.CRAZYHOUSE
+    ChessVariant.DUCK_CHESS -> LichessGlyph.STORM
+    ChessVariant.FOG_OF_WAR -> LichessGlyph.TARGET
 }
 
 fun ChessVariant.lichessDescription(): String = when (this) {
@@ -90,6 +92,8 @@ fun ChessVariant.lichessDescription(): String = when (this) {
     ChessVariant.HORDE -> "One side has a large number of pawns, the other has a normal army."
     ChessVariant.RACING_KINGS -> "Get your king to the other side of the board to win."
     ChessVariant.FROM_POSITION -> "Standard chess from a custom position."
+    ChessVariant.DUCK_CHESS -> "After every move, place the duck on an empty square. The duck blocks all pieces and gives no check."
+    ChessVariant.FOG_OF_WAR -> "You only see your own pieces and the squares they can reach. There is no check; capture the enemy king to win."
 }
 
 @Composable
@@ -123,6 +127,7 @@ fun VariantPickerDialog(
     selectedVariant: ChessVariant,
     onSelect: (ChessVariant) -> Unit,
     onDismiss: () -> Unit,
+    variants: List<ChessVariant> = ChessVariant.entries,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -162,7 +167,7 @@ fun VariantPickerDialog(
                         .heightIn(max = 520.dp)
                         .padding(top = LokeSpacing.Sm),
                 ) {
-                    items(ChessVariant.entries, key = { it.name }) { variant ->
+                    items(variants, key = { it.name }) { variant ->
                         VariantRow(
                             variant = variant,
                             selected = variant == selectedVariant,

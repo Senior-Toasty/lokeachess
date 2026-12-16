@@ -82,10 +82,23 @@ interface ChessCoreGateway {
 
     suspend fun parsePgn(pgn: String): Result<ParsedPgnModel>
 
+    suspend fun parseVariantPgn(
+        variant: ChessVariant,
+        pgn: String,
+    ): Result<ParsedPgnModel> = parsePgn(pgn)
+
     suspend fun exportPgn(
         headers: List<PgnHeaderModel> = emptyList(),
         initialFen: String? = null,
         movesUci: List<String>,
         resultOverride: String? = null,
     ): Result<String>
+
+    suspend fun exportVariantPgn(
+        variant: ChessVariant,
+        headers: List<PgnHeaderModel> = emptyList(),
+        initialFen: String? = null,
+        movesUci: List<String>,
+        resultOverride: String? = null,
+    ): Result<String> = exportPgn(headers, initialFen, movesUci, resultOverride)
 }

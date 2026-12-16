@@ -59,8 +59,11 @@ object BoardGeometry {
     fun destinationSquares(fromSquare: String, legalMoves: List<LegalMoveModel>): Set<String> =
         legalMoves.filter { it.fromSquare == fromSquare }.map { it.toSquare }.toSet()
 
-    fun lastMoveSquares(lastMove: LegalMoveModel?): Set<String> =
-        if (lastMove == null) emptySet() else setOf(lastMove.fromSquare, lastMove.toSquare)
+    fun lastMoveSquares(lastMove: LegalMoveModel?): Set<String> = when {
+        lastMove == null -> emptySet()
+        lastMove.isDuckMove -> setOf(lastMove.toSquare)
+        else -> setOf(lastMove.fromSquare, lastMove.toSquare)
+    }
 
     fun kingSquare(pieces: List<BoardPieceModel>, side: com.lokeachess.core.rust.ChessSide): String? =
         pieces.firstOrNull { it.piece.side == side && it.piece.role == ChessPieceRole.KING }?.square

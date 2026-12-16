@@ -50,6 +50,7 @@ data class MoveRecord(
     val isCastling: Boolean,
     val isEnPassant: Boolean,
     val isDrop: Boolean = false,
+    val isDuckMove: Boolean = uci.startsWith("D@", ignoreCase = true),
     val whiteRemainingMsBefore: Long,
     val blackRemainingMsBefore: Long,
     val whiteRemainingMsAfter: Long,

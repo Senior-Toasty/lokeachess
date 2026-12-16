@@ -5,8 +5,9 @@ pub mod error;
 pub use capabilities::{CoreCapability, CoreMetadata};
 pub use chess::engine::{
     apply_move_squares, apply_uci_move, apply_variant_move_squares, apply_variant_uci_move,
-    export_pgn_game, inspect_position, inspect_variant_position, parse_pgn_game, replay_game_line,
-    replay_variant_game_line, variant_start_fen, STANDARD_START_FEN,
+    export_pgn_game, export_variant_pgn_game, inspect_position, inspect_variant_position,
+    parse_pgn_game, parse_variant_pgn_game, replay_game_line, replay_variant_game_line,
+    variant_start_fen, STANDARD_START_FEN,
 };
 pub use chess::types::{
     AppliedMoveResult, BoardPiece, ChessColor, ChessPiece, ChessVariant, DrawReason, GameOutcome,
@@ -157,6 +158,14 @@ impl LokeachessCore {
         parse_pgn_game(&pgn)
     }
 
+    pub fn parse_variant_pgn(
+        &self,
+        variant: ChessVariant,
+        pgn: String,
+    ) -> Result<ParsedPgnGame, LokeachessCoreError> {
+        parse_variant_pgn_game(variant, &pgn)
+    }
+
     pub fn export_pgn(
         &self,
         headers: Vec<PgnHeader>,
@@ -165,6 +174,23 @@ impl LokeachessCore {
         result_override: Option<String>,
     ) -> Result<String, LokeachessCoreError> {
         export_pgn_game(
+            &headers,
+            initial_fen.as_deref(),
+            &moves_uci,
+            result_override.as_deref(),
+        )
+    }
+
+    pub fn export_variant_pgn(
+        &self,
+        variant: ChessVariant,
+        headers: Vec<PgnHeader>,
+        initial_fen: Option<String>,
+        moves_uci: Vec<String>,
+        result_override: Option<String>,
+    ) -> Result<String, LokeachessCoreError> {
+        export_variant_pgn_game(
+            variant,
             &headers,
             initial_fen.as_deref(),
             &moves_uci,

@@ -97,12 +97,21 @@ class GameViewModel(
             engine.activeGame.collect { game ->
                 _state.update { current ->
                     val plyChanged = game?.currentPly != current.game?.currentPly
+                    val duckTargets = if (game?.position?.duckPlacementRequired == true) {
+                        engine.legalDuckMoves().map { it.toSquare }.toSet()
+                    } else {
+                        emptySet()
+                    }
                     current.copy(
                         game = game,
                         isLoading = false,
                         selectedSquare = if (plyChanged) null else current.selectedSquare,
                         selectedPocketRole = if (plyChanged) null else current.selectedPocketRole,
-                        legalDestinations = if (plyChanged) emptySet() else current.legalDestinations,
+                        legalDestinations = when {
+                            duckTargets.isNotEmpty() -> duckTargets
+                            plyChanged -> emptySet()
+                            else -> current.legalDestinations
+                        },
                     )
                 }
             }
@@ -175,6 +184,15 @@ class GameViewModel(
         val game = current.game ?: return
         if (!current.canInteract || current.pendingPromotion != null) return
 
+        if (game.position.duckPlacementRequired) {
+            if (engine.legalDuckMoves().any { it.toSquare == square }) {
+                submitDuck(square)
+            } else {
+                clearSelection()
+            }
+            return
+        }
+
         val pocketRole = current.selectedPocketRole
         if (pocketRole != null) {
             if (square in current.legalDestinations) {
@@ -239,7 +257,14 @@ class GameViewModel(
         if (pgn.isBlank()) return
         viewModelScope.launch {
             engine.importPgn(pgn, _state.value.session.clockConfig)
-                .onSuccess {
+                .onSuccess { imported ->
+                    if (imported.variant.isCustomRulesVariant) {
+                        sessionRepository.startOverTheBoardGame(
+                            clockConfig = imported.clockConfig,
+                            variant = imported.variant,
+                            difficulty = imported.difficulty,
+                        )
+                    }
                     _state.update {
                         it.copy(showImportDialog = false, importErrorMessage = null, errorMessage = null)
                     }
@@ -468,6 +493,25 @@ class GameViewModel(
         return uci.substring(0, 2) to uci.substring(2, 4)
     }
 
+    private fun submitDuck(toSquare: String) {
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    selectedSquare = null,
+                    selectedPocketRole = null,
+                    legalDestinations = emptySet(),
+                    errorMessage = null,
+                )
+            }
+            safeEngineCall { engine.submitDuckMove(toSquare) }
+                .onSuccess {
+                    if (preferences.state.value.moveSounds) soundPlayer.playMove()
+                    maybePlayComputerMove()
+                }
+                .onFailure(::showError)
+        }
+    }
+
     private fun submitDrop(role: ChessPieceRole, toSquare: String) {
         viewModelScope.launch {
             _state.update {
@@ -533,6 +577,7 @@ class GameViewModel(
         val session = sessionRepository.session.value
         val game = engine.activeGame.value ?: return
         if (session.mode != PlayMode.VS_COMPUTER) return
+        if (game.variant.isCustomRulesVariant) return
         if (game.status != GameStatus.ONGOING) return
         if (game.position.turn == session.playerSide) return
         if (computerMoveInFlight) return

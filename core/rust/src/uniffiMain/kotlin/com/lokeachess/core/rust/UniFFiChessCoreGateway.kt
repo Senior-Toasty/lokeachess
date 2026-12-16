@@ -154,6 +154,15 @@ class UniFFiChessCoreGateway(
             }
         }
 
+    override suspend fun parseVariantPgn(
+        variant: ChessVariant,
+        pgn: String,
+    ): Result<ParsedPgnModel> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.parseVariantPgn(variant.toUniffi(), pgn).toDomain()
+        }
+    }
+
     override suspend fun exportPgn(
         headers: List<PgnHeaderModel>,
         initialFen: String?,
@@ -162,6 +171,24 @@ class UniFFiChessCoreGateway(
     ): Result<String> = withContext(ioDispatcher) {
         runBridgeCall { core ->
             core.exportPgn(
+                headers = headers.map { UniffiPgnHeader(it.key, it.value) },
+                initialFen = initialFen,
+                movesUci = movesUci,
+                resultOverride = resultOverride,
+            )
+        }
+    }
+
+    override suspend fun exportVariantPgn(
+        variant: ChessVariant,
+        headers: List<PgnHeaderModel>,
+        initialFen: String?,
+        movesUci: List<String>,
+        resultOverride: String?,
+    ): Result<String> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.exportVariantPgn(
+                variant = variant.toUniffi(),
                 headers = headers.map { UniffiPgnHeader(it.key, it.value) },
                 initialFen = initialFen,
                 movesUci = movesUci,
@@ -229,6 +256,8 @@ internal fun UniffiChessVariant.toDomain(): ChessVariant = when (this) {
     UniffiChessVariant.HORDE -> ChessVariant.HORDE
     UniffiChessVariant.RACING_KINGS -> ChessVariant.RACING_KINGS
     UniffiChessVariant.FROM_POSITION -> ChessVariant.FROM_POSITION
+    UniffiChessVariant.DUCK_CHESS -> ChessVariant.DUCK_CHESS
+    UniffiChessVariant.FOG_OF_WAR -> ChessVariant.FOG_OF_WAR
 }
 
 internal fun ChessVariant.toUniffi(): UniffiChessVariant = when (this) {
@@ -242,6 +271,8 @@ internal fun ChessVariant.toUniffi(): UniffiChessVariant = when (this) {
     ChessVariant.HORDE -> UniffiChessVariant.HORDE
     ChessVariant.RACING_KINGS -> UniffiChessVariant.RACING_KINGS
     ChessVariant.FROM_POSITION -> UniffiChessVariant.FROM_POSITION
+    ChessVariant.DUCK_CHESS -> UniffiChessVariant.DUCK_CHESS
+    ChessVariant.FOG_OF_WAR -> UniffiChessVariant.FOG_OF_WAR
 }
 
 internal fun UniffiPieceRole.toDomain(): ChessPieceRole = when (this) {
@@ -288,6 +319,7 @@ internal fun UniffiLegalMoveInfo.toDomain(): LegalMoveModel = LegalMoveModel(
     isCastling = isCastling,
     isEnPassant = isEnPassant,
     isDrop = isDrop,
+    isDuckMove = isDuckMove,
     capturedRole = capturedRole?.toDomain(),
 )
 
@@ -331,6 +363,9 @@ internal fun UniffiPositionSnapshot.toDomain(): ChessPositionSnapshot = ChessPos
     pieces = pieces.map { it.toDomain() },
     legalMoves = legalMoves.map { it.toDomain() },
     outcome = outcome.toDomain(),
+    duckSquare = duckSquare,
+    duckPlacementRequired = duckPlacementRequired,
+    visibleSquares = visibleSquares,
 )
 
 internal fun UniffiAppliedMoveResult.toDomain(): AppliedMoveModel = AppliedMoveModel(
@@ -347,6 +382,7 @@ internal fun UniffiAppliedMoveResult.toDomain(): AppliedMoveModel = AppliedMoveM
     isCastling = isCastling,
     isEnPassant = isEnPassant,
     isDrop = isDrop,
+    isDuckMove = isDuckMove,
     positionAfter = positionAfter.toDomain(),
 )
 

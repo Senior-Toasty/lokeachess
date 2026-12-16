@@ -62,10 +62,11 @@ class PlaySessionRepository(context: Context) {
         practiceMode: Boolean,
         casual: Boolean,
         fromPositionFen: String? = null,
+        mode: PlayMode = PlayMode.VS_COMPUTER,
     ) {
         save(
             _session.value.copy(
-                mode = PlayMode.VS_COMPUTER,
+                mode = mode,
                 playerSide = playerSide,
                 clockConfig = clockConfig,
                 variant = variant,

@@ -140,6 +140,8 @@ class AnalysisViewModel(
                 val start = chessCore.getVariantStartFen(ChessVariant.STANDARD).getOrNull()
                     ?: return@launch fail("The chess core could not provide the starting position.")
                 buildTree(ChessVariant.STANDARD, start, emptyList(), hasGame = false)
+            } else if (game.variant.isCustomRulesVariant) {
+                fail("Engine analysis is not available for ${game.variant.displayName}.")
             } else {
                 buildTree(
                     variant = game.variant,
@@ -152,6 +154,10 @@ class AnalysisViewModel(
     }
 
     fun setVariant(variant: ChessVariant) {
+        if (variant.isCustomRulesVariant) {
+            fail("Engine analysis is not available for ${variant.displayName}.")
+            return
+        }
         loadJob?.cancel()
         analysisJob?.cancel()
         loadJob = viewModelScope.launch {

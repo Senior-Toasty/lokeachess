@@ -178,6 +178,7 @@ fun GameScreen(
             val topSide = bottomSide.opposite()
             val clockSnapshot = clock
 
+            val visibleSquares = game.position.visibleSquares.toSet()
             val board: @Composable (Modifier) -> Unit = { boardModifier ->
                 ChessBoard(
                     pieces = game.position.pieces,
@@ -186,7 +187,9 @@ fun GameScreen(
                     flipped = bottomSide == ChessSide.BLACK,
                     selectedSquare = state.selectedSquare,
                     legalDestinations = if (state.canInteract) state.legalDestinations else emptySet(),
-                    lastMoveSquares = lastMoveSquares(game),
+                    lastMoveSquares = lastMoveSquares(game).let { squares ->
+                        if (visibleSquares.isEmpty()) squares else squares intersect visibleSquares
+                    },
                     checkSquare = if (game.position.isCheck) {
                         com.lokeachess.app.ui.components.BoardGeometry.kingSquare(
                             pieces = game.position.pieces,
@@ -200,8 +203,11 @@ fun GameScreen(
                     hintSquare = state.hintMove?.first,
                     hintTargetSquare = state.hintMove?.second,
                     enabled = state.canInteract,
+                    animatePieces = visibleSquares.isEmpty(),
                     explosionSquares = atomicEffectSquares,
                     captureSquares = captureEffectSquares,
+                    duckSquare = game.position.duckSquare,
+                    visibleSquares = visibleSquares,
                 )
             }
 
@@ -646,7 +652,11 @@ private fun GameStatusArea(
             ) {
                 if (game.position.isCheck) CheckBadge()
                 Text(
-                    text = "${sideName(game.position.turn)} to move · Move ${game.position.fullmoveNumber}",
+                    text = if (game.position.duckPlacementRequired) {
+                        "${sideName(game.position.turn)}: place the duck on an empty square"
+                    } else {
+                        "${sideName(game.position.turn)} to move · Move ${game.position.fullmoveNumber}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -756,10 +766,15 @@ private fun MoveListCard(game: ChessGameState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                val duckGame = game.variant == com.lokeachess.core.rust.ChessVariant.DUCK_CHESS
                 moves.chunked(2).forEachIndexed { index, pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "${index + 1}.",
+                            text = if (duckGame) {
+                                "${index / 2 + 1}${if (index % 2 == 0) "." else "..."}"
+                            } else {
+                                "${index + 1}."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -974,6 +989,7 @@ private fun DrawDialog(
 private fun lastMoveSquares(game: ChessGameState): Set<String> {
     val uci = game.lastMove?.uci ?: return emptySet()
     if (uci.length < 4) return emptySet()
+    if (uci.startsWith("D@", ignoreCase = true)) return setOf(uci.substring(2, 4))
     return setOf(uci.substring(0, 2), uci.substring(2, 4))
 }
 

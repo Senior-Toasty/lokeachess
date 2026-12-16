@@ -83,6 +83,8 @@ fun ChessBoard(
     animatePieces: Boolean = true,
     explosionSquares: Set<String> = emptySet(),
     captureSquares: Set<String> = emptySet(),
+    duckSquare: String? = null,
+    visibleSquares: Set<String> = emptySet(),
 ) {
     val orientation = if (flipped) "Black" else "White"
     var previousPieces by remember { mutableStateOf(pieces) }
@@ -137,6 +139,8 @@ fun ChessBoard(
                         val isLastMove = square in lastMoveSquares
                         val isHint = square == hintSquare || square == hintTargetSquare
                         val isCheck = square == checkSquare
+                        val isFogged = visibleSquares.isNotEmpty() && square !in visibleSquares
+                        val isDuck = square == duckSquare
 
                         val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare
                         val overlayTarget = when {
@@ -159,7 +163,7 @@ fun ChessBoard(
                                 .background(overlayColor)
                                 .clickable(
                                     enabled = enabled && !drawMode,
-                                    onClickLabel = if (piece != null) {
+                                    onClickLabel = if (piece != null && !isFogged) {
                                         "Select ${pieceDisplayName(piece)} on $square"
                                     } else {
                                         "Play to $square"
@@ -168,7 +172,7 @@ fun ChessBoard(
                                 .semantics {
                                     contentDescription = buildString {
                                         append(square)
-                                        if (piece != null) {
+                                        if (piece != null && !isFogged) {
                                             append(", ")
                                             append(pieceDisplayName(piece))
                                         }
@@ -176,6 +180,8 @@ fun ChessBoard(
                                         if (isDestination) append(", legal destination")
                                         if (isHint) append(", hint")
                                         if (isCheck) append(", in check")
+                                        if (isFogged) append(", fog of war")
+                                        if (isDuck) append(", duck")
                                         classificationBadges[square]?.let {
                                             append(", ")
                                             append(classificationLabel(it))
@@ -214,12 +220,27 @@ fun ChessBoard(
                                     ),
                             )
                         }
-                        if (piece != null && square !in hiddenSquares) {
+                        if (piece != null && square !in hiddenSquares && !isFogged) {
                             ChessPieceArt(
                                 piece = piece,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(3.dp),
+                            )
+                        }
+                        if (isFogged) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.52f)),
+                            )
+                        }
+                        if (isDuck) {
+                            Text(
+                                text = "\uD83E\uDD86",
+                                modifier = Modifier.align(Alignment.Center),
+                                fontSize = 28.sp,
+                                textAlign = TextAlign.Center,
                             )
                         }
                         if (highlightLegalMoves && isDestination) {

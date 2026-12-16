@@ -64,7 +64,11 @@ interface ChessGameEngine {
 
     suspend fun submitUciMove(uci: String): Result<ChessGameState>
 
+    suspend fun submitDuckMove(toSquare: String): Result<ChessGameState>
+
     fun legalMovesFrom(square: String): List<LegalMoveModel>
+
+    fun legalDuckMoves(): List<LegalMoveModel>
 
     suspend fun undo(): Result<ChessGameState>
 
@@ -281,11 +285,33 @@ class LocalChessGameEngine(
         }
     }
 
+    override suspend fun submitDuckMove(toSquare: String): Result<ChessGameState> = mutex.withLock {
+        val current = _activeGame.value
+            ?: return@withLock Result.failure(CoreError.InvalidInput("No active game loaded"))
+        if (!current.position.duckPlacementRequired) {
+            return@withLock Result.failure(CoreError.IllegalMove("No duck placement is pending"))
+        }
+        val to = toSquare.trim().lowercase()
+        submitMoveLocked(current) { fen ->
+            rustCore.applyVariantUciMove(current.variant, fen, "D@$to")
+        }
+    }
+
     override fun legalMovesFrom(square: String): List<LegalMoveModel> {
         val current = _activeGame.value ?: return emptyList()
         if (current.status != GameStatus.ONGOING) return emptyList()
         val normalized = square.trim().lowercase()
-        return current.position.legalMoves.filter { it.fromSquare == normalized }
+        return current.position.legalMoves.filter {
+            !it.isDuckMove && it.fromSquare == normalized
+        }
+    }
+
+    override fun legalDuckMoves(): List<LegalMoveModel> {
+        val current = _activeGame.value ?: return emptyList()
+        if (current.status != GameStatus.ONGOING || !current.position.duckPlacementRequired) {
+            return emptyList()
+        }
+        return current.position.legalMoves.filter { it.isDuckMove }
     }
 
     override suspend fun undo(): Result<ChessGameState> = mutex.withLock {
@@ -301,7 +327,10 @@ class LocalChessGameEngine(
             return@withLock Result.failure(CoreError.InvalidInput("No move available to undo"))
         }
 
-        val targetPly = current.currentPly - 1
+        var targetPly = current.currentPly - 1
+        if (current.variant == ChessVariant.DUCK_CHESS && current.moves[targetPly].isDuckMove) {
+            targetPly -= 1
+        }
         val undoneMove = current.moves[targetPly]
         val lineUci = current.moves.take(targetPly).map { it.uci }
         val replay = rustCore.replayVariantGameLine(current.variant, current.initialFen, lineUci)
@@ -344,7 +373,12 @@ class LocalChessGameEngine(
             return@withLock Result.failure(CoreError.InvalidInput("No move available to redo"))
         }
 
-        val targetPly = current.currentPly + 1
+        var targetPly = current.currentPly + 1
+        if (current.variant == ChessVariant.DUCK_CHESS &&
+            current.moves.getOrNull(targetPly)?.isDuckMove == true
+        ) {
+            targetPly += 1
+        }
         val redoneMove = current.moves[targetPly - 1]
         val lineUci = current.moves.take(targetPly).map { it.uci }
         val replay = rustCore.replayVariantGameLine(current.variant, current.initialFen, lineUci)
@@ -379,8 +413,9 @@ class LocalChessGameEngine(
         clockConfig: ChessClockConfig,
     ): Result<ChessGameState> {
         val imported = mutex.withLock {
-            val parsed = rustCore.parsePgn(pgn).getOrElse { return@withLock Result.failure(it) }
-            val replay = rustCore.replayVariantGameLine(ChessVariant.STANDARD, parsed.initialFen, parsed.movesUci)
+            val variant = detectPgnVariant(pgn)
+            val parsed = rustCore.parseVariantPgn(variant, pgn).getOrElse { return@withLock Result.failure(it) }
+            val replay = rustCore.replayVariantGameLine(variant, parsed.initialFen, parsed.movesUci)
                 .getOrElse { return@withLock Result.failure(it) }
 
             val headerMap = parsed.headers.associate { it.key.lowercase() to it.value }
@@ -408,6 +443,8 @@ class LocalChessGameEngine(
                     isCheckmate = applied.isCheckmate,
                     isCastling = applied.isCastling,
                     isEnPassant = applied.isEnPassant,
+                    isDrop = applied.isDrop,
+                    isDuckMove = applied.isDuckMove,
                     whiteRemainingMsBefore = baseMs,
                     blackRemainingMsBefore = baseMs,
                     whiteRemainingMsAfter = baseMs,
@@ -430,6 +467,7 @@ class LocalChessGameEngine(
                 whitePlayerName = whiteName,
                 blackPlayerName = blackName,
                 initialFen = replay.initialFen,
+                variant = variant,
                 position = replay.currentPosition,
                 moves = moveRecords,
                 currentPly = moveRecords.size,
@@ -495,7 +533,7 @@ class LocalChessGameEngine(
             }
         }
 
-        if (state.variant != ChessVariant.STANDARD) {
+        if (state.variant != ChessVariant.STANDARD && !state.variant.isCustomRulesVariant) {
             return@withLock Result.failure(
                 CoreError.UnsupportedCapability(
                     "PGN export for ${state.variant.displayName} is not available yet",
@@ -520,7 +558,8 @@ class LocalChessGameEngine(
             PgnHeaderModel("Variant", state.variant.displayName),
         )
 
-        rustCore.exportPgn(
+        rustCore.exportVariantPgn(
+            variant = state.variant,
             headers = headers,
             initialFen = state.initialFen,
             movesUci = state.activeMoves.map { it.uci },
@@ -791,6 +830,13 @@ class LocalChessGameEngine(
                 ?: return@withLock null to Result.failure<ChessGameState>(
                     CoreError.InvalidInput("No active game loaded"),
                 )
+            if (current.variant.isCustomRulesVariant) {
+                return@withLock null to Result.failure<ChessGameState>(
+                    CoreError.UnsupportedCapability(
+                        "Computer play is not available for ${current.variant.displayName}",
+                    ),
+                )
+            }
             if (current.status != GameStatus.ONGOING) {
                 return@withLock null to Result.failure<ChessGameState>(
                     CoreError.IllegalMove("Cannot request computer move: game is ${current.status}"),
@@ -915,6 +961,13 @@ class LocalChessGameEngine(
             val active = _activeGame.value ?: return@withLock null
             Triple(active.gameId, active.position.fen, active.variant)
         } ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
+        if (variant.isCustomRulesVariant) {
+            return Result.failure(
+                CoreError.UnsupportedCapability(
+                    "Engine analysis is not available for ${variant.displayName}",
+                ),
+            )
+        }
 
         guardEngine {
             engine.initialize(
@@ -972,13 +1025,13 @@ class LocalChessGameEngine(
 
         val nextPosition = replay.currentPosition
         val (status, winner, drawReason) = outcomeToStatus(nextPosition.outcome)
-        val clockAfter = if (status == GameStatus.ONGOING) {
-            clockController.switchTurnAfterValidMove(
+        val clockAfter = when {
+            status != GameStatus.ONGOING -> clockController.stop()
+            nextPosition.duckPlacementRequired -> clockController.currentSnapshot()
+            else -> clockController.switchTurnAfterValidMove(
                 movedSide = applied.movedSide,
                 keepRunning = !current.clockConfig.isUntimed,
             )
-        } else {
-            clockController.stop()
         }
 
         val turnStartWhiteMs = prefixMoves.lastOrNull()?.whiteRemainingMsAfter
@@ -1001,6 +1054,7 @@ class LocalChessGameEngine(
             isCastling = applied.isCastling,
             isEnPassant = applied.isEnPassant,
             isDrop = applied.isDrop,
+            isDuckMove = applied.isDuckMove,
             whiteRemainingMsBefore = turnStartWhiteMs,
             blackRemainingMsBefore = turnStartBlackMs,
             whiteRemainingMsAfter = clockAfter.whiteRemainingMs,
@@ -1197,4 +1251,18 @@ class LocalChessGameEngine(
             updatedAtEpochMs = updatedAtEpochMs,
             moves = moves,
         )
+}
+
+private fun detectPgnVariant(pgn: String): ChessVariant {
+    val tag = Regex("""(?im)^\s*\[\s*Variant\s+"([^"]*)"\s*]""")
+        .find(pgn)
+        ?.groupValues
+        ?.get(1)
+        ?.trim()
+        ?: return ChessVariant.STANDARD
+    return ChessVariant.entries.firstOrNull { variant ->
+        variant.displayName.equals(tag, ignoreCase = true) ||
+            variant.name.equals(tag.replace('-', '_'), ignoreCase = true) ||
+            variant.uciVariant.equals(tag, ignoreCase = true)
+    } ?: ChessVariant.STANDARD
 }

@@ -19,6 +19,8 @@ class LichessGlyphTest {
         assertEquals(LichessGlyph.HORDE, ChessVariant.HORDE.lichessGlyph())
         assertEquals(LichessGlyph.RACING_KINGS, ChessVariant.RACING_KINGS.lichessGlyph())
         assertEquals(LichessGlyph.CRAZYHOUSE, ChessVariant.CRAZYHOUSE.lichessGlyph())
+        assertEquals(LichessGlyph.STORM, ChessVariant.DUCK_CHESS.lichessGlyph())
+        assertEquals(LichessGlyph.TARGET, ChessVariant.FOG_OF_WAR.lichessGlyph())
     }
 
     @Test

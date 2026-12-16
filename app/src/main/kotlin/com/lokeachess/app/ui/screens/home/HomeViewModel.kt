@@ -154,7 +154,8 @@ class HomeViewModel(
             val clockConfig = current.selectedTimeConfig
             val difficulty = session.difficulty
             val settings = engine.getSettings()
-            val variant = settings.defaultVariant.takeUnless { it.requiresCustomFen }
+            val variant = settings.defaultVariant
+                .takeUnless { it.requiresCustomFen || it.isCustomRulesVariant }
                 ?: ChessVariant.STANDARD
             safeEngineCall {
                 engine.createNewGame(

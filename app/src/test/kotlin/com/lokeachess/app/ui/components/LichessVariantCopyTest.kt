@@ -19,6 +19,14 @@ class LichessVariantCopyTest {
             ChessVariant.HORDE to ("Horde" to "One side has a large number of pawns, the other has a normal army."),
             ChessVariant.RACING_KINGS to ("Racing Kings" to "Get your king to the other side of the board to win."),
             ChessVariant.FROM_POSITION to ("From Position" to "Standard chess from a custom position."),
+            ChessVariant.DUCK_CHESS to (
+                "Duck Chess" to
+                    "After every move, place the duck on an empty square. The duck blocks all pieces and gives no check."
+                ),
+            ChessVariant.FOG_OF_WAR to (
+                "Fog of War" to
+                    "You only see your own pieces and the squares they can reach. There is no check; capture the enemy king to win."
+                ),
         )
         expected.forEach { (variant, copy) ->
             assertEquals(copy.first, variant.displayName)
