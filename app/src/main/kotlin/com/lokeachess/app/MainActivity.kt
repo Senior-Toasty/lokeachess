@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                         state = updateState,
                         onDownload = appContainer.updateRepository::download,
                         onInstall = appContainer.updateRepository::installDownloaded,
+                        onSkip = appContainer.updateRepository::skipVersion,
                         onDismiss = appContainer.updateRepository::dismissDialog,
                     )
                 }

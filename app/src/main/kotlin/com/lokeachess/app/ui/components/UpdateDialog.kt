@@ -2,10 +2,8 @@ package com.lokeachess.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -13,9 +11,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lokeachess.app.BuildConfig
 import com.lokeachess.app.update.UpdateUiState
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeTonalButton
@@ -27,6 +26,7 @@ fun UpdateDialog(
     state: UpdateUiState,
     onDownload: () -> Unit,
     onInstall: () -> Unit,
+    onSkip: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val update = state.available ?: return
@@ -41,6 +41,13 @@ fun UpdateDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
             ) {
+                Text(
+                    text = "Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · " +
+                        "Latest ${state.latestVersionName ?: update.versionName} " +
+                        "(${state.latestVersionCode ?: update.versionCode})",
+                    style = LokeType.MonoSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(
                     text = update.notes.ifBlank { "A newer Lokeachess build is available." },
                     style = MaterialTheme.typography.bodyMedium,
@@ -74,7 +81,20 @@ fun UpdateDialog(
             }
         },
         dismissButton = {
-            LokeTonalButton(text = "Later", onClick = onDismiss)
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LokeTonalButton(
+                    text = "Skip this version",
+                    onClick = onSkip,
+                    enabled = !state.isDownloading,
+                )
+                LokeTonalButton(
+                    text = "Later",
+                    onClick = onDismiss,
+                )
+            }
         },
     )
 }

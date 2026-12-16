@@ -380,6 +380,20 @@ private fun ThemeSettingsSheet(
                             style = LokeType.MonoSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Text(
+                            text = state.updateState.latestVersionName?.let {
+                                "Latest found v$it (${state.updateState.latestVersionCode})"
+                            } ?: "Latest found: not checked",
+                            style = LokeType.MonoSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        state.updateState.skippedVersionName?.let {
+                            Text(
+                                text = "Skipped v$it (${state.updateState.skippedVersionCode})",
+                                style = LokeType.MonoSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     LokePillChip(
                         text = if (state.updateState.isChecking) "Checking…" else "Check",

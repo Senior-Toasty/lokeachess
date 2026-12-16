@@ -35,31 +35,62 @@ data class UpdateUiState(
     val downloadProgress: Int? = null,
     val downloadedApk: File? = null,
     val message: String? = null,
+    val latestVersionName: String? = null,
+    val latestVersionCode: Int? = null,
+    val skippedVersionName: String? = null,
+    val skippedVersionCode: Int? = null,
     val autoCheck: Boolean = true,
     val wifiOnly: Boolean = true,
 )
 
+data class ParsedVersion(
+    val name: String,
+    val major: Int,
+    val minor: Int,
+    val patch: Int,
+    val code: Int,
+)
+
+sealed interface UpdateDecision {
+    data class Available(val update: AvailableUpdate, val latest: ParsedVersion) : UpdateDecision
+
+    data class UpToDate(val latest: ParsedVersion) : UpdateDecision
+
+    data class MissingApk(val latest: ParsedVersion) : UpdateDecision
+
+    data class Ignored(val latest: ParsedVersion) : UpdateDecision
+
+    data class InvalidVersion(val rawTag: String) : UpdateDecision
+}
+
 object VersionCodes {
-    fun fromVersionName(name: String): Int {
-        val parts = name.trim().removePrefix("v").split(Regex("[^0-9]+"))
-            .filter { it.isNotBlank() }
-            .mapNotNull { it.toIntOrNull() }
-        val major = parts.getOrElse(0) { 0 }
-        val minor = parts.getOrElse(1) { 0 }
-        val patch = parts.getOrElse(2) { 0 }
-        return (major * 10_000 + minor * 100 + patch).coerceAtLeast(1)
+    private val Pattern = Regex("^[vV]?(\\d+)\\.(\\d+)(?:\\.(\\d+))?$")
+
+    fun parse(name: String): ParsedVersion? {
+        val trimmed = name.trim()
+        val normalized = trimmed.replaceFirst(Regex("^[vV]"), "")
+        val match = Pattern.matchEntire(trimmed) ?: return null
+        val major = match.groupValues[1].toIntOrNull() ?: return null
+        val minor = match.groupValues[2].toIntOrNull() ?: return null
+        val patch = match.groupValues[3].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
+        if (minor !in 0..99 || patch !in 0..99) return null
+        val code = major.toLong() * 10_000L + minor * 100L + patch
+        if (code > Int.MAX_VALUE) return null
+        return ParsedVersion(
+            name = normalized,
+            major = major,
+            minor = minor,
+            patch = patch,
+            code = code.toInt(),
+        )
     }
 
+    fun fromVersionName(name: String): Int = parse(name)?.code ?: 1
+
     fun compare(left: String, right: String): Int {
-        val a = left.trim().removePrefix("v").split(Regex("[^0-9]+")).filter { it.isNotBlank() }
-        val b = right.trim().removePrefix("v").split(Regex("[^0-9]+")).filter { it.isNotBlank() }
-        val size = maxOf(a.size, b.size)
-        for (index in 0 until size) {
-            val x = a.getOrNull(index)?.toIntOrNull() ?: 0
-            val y = b.getOrNull(index)?.toIntOrNull() ?: 0
-            if (x != y) return x.compareTo(y)
-        }
-        return 0
+        val a = parse(left) ?: return 0
+        val b = parse(right) ?: return 0
+        return a.code.compareTo(b.code)
     }
 }
 
@@ -79,18 +110,32 @@ object ReleaseAssets {
         Regex("(?i)\\b[0-9a-f]{64}\\b").find(text.trim())?.value?.lowercase()
 }
 
-fun GitHubRelease.toAvailableUpdate(installedVersionName: String, installedVersionCode: Int): AvailableUpdate? {
-    if (isDraft || isPrerelease) return null
-    val version = tagName.ifBlank { name }.trim().removePrefix("v")
-    if (version.isBlank()) return null
-    if (VersionCodes.compare(version, installedVersionName) <= 0) return null
-    val apk = ReleaseAssets.selectApk(assets) ?: return null
-    return AvailableUpdate(
-        versionName = version,
-        versionCode = VersionCodes.fromVersionName(version).coerceAtLeast(installedVersionCode + 1),
-        notes = notes.trim(),
-        releaseUrl = htmlUrl,
-        apkAsset = apk,
-        checksumAsset = ReleaseAssets.selectChecksum(assets, apk),
+fun GitHubRelease.latestVersion(): ParsedVersion? =
+    VersionCodes.parse(tagName.ifBlank { name })
+
+fun GitHubRelease.evaluateUpdate(
+    installedVersionName: String,
+    installedVersionCode: Int,
+): UpdateDecision {
+    val latest = latestVersion() ?: return UpdateDecision.InvalidVersion(tagName.ifBlank { name })
+    if (isDraft || isPrerelease) return UpdateDecision.Ignored(latest)
+    val apk = ReleaseAssets.selectApk(assets) ?: return UpdateDecision.MissingApk(latest)
+    val installed = VersionCodes.parse(installedVersionName)
+    val newerByName = installed == null || latest.code > installed.code
+    val newerByCode = latest.code > installedVersionCode
+    if (!newerByName || !newerByCode) return UpdateDecision.UpToDate(latest)
+    return UpdateDecision.Available(
+        update = AvailableUpdate(
+            versionName = latest.name,
+            versionCode = latest.code,
+            notes = notes.trim(),
+            releaseUrl = htmlUrl,
+            apkAsset = apk,
+            checksumAsset = ReleaseAssets.selectChecksum(assets, apk),
+        ),
+        latest = latest,
     )
 }
+
+fun GitHubRelease.toAvailableUpdate(installedVersionName: String, installedVersionCode: Int): AvailableUpdate? =
+    (evaluateUpdate(installedVersionName, installedVersionCode) as? UpdateDecision.Available)?.update

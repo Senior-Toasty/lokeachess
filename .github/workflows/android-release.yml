@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to attach the APK to (defaults to manual-<run number>)"
-        required: false
+        description: "Release tag to build and attach the APK to (required, for example 1.9 or v1.9)"
+        required: true
         type: string
 
 concurrency:
@@ -30,24 +30,77 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Resolve release version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-            VERSION_NAME="${TAG#v}"
+            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
           else
-            VERSION_NAME="0.0.${GITHUB_RUN_NUMBER}"
+            RELEASE_TAG="${INPUT_RELEASE_TAG:-}"
           fi
-          if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
-            MAJOR="${BASH_REMATCH[1]}"
-            MINOR="${BASH_REMATCH[2]}"
-            PATCH="${BASH_REMATCH[4]:-0}"
-            VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
-          else
-            VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "Error: a release tag is required. Set the workflow_dispatch release_tag input (for example 1.9) or push a version tag." >&2
+            exit 1
           fi
+          VERSION_NAME="${RELEASE_TAG#[vV]}"
+          if [[ ! "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
+            echo "Error: release tag '$RELEASE_TAG' is not a valid version. Use MAJOR.MINOR or MAJOR.MINOR.PATCH, optionally prefixed with v." >&2
+            exit 1
+          fi
+          MAJOR=$((10#${BASH_REMATCH[1]}))
+          MINOR=$((10#${BASH_REMATCH[2]}))
+          PATCH=$((10#${BASH_REMATCH[4]:-0}))
+          if (( MINOR > 99 || PATCH > 99 )); then
+            echo "Error: minor and patch must be between 0 and 99 so the version code formula stays monotonic." >&2
+            exit 1
+          fi
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          if (( VERSION_CODE < 1 || VERSION_CODE > 2147483647 )); then
+            echo "Error: release tag '$RELEASE_TAG' produces an invalid Android version code ($VERSION_CODE)." >&2
+            exit 1
+          fi
+
+          EXISTING_TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')" || {
+            echo "Error: could not read existing releases to check version ordering." >&2
+            exit 1
+          }
+          HIGHEST_CODE=0
+          HIGHEST_TAG=""
+          while IFS= read -r EXISTING_TAG; do
+            [[ -z "$EXISTING_TAG" ]] && continue
+            EXISTING_NAME="${EXISTING_TAG#[vV]}"
+            if [[ ! "$EXISTING_NAME" =~ ^([0-9]+)\.([0-9]+)(\.([0-9]+))?$ ]]; then
+              continue
+            fi
+            E_MAJOR=$((10#${BASH_REMATCH[1]}))
+            E_MINOR=$((10#${BASH_REMATCH[2]}))
+            E_PATCH=$((10#${BASH_REMATCH[4]:-0}))
+            if (( E_MINOR > 99 || E_PATCH > 99 )); then
+              continue
+            fi
+            E_CODE=$((E_MAJOR * 10000 + E_MINOR * 100 + E_PATCH))
+            if (( E_CODE > HIGHEST_CODE )); then
+              HIGHEST_CODE=$E_CODE
+              HIGHEST_TAG="$EXISTING_TAG"
+            fi
+          done <<< "$EXISTING_TAGS"
+
+          if (( VERSION_CODE < HIGHEST_CODE )); then
+            echo "Error: release '$RELEASE_TAG' maps to version code $VERSION_CODE, but earlier release '$HIGHEST_TAG' has code $HIGHEST_CODE. Android will not install a lower version code." >&2
+            exit 1
+          fi
+          if (( VERSION_CODE == HIGHEST_CODE )) && [[ "$RELEASE_TAG" != "$HIGHEST_TAG" ]]; then
+            echo "Error: release '$RELEASE_TAG' has the same version code $VERSION_CODE as earlier release '$HIGHEST_TAG'." >&2
+            exit 1
+          fi
+
+          echo "LOKEACHESS_RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
           echo "LOKEACHESS_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "LOKEACHESS_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "Release tag: $RELEASE_TAG"
           echo "Release version: $VERSION_NAME ($VERSION_CODE)"
+          echo "Highest earlier release: ${HIGHEST_TAG:-none} ($HIGHEST_CODE)"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -292,6 +345,24 @@ jobs:
           cp "$RELEASE_APK" "${{ runner.temp }}/release-assets/lokeachess-release.apk"
           (cd "${{ runner.temp }}/release-assets" && sha256sum lokeachess-release.apk | awk '{print $1}' > lokeachess-release.apk.sha256)
 
+      - name: Verify APK version matches release tag
+        run: |
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RELEASE_APK" | head -n 1)"
+          ACTUAL_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          ACTUAL_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          echo "Release tag: $LOKEACHESS_RELEASE_TAG"
+          echo "Expected APK version: $LOKEACHESS_VERSION_NAME ($LOKEACHESS_VERSION_CODE)"
+          echo "Actual APK version:   $ACTUAL_NAME ($ACTUAL_CODE)"
+          if [[ "$ACTUAL_NAME" != "$LOKEACHESS_VERSION_NAME" || "$ACTUAL_CODE" != "$LOKEACHESS_VERSION_CODE" ]]; then
+            echo "Error: APK metadata does not match the release tag version." >&2
+            exit 1
+          fi
+          if [[ "$LOKEACHESS_RELEASE_TAG" != "$LOKEACHESS_VERSION_NAME" && "$LOKEACHESS_RELEASE_TAG" != "v$LOKEACHESS_VERSION_NAME" && "$LOKEACHESS_RELEASE_TAG" != "V$LOKEACHESS_VERSION_NAME" ]]; then
+            echo "Error: release tag '$LOKEACHESS_RELEASE_TAG' and baked version name '$LOKEACHESS_VERSION_NAME' do not match." >&2
+            exit 1
+          fi
+
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -305,7 +376,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           ASSET="${{ runner.temp }}/release-assets/lokeachess-release.apk"
           CHECKSUM="${{ runner.temp }}/release-assets/lokeachess-release.apk.sha256"
@@ -313,8 +383,12 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           else
-            TAG="${RELEASE_TAG:-manual-${GITHUB_RUN_NUMBER}}"
+            TAG="$LOKEACHESS_RELEASE_TAG"
             CREATE_ARGS=(--target "$GITHUB_SHA")
+          fi
+          if [[ "$TAG" != "$LOKEACHESS_RELEASE_TAG" ]]; then
+            echo "Error: release tag '$TAG' does not match the resolved release tag '$LOKEACHESS_RELEASE_TAG'." >&2
+            exit 1
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" "$CHECKSUM" --clobber

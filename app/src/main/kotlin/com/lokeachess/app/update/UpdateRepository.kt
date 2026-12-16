@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.lokeachess.app.BuildConfig
 import kotlinx.coroutines.CoroutineScope
@@ -27,9 +28,15 @@ class UpdateRepository(
         UpdateUiState(
             autoCheck = preferences.autoCheck,
             wifiOnly = preferences.wifiOnly,
+            skippedVersionName = preferences.skippedVersionName,
+            skippedVersionCode = preferences.skippedVersionCode.takeIf { it > 0 },
         ),
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
+
+    init {
+        scope.launch(Dispatchers.IO) { cleanupInstalledDownloads() }
+    }
 
     fun checkAutomatically() {
         if (!preferences.autoCheck) return
@@ -45,32 +52,114 @@ class UpdateRepository(
             val result = client.latestRelease()
             preferences.lastCheckMillis = System.currentTimeMillis()
             result.onSuccess { release ->
-                val update = release.toAvailableUpdate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
-                if (update == null) {
-                    _state.update {
-                        it.copy(
-                            isChecking = false,
-                            available = null,
-                            showDialog = false,
-                            message = if (manual) "You are on the latest version." else null,
-                        )
-                    }
-                } else {
-                    _state.update {
-                        it.copy(
-                            isChecking = false,
-                            available = update,
-                            showDialog = true,
-                            message = null,
-                        )
-                    }
-                }
+                handleCheckResult(release, manual)
             }.onFailure { error ->
+                Log.w(TAG, "Update check failed", error)
                 _state.update {
                     it.copy(
                         isChecking = false,
                         message = if (manual) {
                             "Could not check for updates. ${error.message ?: "Try again later."}"
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleCheckResult(release: GitHubRelease, manual: Boolean) {
+        when (val decision = release.evaluateUpdate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+            is UpdateDecision.Available -> {
+                val skipped = preferences.skippedVersionCode == decision.update.versionCode
+                Log.i(
+                    TAG,
+                    "Update check: installed=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), " +
+                        "latest=${decision.latest.name} (${decision.latest.code}), skipped=$skipped",
+                )
+                _state.update {
+                    it.copy(
+                        isChecking = false,
+                        latestVersionName = decision.latest.name,
+                        latestVersionCode = decision.latest.code,
+                        available = if (skipped) null else decision.update,
+                        showDialog = !skipped,
+                        skippedVersionName = preferences.skippedVersionName,
+                        skippedVersionCode = preferences.skippedVersionCode.takeIf { code -> code > 0 },
+                        message = if (skipped) {
+                            "Version ${decision.update.versionName} was skipped. " +
+                                "Installed ${BuildConfig.VERSION_NAME}, latest ${decision.latest.name}."
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+
+            is UpdateDecision.UpToDate -> {
+                Log.i(
+                    TAG,
+                    "Update check: installed=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), " +
+                        "latest=${decision.latest.name} (${decision.latest.code}), up to date",
+                )
+                _state.update {
+                    it.copy(
+                        isChecking = false,
+                        latestVersionName = decision.latest.name,
+                        latestVersionCode = decision.latest.code,
+                        available = null,
+                        showDialog = false,
+                        message = if (manual) {
+                            "You are on the latest version " +
+                                "(installed ${BuildConfig.VERSION_NAME}, latest ${decision.latest.name})."
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+
+            is UpdateDecision.MissingApk -> {
+                Log.w(TAG, "Update check: release ${decision.latest.name} has no installable APK")
+                _state.update {
+                    it.copy(
+                        isChecking = false,
+                        latestVersionName = decision.latest.name,
+                        latestVersionCode = decision.latest.code,
+                        available = null,
+                        showDialog = false,
+                        message = if (manual) "The latest release has no installable APK." else null,
+                    )
+                }
+            }
+
+            is UpdateDecision.Ignored -> {
+                Log.i(TAG, "Update check: release ${decision.latest.name} is a draft or prerelease")
+                _state.update {
+                    it.copy(
+                        isChecking = false,
+                        latestVersionName = decision.latest.name,
+                        latestVersionCode = decision.latest.code,
+                        available = null,
+                        showDialog = false,
+                        message = if (manual) "No stable release is available." else null,
+                    )
+                }
+            }
+
+            is UpdateDecision.InvalidVersion -> {
+                Log.w(TAG, "Update check: release tag '${decision.rawTag}' is not a valid version")
+                _state.update {
+                    it.copy(
+                        isChecking = false,
+                        latestVersionName = null,
+                        latestVersionCode = null,
+                        available = null,
+                        showDialog = false,
+                        message = if (manual) {
+                            "The latest release tag '${decision.rawTag}' is not a valid version. " +
+                                "No update was offered."
                         } else {
                             null
                         },
@@ -165,6 +254,27 @@ class UpdateRepository(
         }
     }
 
+    fun skipVersion() {
+        val update = _state.value.available ?: return
+        if (_state.value.isDownloading) return
+        preferences.skippedVersionCode = update.versionCode
+        preferences.skippedVersionName = update.versionName
+        _state.value.downloadedApk?.takeIf { it.exists() }?.delete()
+        _state.update {
+            it.copy(
+                showDialog = false,
+                available = null,
+                downloadedApk = null,
+                downloadProgress = null,
+                skippedVersionCode = update.versionCode,
+                skippedVersionName = update.versionName,
+                message = "Version ${update.versionName} was skipped. " +
+                    "Installed ${BuildConfig.VERSION_NAME}, latest ${update.versionName}.",
+            )
+        }
+        Log.i(TAG, "Skipped update ${update.versionName} (${update.versionCode})")
+    }
+
     fun dismissDialog() {
         _state.update { it.copy(showDialog = false) }
     }
@@ -179,8 +289,19 @@ class UpdateRepository(
         _state.update { it.copy(wifiOnly = enabled) }
     }
 
+    private fun cleanupInstalledDownloads() {
+        val removed = UpdateFiles.cleanupInstalled(
+            directory = UpdateFiles.directory(context),
+            installedVersionName = BuildConfig.VERSION_NAME,
+            installedVersionCode = BuildConfig.VERSION_CODE,
+        )
+        if (removed.isNotEmpty()) {
+            Log.i(TAG, "Removed ${removed.size} downloaded APK(s) for an installed version")
+        }
+    }
+
     private fun updateFile(update: AvailableUpdate): File =
-        File(context.filesDir, "updates/lokeachess-${update.versionName}.apk")
+        File(UpdateFiles.directory(context), "lokeachess-${update.versionName}.apk")
 
     private fun isOnWifi(): Boolean {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -190,6 +311,7 @@ class UpdateRepository(
     }
 
     private companion object {
+        const val TAG = "UpdateRepository"
         const val CHECK_INTERVAL_MILLIS = 12L * 60L * 60L * 1000L
     }
 }
