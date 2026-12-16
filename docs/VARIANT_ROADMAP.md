@@ -2,16 +2,29 @@
 
 ## Status
 
-Fog of War and Duck Chess are **not implemented**. The Rust core uses
-`shakmaty` 0.27, whose variant set is Standard, Atomic, Antichess, King of the
-Hill, Three-Check, Crazyhouse, Racing Kings and Horde. Neither Fog of War nor
-Duck Chess is available there, and Fairy-Stockfish is used only as an engine
-opponent, not as the rules authority. Implementing either variant requires a
-custom Rust rules module and new UniFFI/Kotlin contracts; adding picker entries
-before that would be a fake feature, so none were added.
+Fog of War and Duck Chess are **implemented** in the custom Rust rules module
+(`rust/lokeachess_core/src/chess/custom.rs`) and exposed through
+`ChessVariant::DuckChess` / `ChessVariant::FogOfWar` in the UniFFI and Kotlin
+contracts. `shakmaty` still supplies standard move generation, but the custom
+module owns the variant rules, visibility, duck state and replay.
 
-The two specs below are the agreed rules to implement next. Setup Chess and
-Chess with Checkers are described only as plans because the prompt requires
+Both variants are over-the-board only. Computer play and engine analysis are
+hidden and rejected with `UnsupportedCapability`, because Stockfish and
+Fairy-Stockfish are not constrained to these rules.
+
+Duck Chess notation:
+- FEN uses `*` for the duck square and appends a trailing `d` token while a
+  duck placement is pending.
+- PGN uses `D@<square>` for duck moves (for example `1. e4 D@d5 e5 D@f4`), adds
+  `[Variant "Duck Chess"]`, and exports the duck-aware FEN when it differs from
+  the standard start.
+- `parse_custom_pgn_game` validates the whole line and rejects unsupported or
+  illegal duck records with a typed error.
+
+Fog of War has no extra notation: PGN carries `[Variant "Fog of War"]`, and
+visibility is rebuilt from the current position on every move.
+
+Setup Chess and Chess with Checkers remain plans because the prompt requires
 explicit approval before coding them.
 
 ## Fog of War
