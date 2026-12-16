@@ -69,8 +69,6 @@ fun PuzzleScreen(
     onOpenThemes: () -> Unit,
     onOpenDashboard: () -> Unit,
     onOpenHistory: () -> Unit,
-    onStartDaily: () -> Unit,
-    onStartHealthyMix: () -> Unit,
     onStartStreak: () -> Unit,
     onStartStorm: () -> Unit,
     onStartTheme: (String) -> Unit,
@@ -95,8 +93,6 @@ fun PuzzleScreen(
                     onOpenThemes = onOpenThemes,
                     onOpenDashboard = onOpenDashboard,
                     onOpenHistory = onOpenHistory,
-                    onStartDaily = onStartDaily,
-                    onStartHealthyMix = onStartHealthyMix,
                     onStartStreak = onStartStreak,
                     onStartStorm = onStartStorm,
                     onRetry = onRetry,
@@ -140,8 +136,6 @@ private fun PuzzleMenu(
     onOpenThemes: () -> Unit,
     onOpenDashboard: () -> Unit,
     onOpenHistory: () -> Unit,
-    onStartDaily: () -> Unit,
-    onStartHealthyMix: () -> Unit,
     onStartStreak: () -> Unit,
     onStartStorm: () -> Unit,
     onRetry: () -> Unit,
@@ -166,33 +160,6 @@ private fun PuzzleMenu(
 
     state.menuMessage?.let {
         ResultBanner(title = "Puzzle storm", detail = it)
-    }
-
-    LokeSectionLabel(text = "Chess tactics trainer")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
-    ) {
-        TacticsCard(
-            title = "Puzzle of the day",
-            detail = buildString {
-                append(state.dailyPosition?.turn?.let { if (it == ChessSide.WHITE) "White to move" else "Black to move" } ?: "Daily puzzle")
-                state.dailyPuzzle?.rating?.let { append(" · rating $it") }
-            },
-            position = state.dailyPosition,
-            tint = tints.washMint,
-            onClick = onStartDaily,
-            modifier = Modifier.weight(1f),
-        )
-        TacticsCard(
-            title = "Healthy mix",
-            detail = state.healthyPuzzle?.themes?.firstOrNull()?.let(::formatPuzzleTheme)
-                ?: "A mix of themes",
-            position = state.healthyPosition,
-            tint = tints.washButter,
-            onClick = onStartHealthyMix,
-            modifier = Modifier.weight(1f),
-        )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm)) {
@@ -250,18 +217,11 @@ private fun PuzzleHeader(streak: Int) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "Puzzles",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = "Chess tactics trainer",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = "Puzzles",
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         Surface(shape = PillShape, color = tints.washButter) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -280,53 +240,6 @@ private fun PuzzleHeader(streak: Int) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun TacticsCard(
-    title: String,
-    detail: String,
-    position: com.lokeachess.core.rust.ChessPositionSnapshot?,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        border = LokeControlDefaults.border(),
-        shape = MaterialTheme.shapes.large,
-        color = tint,
-        modifier = modifier.heightIn(min = 180.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(LokeSpacing.Md),
-            verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
-        ) {
-            ChessBoard(
-                pieces = position?.pieces.orEmpty(),
-                onSquareClick = {},
-                enabled = false,
-                showCoordinates = false,
-                highlightLegalMoves = false,
-                animatePieces = false,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 112.dp),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

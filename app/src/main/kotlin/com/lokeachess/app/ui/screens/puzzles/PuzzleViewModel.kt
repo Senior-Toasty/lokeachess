@@ -2,7 +2,6 @@ package com.lokeachess.app.ui.screens.puzzles
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.lokeachess.app.data.DailyPuzzle
 import com.lokeachess.app.data.PuzzleAttempt
 import com.lokeachess.app.data.PuzzleProgressStore
 import com.lokeachess.app.ui.components.BoardGeometry
@@ -40,11 +39,9 @@ enum class PuzzleScreenMode {
 }
 
 enum class PuzzleRunMode {
-    DAILY,
     STREAK,
     STORM,
     THEME,
-    HEALTHY_MIX,
 }
 
 data class PuzzleThemeGroup(
@@ -54,14 +51,10 @@ data class PuzzleThemeGroup(
 
 data class PuzzleUiState(
     val screenMode: PuzzleScreenMode = PuzzleScreenMode.MENU,
-    val runMode: PuzzleRunMode = PuzzleRunMode.DAILY,
+    val runMode: PuzzleRunMode = PuzzleRunMode.STREAK,
     val selectedTheme: String? = null,
     val themes: List<String> = emptyList(),
     val themeGroups: List<PuzzleThemeGroup> = emptyList(),
-    val dailyPuzzle: PuzzleEntry? = null,
-    val dailyPosition: ChessPositionSnapshot? = null,
-    val healthyPuzzle: PuzzleEntry? = null,
-    val healthyPosition: ChessPositionSnapshot? = null,
     val isLoading: Boolean = true,
     val puzzle: PuzzleEntry? = null,
     val position: ChessPositionSnapshot? = null,
@@ -105,11 +98,9 @@ data class PuzzleUiState(
 
     val runLabel: String
         get() = when (runMode) {
-            PuzzleRunMode.DAILY -> "Puzzle of the day"
             PuzzleRunMode.STREAK -> "Puzzle streak"
             PuzzleRunMode.STORM -> "Puzzle storm"
             PuzzleRunMode.THEME -> selectedTheme?.let(::formatPuzzleTheme) ?: "Theme"
-            PuzzleRunMode.HEALTHY_MIX -> "Healthy mix"
         }
 }
 
@@ -170,19 +161,11 @@ class PuzzleViewModel(
                 return@launch
             }
             val themes = catalog.listThemes().getOrElse { emptyList() }
-            val dailyOffset = DailyPuzzle.offsetForDayOfYear(DailyPuzzle.dayOfYearNow())
-            val daily = catalog.findPuzzles(limit = 1, offset = dailyOffset).getOrNull()?.firstOrNull()
-                ?: catalog.getRandomPuzzle().getOrNull()
-            val healthy = catalog.getRandomPuzzle().getOrNull()
             _state.update {
                 it.copy(
                     isLoading = false,
                     themes = themes,
                     themeGroups = groupPuzzleThemes(themes),
-                    dailyPuzzle = daily,
-                    dailyPosition = daily?.let { puzzle -> inspect(puzzle) },
-                    healthyPuzzle = healthy,
-                    healthyPosition = healthy?.let { puzzle -> inspect(puzzle) },
                     errorMessage = null,
                 )
             }
@@ -217,10 +200,6 @@ class PuzzleViewModel(
         }
     }
 
-    fun startDaily() = startRun(PuzzleRunMode.DAILY, null)
-
-    fun startHealthyMix() = startRun(PuzzleRunMode.HEALTHY_MIX, null)
-
     fun startStreak() = startRun(PuzzleRunMode.STREAK, null)
 
     fun startStorm() {
@@ -246,15 +225,7 @@ class PuzzleViewModel(
 
     fun startTheme(theme: String) = startRun(PuzzleRunMode.THEME, theme)
 
-    fun loadNext() {
-        when (_state.value.runMode) {
-            PuzzleRunMode.STORM -> loadPuzzle(random = true)
-            PuzzleRunMode.STREAK -> loadPuzzle(random = true)
-            PuzzleRunMode.THEME -> loadPuzzle(random = true)
-            PuzzleRunMode.DAILY -> loadPuzzle(random = true)
-            PuzzleRunMode.HEALTHY_MIX -> loadPuzzle(random = true)
-        }
-    }
+    fun loadNext() = loadPuzzle()
 
     fun onSquareClick(square: String) {
         val current = _state.value
@@ -330,10 +301,10 @@ class PuzzleViewModel(
                 if (_state.value.stormActive) finishStorm()
             }
         }
-        loadPuzzle(random = false)
+        loadPuzzle()
     }
 
-    private fun loadPuzzle(random: Boolean) {
+    private fun loadPuzzle() {
         loadJob?.cancel()
         moveJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -349,11 +320,7 @@ class PuzzleViewModel(
                 )
             }
             val current = _state.value
-            val puzzle = if (!random && current.runMode == PuzzleRunMode.DAILY) {
-                current.dailyPuzzle ?: selectPuzzle(current, random = false)
-            } else {
-                selectPuzzle(current, random)
-            }
+            val puzzle = selectPuzzle(current)
             if (puzzle == null) {
                 _state.update {
                     it.copy(
@@ -424,10 +391,7 @@ class PuzzleViewModel(
         }
     }
 
-    private suspend fun selectPuzzle(current: PuzzleUiState, random: Boolean): PuzzleEntry? = when (current.runMode) {
-        PuzzleRunMode.DAILY -> if (random) catalog.getRandomPuzzle().getOrNull() else current.dailyPuzzle
-            ?: catalog.getRandomPuzzle().getOrNull()
-        PuzzleRunMode.HEALTHY_MIX -> catalog.getRandomPuzzle().getOrNull()
+    private suspend fun selectPuzzle(current: PuzzleUiState): PuzzleEntry? = when (current.runMode) {
         PuzzleRunMode.THEME -> catalog.getRandomPuzzle(theme = current.selectedTheme).getOrNull()
         PuzzleRunMode.STREAK -> {
             val minRating = 600 + current.streak * 100
@@ -480,7 +444,7 @@ class PuzzleViewModel(
             if (storm) {
                 viewModelScope.launch {
                     delay(650)
-                    if (_state.value.stormActive) loadPuzzle(random = true)
+                    if (_state.value.stormActive) loadPuzzle()
                 }
             }
             return
@@ -554,7 +518,7 @@ class PuzzleViewModel(
         if (storm) {
             viewModelScope.launch {
                 delay(500)
-                if (_state.value.stormActive) loadPuzzle(random = true)
+                if (_state.value.stormActive) loadPuzzle()
             }
         }
     }
@@ -571,9 +535,6 @@ class PuzzleViewModel(
             )
         }
     }
-
-    private suspend fun inspect(puzzle: PuzzleEntry): ChessPositionSnapshot? =
-        chessCore.inspectPosition(puzzle.fen).getOrNull()
 
     private suspend fun applyMove(
         position: ChessPositionSnapshot?,

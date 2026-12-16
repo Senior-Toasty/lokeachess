@@ -177,8 +177,6 @@ fun LokeachessNavHost(
                     onOpenThemes = vm::openThemes,
                     onOpenDashboard = vm::openDashboard,
                     onOpenHistory = vm::openHistory,
-                    onStartDaily = vm::startDaily,
-                    onStartHealthyMix = vm::startHealthyMix,
                     onStartStreak = vm::startStreak,
                     onStartStorm = vm::startStorm,
                     onStartTheme = vm::startTheme,
