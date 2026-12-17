@@ -66,6 +66,9 @@ enum class LichessGlyph(val codePoint: Int) {
     CHESS(0xf439),
 }
 
+/** Duck Chess ships the app's own drawing instead of a glyph from the icon font. */
+fun ChessVariant.usesOwnVariantArtwork(): Boolean = this == ChessVariant.DUCK_CHESS
+
 fun ChessVariant.lichessGlyph(): LichessGlyph = when (this) {
     ChessVariant.STANDARD -> LichessGlyph.STANDARD
     ChessVariant.CHESS960 -> LichessGlyph.CHESS960
@@ -77,8 +80,7 @@ fun ChessVariant.lichessGlyph(): LichessGlyph = when (this) {
     ChessVariant.HORDE -> LichessGlyph.HORDE
     ChessVariant.RACING_KINGS -> LichessGlyph.RACING_KINGS
     ChessVariant.CRAZYHOUSE -> LichessGlyph.CRAZYHOUSE
-    ChessVariant.DUCK_CHESS -> LichessGlyph.STORM
-    ChessVariant.FOG_OF_WAR -> LichessGlyph.TARGET
+    ChessVariant.DUCK_CHESS -> LichessGlyph.CHESS
 }
 
 fun ChessVariant.lichessDescription(): String = when (this) {
@@ -92,8 +94,7 @@ fun ChessVariant.lichessDescription(): String = when (this) {
     ChessVariant.HORDE -> "One side has a large number of pawns, the other has a normal army."
     ChessVariant.RACING_KINGS -> "Get your king to the other side of the board to win."
     ChessVariant.FROM_POSITION -> "Standard chess from a custom position."
-    ChessVariant.DUCK_CHESS -> "After every move, place the duck on an empty square. The duck blocks all pieces and gives no check."
-    ChessVariant.FOG_OF_WAR -> "You only see your own pieces and the squares they can reach. There is no check; capture the enemy king to win."
+    ChessVariant.DUCK_CHESS -> "Move a piece, then move the duck to any empty square. The duck blocks every line. Capture the king to win."
 }
 
 @Composable
@@ -120,6 +121,32 @@ fun LichessGlyphIcon(
         ),
         modifier = descriptionModifier,
     )
+}
+
+/** Variant symbol: Duck Chess uses the app's own duck drawing, others use the icon font. */
+@Composable
+fun VariantGlyphIcon(
+    variant: ChessVariant,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    fontSize: Int = 24,
+) {
+    if (variant == ChessVariant.DUCK_CHESS) {
+        DuckVariantIcon(
+            contentDescription = contentDescription,
+            modifier = modifier,
+            fontSize = fontSize,
+        )
+    } else {
+        LichessGlyphIcon(
+            glyph = variant.lichessGlyph(),
+            contentDescription = contentDescription,
+            modifier = modifier,
+            tint = tint,
+            fontSize = fontSize,
+        )
+    }
 }
 
 @Composable
@@ -210,8 +237,8 @@ private fun VariantRow(
                     .padding(2.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                LichessGlyphIcon(
-                    glyph = variant.lichessGlyph(),
+                VariantGlyphIcon(
+                    variant = variant,
                     contentDescription = null,
                     tint = if (selected) {
                         MaterialTheme.colorScheme.primary

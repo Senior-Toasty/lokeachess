@@ -1003,7 +1003,7 @@ mod tests {
     #[test]
     fn premove_moves_are_rejected_for_custom_rule_variants() {
         let core = LokeachessCore::new();
-        for variant in [ChessVariant::DuckChess, ChessVariant::FogOfWar] {
+        for variant in [ChessVariant::DuckChess] {
             let error = core
                 .premove_moves(variant, STANDARD_START_FEN.to_string(), "a7".to_string())
                 .expect_err("custom variants must reject premove queries");

@@ -625,7 +625,6 @@ class AnalysisViewModel(
         val tag = value.trim()
         when (tag.lowercase().replace('-', ' ')) {
             "duck", "duck chess", "duckchess" -> return ChessVariant.DUCK_CHESS
-            "fog", "fog of war", "fogofwar" -> return ChessVariant.FOG_OF_WAR
         }
         return ChessVariant.entries.firstOrNull {
             it.displayName.equals(tag, ignoreCase = true) ||

@@ -11,8 +11,7 @@ enum class ChessVariant {
     HORDE,
     RACING_KINGS,
     FROM_POSITION,
-    DUCK_CHESS,
-    FOG_OF_WAR;
+    DUCK_CHESS;
 
     val displayName: String
         get() = when (this) {
@@ -27,7 +26,6 @@ enum class ChessVariant {
             RACING_KINGS -> "Racing Kings"
             FROM_POSITION -> "From Position"
             DUCK_CHESS -> "Duck Chess"
-            FOG_OF_WAR -> "Fog of War"
         }
 
     val uciVariant: String
@@ -41,12 +39,11 @@ enum class ChessVariant {
             HORDE -> "horde"
             RACING_KINGS -> "racingkings"
             DUCK_CHESS -> "duck"
-            FOG_OF_WAR -> "fogofwar"
         }
 
     val requiresCustomFen: Boolean get() = this == FROM_POSITION
 
-    val isCustomRulesVariant: Boolean get() = this == DUCK_CHESS || this == FOG_OF_WAR
+    val isCustomRulesVariant: Boolean get() = this == DUCK_CHESS
 }
 
 enum class ChessSide {
@@ -143,7 +140,6 @@ data class ChessPositionSnapshot(
     val outcome: ChessOutcome,
     val duckSquare: String? = null,
     val duckPlacementRequired: Boolean = false,
-    val visibleSquares: List<String> = emptyList(),
 )
 
 data class AppliedMoveModel(

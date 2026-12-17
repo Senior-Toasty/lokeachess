@@ -267,7 +267,6 @@ internal fun UniffiChessVariant.toDomain(): ChessVariant = when (this) {
     UniffiChessVariant.RACING_KINGS -> ChessVariant.RACING_KINGS
     UniffiChessVariant.FROM_POSITION -> ChessVariant.FROM_POSITION
     UniffiChessVariant.DUCK_CHESS -> ChessVariant.DUCK_CHESS
-    UniffiChessVariant.FOG_OF_WAR -> ChessVariant.FOG_OF_WAR
 }
 
 internal fun ChessVariant.toUniffi(): UniffiChessVariant = when (this) {
@@ -282,7 +281,6 @@ internal fun ChessVariant.toUniffi(): UniffiChessVariant = when (this) {
     ChessVariant.RACING_KINGS -> UniffiChessVariant.RACING_KINGS
     ChessVariant.FROM_POSITION -> UniffiChessVariant.FROM_POSITION
     ChessVariant.DUCK_CHESS -> UniffiChessVariant.DUCK_CHESS
-    ChessVariant.FOG_OF_WAR -> UniffiChessVariant.FOG_OF_WAR
 }
 
 internal fun UniffiPieceRole.toDomain(): ChessPieceRole = when (this) {
@@ -375,7 +373,6 @@ internal fun UniffiPositionSnapshot.toDomain(): ChessPositionSnapshot = ChessPos
     outcome = outcome.toDomain(),
     duckSquare = duckSquare,
     duckPlacementRequired = duckPlacementRequired,
-    visibleSquares = visibleSquares,
 )
 
 internal fun UniffiAppliedMoveResult.toDomain(): AppliedMoveModel = AppliedMoveModel(

@@ -63,7 +63,7 @@ import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.ui.components.BoardArrow
 import com.lokeachess.app.ui.components.BoardCircle
 import com.lokeachess.app.ui.components.ChessBoard
-import com.lokeachess.app.ui.components.LichessGlyphIcon
+import com.lokeachess.app.ui.components.VariantGlyphIcon
 import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.PromotionDialog
 import com.lokeachess.app.ui.components.ScreenSurface
@@ -624,8 +624,8 @@ private fun VariantButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LichessGlyphIcon(
-                glyph = variant.lichessGlyph(),
+            VariantGlyphIcon(
+                variant = variant,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 fontSize = 22,

@@ -189,8 +189,18 @@ private fun toClockConfigOrNull(baseTimeMs: Long, incrementMs: Long): ChessClock
         ChessClockConfig(baseTimeMs = baseTimeMs, incrementMs = incrementMs)
     }
 
+/**
+ * Variant names whose rules were removed. Their rows are kept in the database but must
+ * not be restored: the stored moves were generated under rules the app no longer has.
+ */
+private val RETIRED_VARIANT_NAMES = setOf("FOG_OF_WAR", "FOGOFWAR", "FOG_OF_WAR_RETIRED")
+
+internal fun isRetiredVariant(storedName: String): Boolean =
+    RETIRED_VARIANT_NAMES.contains(storedName.trim().uppercase())
+
 private fun GameWithMoves.toDomainOrNull(): PersistedGameSnapshot? {
     if (game.id.isBlank() || game.initialFen.isBlank() || game.currentFen.isBlank()) return null
+    if (isRetiredVariant(game.variant)) return null
     val status = parseEnumOrNull<GameStatus>(game.status) ?: return null
     val winner = game.winnerSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
     val drawReason = game.drawReason?.let { parseEnumOrNull<ChessDrawReason>(it) ?: return null }
@@ -283,6 +293,7 @@ private fun MoveEntity.toDomainOrNull(): MoveRecord? {
 
 private fun GameEntity.toSummaryOrNull(): GameSummary? {
     if (id.isBlank() || currentFen.isBlank() || currentPly < 0) return null
+    if (isRetiredVariant(variant)) return null
     val parsedStatus = parseEnumOrNull<GameStatus>(status) ?: return null
     val parsedWinner = winnerSide?.let { parseEnumOrNull<ChessSide>(it) ?: return null }
     val parsedDrawReason = drawReason?.let { parseEnumOrNull<ChessDrawReason>(it) ?: return null }

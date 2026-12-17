@@ -197,7 +197,7 @@ class RoomGamePersistenceStoreTest {
 
         // Verify schema version and non-destructive migration registry
         val sqliteDb: SupportSQLiteDatabase = database.openHelper.writableDatabase
-        assertEquals(2, sqliteDb.version)
+        assertEquals(3, sqliteDb.version)
         assertTrue(LokeachessMigrations.ALL.isNotEmpty())
 
         // Verify unique composite PK prevents duplicate move rows at the SQLite level
@@ -391,4 +391,106 @@ class RoomGamePersistenceStoreTest {
         migrated.close()
     }
 
+    @Test
+    fun migrationFromVersionTwoRetiresFogOfWarAndKeepsOtherGames() {
+        val dbName = "migration-2-3-test.db"
+        val v2 = migrationHelper.createDatabase(dbName, 2)
+        v2.execSQL(
+            "INSERT INTO games (id, white_player_name, black_player_name, initial_fen, current_fen, " +
+                "current_ply, status, winner_side, draw_reason, variant, difficulty_level, " +
+                "time_control_base_ms, time_control_increment_ms, white_remaining_ms, " +
+                "black_remaining_ms, active_clock_side, is_clock_running, created_at_epoch_ms, " +
+                "updated_at_epoch_ms) VALUES " +
+                "('fog-game', 'Alice', 'Bob', 'start', 'start', 1, 'ONGOING', NULL, NULL, " +
+                "'FOG_OF_WAR', 4, 300000, 3000, 300000, 300000, 'WHITE', 0, 1000, 2000)",
+        )
+        v2.execSQL(
+            "INSERT INTO games (id, white_player_name, black_player_name, initial_fen, current_fen, " +
+                "current_ply, status, winner_side, draw_reason, variant, difficulty_level, " +
+                "time_control_base_ms, time_control_increment_ms, white_remaining_ms, " +
+                "black_remaining_ms, active_clock_side, is_clock_running, created_at_epoch_ms, " +
+                "updated_at_epoch_ms) VALUES " +
+                "('duck-game', 'Carol', 'Dana', 'start', 'start', 2, 'ONGOING', NULL, NULL, " +
+                "'DUCK_CHESS', 4, 300000, 3000, 300000, 300000, 'BLACK', 0, 1000, 2000)",
+        )
+        v2.execSQL(
+            "INSERT INTO moves (game_id, ply_index, uci, san, fen_before, fen_after, moved_side, " +
+                "is_check, is_checkmate, is_castling, is_en_passant, white_remaining_ms_before, " +
+                "black_remaining_ms_before, white_remaining_ms_after, black_remaining_ms_after) VALUES " +
+                "('fog-game', 1, 'e2e4', 'e4', 'start', 'after', 'WHITE', 0, 0, 0, 0, 1, 1, 1, 1)",
+        )
+        v2.execSQL(
+            "INSERT INTO game_settings (id, default_base_time_ms, default_increment_ms, " +
+                "default_white_player_name, default_black_player_name, confirm_before_abandon, " +
+                "auto_promote_to_queen, default_variant, updated_at_epoch_ms) VALUES " +
+                "(1, 600000, 5000, 'One', 'Two', 1, 0, 'FOG_OF_WAR', 3000)",
+        )
+        v2.close()
+
+        val migrated = migrationHelper.runMigrationsAndValidate(
+            dbName,
+            3,
+            true,
+            LokeachessMigrations.MIGRATION_2_3,
+        )
+        migrated.query("SELECT variant FROM games WHERE id = 'fog-game'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("FOG_OF_WAR_RETIRED", c.getString(0))
+        }
+        migrated.query("SELECT variant FROM games WHERE id = 'duck-game'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("DUCK_CHESS", c.getString(0))
+        }
+        migrated.query("SELECT COUNT(*) FROM moves WHERE game_id = 'fog-game'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(1, c.getInt(0))
+        }
+        migrated.query("SELECT default_variant FROM game_settings WHERE id = 1").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("STANDARD", c.getString(0))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun retiredVariantGamesAreKeptInStorageButNeverRestored() = runTest {
+        assertTrue(isRetiredVariant("FOG_OF_WAR"))
+        assertTrue(isRetiredVariant("fogofwar"))
+        assertTrue(isRetiredVariant("FOG_OF_WAR_RETIRED"))
+        assertTrue(!isRetiredVariant("DUCK_CHESS"))
+        assertTrue(!isRetiredVariant("STANDARD"))
+
+        val dao = database.gameDao()
+        dao.upsertGame(
+            com.lokeachess.core.database.entity.GameEntity(
+                id = "retired-game",
+                whitePlayerName = "Alice",
+                blackPlayerName = "Bob",
+                initialFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                currentFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                currentPly = 0,
+                status = GameStatus.ONGOING.name,
+                winnerSide = null,
+                drawReason = null,
+                variant = "FOG_OF_WAR_RETIRED",
+                timeControlBaseMs = 300_000L,
+                timeControlIncrementMs = 0L,
+                whiteRemainingMs = 300_000L,
+                blackRemainingMs = 300_000L,
+                activeClockSide = ChessSide.WHITE.name,
+                isClockRunning = false,
+                createdAtEpochMs = 1_000L,
+                updatedAtEpochMs = 1_000L,
+            ),
+        )
+
+        assertNull(store.getGame("retired-game"))
+        assertNull(store.getLatestOngoingGame())
+        assertTrue(store.observeSavedGames().first().isEmpty())
+        // The row itself is untouched, so no history is destroyed by the removal.
+        database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM games").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(1, c.getInt(0))
+        }
+    }
 }

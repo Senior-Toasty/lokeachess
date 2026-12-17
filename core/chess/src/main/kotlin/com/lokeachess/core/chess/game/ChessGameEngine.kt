@@ -1281,7 +1281,6 @@ private fun detectPgnVariant(pgn: String): ChessVariant {
         }
     when (tag.lowercase().replace('-', ' ')) {
         "duck", "duck chess", "duckchess" -> return ChessVariant.DUCK_CHESS
-        "fog", "fog of war", "fogofwar" -> return ChessVariant.FOG_OF_WAR
     }
     return ChessVariant.entries.firstOrNull { variant ->
         variant.displayName.equals(tag, ignoreCase = true) ||

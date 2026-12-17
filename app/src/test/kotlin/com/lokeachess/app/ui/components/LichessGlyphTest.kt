@@ -8,7 +8,7 @@ import org.junit.Test
 class LichessGlyphTest {
 
     @Test
-    fun everyVariantUsesTheReferenceGlyph() {
+    fun everyVariantUsesTheReferenceGlyphExceptDuck() {
         assertEquals(LichessGlyph.STANDARD, ChessVariant.STANDARD.lichessGlyph())
         assertEquals(LichessGlyph.CHESS960, ChessVariant.CHESS960.lichessGlyph())
         assertEquals(LichessGlyph.FROM_POSITION, ChessVariant.FROM_POSITION.lichessGlyph())
@@ -19,14 +19,20 @@ class LichessGlyphTest {
         assertEquals(LichessGlyph.HORDE, ChessVariant.HORDE.lichessGlyph())
         assertEquals(LichessGlyph.RACING_KINGS, ChessVariant.RACING_KINGS.lichessGlyph())
         assertEquals(LichessGlyph.CRAZYHOUSE, ChessVariant.CRAZYHOUSE.lichessGlyph())
-        assertEquals(LichessGlyph.STORM, ChessVariant.DUCK_CHESS.lichessGlyph())
-        assertEquals(LichessGlyph.TARGET, ChessVariant.FOG_OF_WAR.lichessGlyph())
     }
 
     @Test
     fun glyphsHaveDistinctCodepoints() {
-        val points = ChessVariant.entries.map { it.lichessGlyph().codePoint }
+        val points = ChessVariant.entries
+            .filter { it != ChessVariant.DUCK_CHESS }
+            .map { it.lichessGlyph().codePoint }
         assertEquals(points.size, points.distinct().size)
         assertTrue(points.all { it in 0xe000..0xf8ff })
+    }
+
+    @Test
+    fun duckChessDrawsItsOwnIcon() {
+        assertTrue(ChessVariant.DUCK_CHESS.usesOwnVariantArtwork())
+        assertTrue(ChessVariant.entries.minus(ChessVariant.DUCK_CHESS).none { it.usesOwnVariantArtwork() })
     }
 }

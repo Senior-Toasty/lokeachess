@@ -85,8 +85,6 @@ fun ChessBoard(
     explosionSquares: Set<String> = emptySet(),
     captureSquares: Set<String> = emptySet(),
     duckSquare: String? = null,
-    visibleSquares: Set<String> = emptySet(),
-    fogOfWar: Boolean = false,
 ) {
     val orientation = if (flipped) "Black" else "White"
     var previousPieces by remember { mutableStateOf(pieces) }
@@ -138,11 +136,10 @@ fun ChessBoard(
                         val piece = BoardGeometry.pieceAt(pieces, square)
                         val isSelected = square == selectedSquare
                         val isDestination = square in legalDestinations
-                        val isFogged = fogOfWar && square !in visibleSquares
-                        val isPremove = square in premoveSquares && !isFogged
-                        val isLastMove = square in lastMoveSquares && !isFogged
-                        val isHint = (square == hintSquare || square == hintTargetSquare) && !isFogged
-                        val isCheck = square == checkSquare && !isFogged
+                        val isPremove = square in premoveSquares
+                        val isLastMove = square in lastMoveSquares
+                        val isHint = square == hintSquare || square == hintTargetSquare
+                        val isCheck = square == checkSquare
                         val isDuck = square == duckSquare
 
                         val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare
@@ -166,7 +163,7 @@ fun ChessBoard(
                                 .background(overlayColor)
                                 .clickable(
                                     enabled = enabled && !drawMode,
-                                    onClickLabel = if (piece != null && !isFogged) {
+                                    onClickLabel = if (piece != null) {
                                         "Select ${pieceDisplayName(piece)} on $square"
                                     } else {
                                         "Play to $square"
@@ -175,7 +172,7 @@ fun ChessBoard(
                                 .semantics {
                                     contentDescription = buildString {
                                         append(square)
-                                        if (piece != null && !isFogged) {
+                                        if (piece != null) {
                                             append(", ")
                                             append(pieceDisplayName(piece))
                                         }
@@ -184,7 +181,6 @@ fun ChessBoard(
                                         if (isPremove) append(", premove")
                                         if (isHint) append(", hint")
                                         if (isCheck) append(", in check")
-                                        if (isFogged) append(", fog of war")
                                         if (isDuck) append(", duck")
                                         classificationBadges[square]?.let {
                                             append(", ")
@@ -236,7 +232,7 @@ fun ChessBoard(
                                     ),
                             )
                         }
-                        if (piece != null && square !in hiddenSquares && !isFogged) {
+                        if (piece != null && square !in hiddenSquares) {
                             ChessPieceArt(
                                 piece = piece,
                                 modifier = Modifier
@@ -244,19 +240,11 @@ fun ChessBoard(
                                     .padding(3.dp),
                             )
                         }
-                        if (isFogged) {
-                            Box(
+                        if (isDuck) {
+                            DuckArt(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.52f)),
-                            )
-                        }
-                        if (isDuck) {
-                            Text(
-                                text = "\uD83E\uDD86",
-                                modifier = Modifier.align(Alignment.Center),
-                                fontSize = 28.sp,
-                                textAlign = TextAlign.Center,
+                                    .padding(4.dp),
                             )
                         }
                         if (highlightLegalMoves && isDestination) {

@@ -13,7 +13,6 @@ pub enum ChessVariant {
     RacingKings,
     FromPosition,
     DuckChess,
-    FogOfWar,
 }
 
 impl ChessVariant {
@@ -28,7 +27,6 @@ impl ChessVariant {
             Self::Horde => "horde",
             Self::RacingKings => "racingkings",
             Self::DuckChess => "duck",
-            Self::FogOfWar => "fogofwar",
         }
     }
 
@@ -49,7 +47,6 @@ impl ChessVariant {
             Self::RacingKings => "Racing Kings",
             Self::FromPosition => "From Position",
             Self::DuckChess => "Duck Chess",
-            Self::FogOfWar => "Fog of War",
         }
     }
 }
@@ -198,7 +195,6 @@ pub struct PositionSnapshot {
     pub outcome: GameOutcome,
     pub duck_square: Option<String>,
     pub duck_placement_required: bool,
-    pub visible_squares: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

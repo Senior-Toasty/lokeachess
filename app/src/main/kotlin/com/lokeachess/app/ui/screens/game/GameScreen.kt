@@ -179,8 +179,6 @@ fun GameScreen(
             val topSide = bottomSide.opposite()
             val clockSnapshot = clock
 
-            val fogOfWar = game.variant == ChessVariant.FOG_OF_WAR
-            val visibleSquares = game.position.visibleSquares.toSet()
             val board: @Composable (Modifier) -> Unit = { boardModifier ->
                 ChessBoard(
                     pieces = game.position.pieces,
@@ -194,9 +192,7 @@ fun GameScreen(
                         emptySet()
                     },
                     premoveSquares = state.premoveSquares,
-                    lastMoveSquares = lastMoveSquares(game).let { squares ->
-                        if (fogOfWar) squares intersect visibleSquares else squares
-                    },
+                    lastMoveSquares = lastMoveSquares(game),
                     checkSquare = if (game.position.isCheck) {
                         com.lokeachess.app.ui.components.BoardGeometry.kingSquare(
                             pieces = game.position.pieces,
@@ -221,16 +217,10 @@ fun GameScreen(
                             ),
                         )
                     }.orEmpty(),
-                    animatePieces = !fogOfWar,
-                    explosionSquares = if (fogOfWar) emptySet() else atomicEffectSquares,
-                    captureSquares = if (fogOfWar) {
-                        captureEffectSquares intersect visibleSquares
-                    } else {
-                        captureEffectSquares
-                    },
+                    animatePieces = true,
+                    explosionSquares = atomicEffectSquares,
+                    captureSquares = captureEffectSquares,
                     duckSquare = game.position.duckSquare,
-                    visibleSquares = visibleSquares,
-                    fogOfWar = fogOfWar,
                 )
             }
 

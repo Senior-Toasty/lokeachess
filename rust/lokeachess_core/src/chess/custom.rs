@@ -625,29 +625,6 @@ impl CustomPosition {
         }
     }
 
-    pub(crate) fn visible_squares(&self) -> Vec<String> {
-        if self.variant != ChessVariant::FogOfWar {
-            return Vec::new();
-        }
-        let mut visible = self.board.by_color(self.turn);
-        for mv in self.piece_moves() {
-            visible |= Bitboard::from(mv.to());
-            if let Move::Castle { king, rook } = mv {
-                visible |= Bitboard::from(rook_to(king, rook));
-            }
-            if let Move::EnPassant { to, .. } = mv {
-                let captured = if self.turn == Color::White {
-                    to.offset(-8)
-                } else {
-                    to.offset(8)
-                };
-                if let Some(captured) = captured {
-                    visible |= Bitboard::from(captured);
-                }
-            }
-        }
-        visible.into_iter().map(|sq| sq.to_string()).collect()
-    }
 }
 
 fn rook_to(king: Square, rook: Square) -> Square {
@@ -666,7 +643,7 @@ pub(crate) fn parse_custom_fen(
     variant: ChessVariant,
     fen_str: &str,
 ) -> Result<CustomPosition, LokeachessCoreError> {
-    if !matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if !matches!(variant, ChessVariant::DuckChess) {
         return Err(LokeachessCoreError::InvalidInput {
             detail: format!("{variant:?} is not a custom variant."),
         });
@@ -1041,7 +1018,6 @@ pub(crate) fn build_snapshot(pos: &CustomPosition, repetition_count_current: u32
         outcome: effective_outcome,
         duck_square: pos.duck.map(|sq| sq.to_string()),
         duck_placement_required: pos.duck_placement_required,
-        visible_squares: pos.visible_squares(),
     }
 }
 
@@ -1435,44 +1411,6 @@ mod tests {
     }
 
     #[test]
-    fn fog_allows_moving_into_attack_and_capturing_the_king() {
-        let fen = "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1";
-        let snapshot = build_snapshot(
-            &parse_custom_fen(ChessVariant::FogOfWar, fen).unwrap(),
-            1,
-        );
-        assert!(snapshot.legal_moves.iter().any(|mv| mv.uci == "e1e2"));
-        let applied = apply(fen, ChessVariant::FogOfWar, "e1e2");
-        assert_eq!(applied.captured_piece.map(|piece| piece.role), Some(PieceRole::Rook));
-        assert!(!applied.is_check);
-    }
-
-    #[test]
-    fn fog_captures_the_king_and_wins() {
-        let fen = "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1";
-        let applied = apply(fen, ChessVariant::FogOfWar, "e2e8");
-        assert_eq!(applied.captured_piece.map(|piece| piece.role), Some(PieceRole::King));
-        assert_eq!(
-            applied.position_after.outcome,
-            GameOutcome::VariantWin {
-                winner: ChessColor::White
-            }
-        );
-    }
-
-    #[test]
-    fn fog_hides_squares_the_side_cannot_reach() {
-        let snapshot = build_snapshot(
-            &parse_custom_fen(ChessVariant::FogOfWar, STANDARD_START_FEN).unwrap(),
-            1,
-        );
-        assert!(snapshot.visible_squares.contains(&"e2".to_string()));
-        assert!(snapshot.visible_squares.contains(&"e4".to_string()));
-        assert!(!snapshot.visible_squares.contains(&"e7".to_string()));
-        assert!(!snapshot.visible_squares.contains(&"e8".to_string()));
-    }
-
-    #[test]
     fn duck_move_requires_a_duck_placement_before_the_turn_passes() {
         let fen = STANDARD_START_FEN;
         let piece = apply(fen, ChessVariant::DuckChess, "e2e4");
@@ -1533,22 +1471,6 @@ mod tests {
         let final_pos = parse_custom_fen(ChessVariant::DuckChess, &parsed.final_fen).unwrap();
         assert_eq!(final_pos.duck, Some(Square::F4));
         assert_eq!(final_pos.turn, Color::White);
-    }
-
-    #[test]
-    fn fog_pgn_round_trips_standard_moves() {
-        let moves = vec!["e2e4".to_string(), "e7e5".to_string(), "g1f3".to_string()];
-        let pgn = crate::chess::engine::export_variant_pgn_game(
-            ChessVariant::FogOfWar,
-            &[],
-            None,
-            &moves,
-            None,
-        )
-        .unwrap();
-        assert!(pgn.contains("[Variant \"Fog of War\"]"), "{pgn}");
-        let parsed = parse_custom_pgn_game(ChessVariant::FogOfWar, &pgn).unwrap();
-        assert_eq!(parsed.moves_uci, moves);
     }
 
     #[test]

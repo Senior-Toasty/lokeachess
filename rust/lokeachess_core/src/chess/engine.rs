@@ -61,7 +61,7 @@ fn variant_engine_config(variant: ChessVariant) -> (Variant, CastlingMode) {
         ChessVariant::Atomic => Variant::Atomic,
         ChessVariant::Horde => Variant::Horde,
         ChessVariant::RacingKings => Variant::RacingKings,
-        ChessVariant::DuckChess | ChessVariant::FogOfWar => Variant::Chess,
+        ChessVariant::DuckChess => Variant::Chess,
     };
     let castling_mode = if variant == ChessVariant::Chess960 {
         CastlingMode::Chess960
@@ -242,7 +242,6 @@ pub(crate) fn build_snapshot(
         outcome,
         duck_square: None,
         duck_placement_required: false,
-        visible_squares: Vec::new(),
     }
 }
 
@@ -254,7 +253,7 @@ pub fn inspect_variant_position(
     variant: ChessVariant,
     fen: &str,
 ) -> Result<PositionSnapshot, LokeachessCoreError> {
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         let pos = parse_custom_fen(variant, fen)?;
         return Ok(build_custom_snapshot(&pos, 1));
     }
@@ -330,14 +329,14 @@ fn apply_resolved_move(
 /// Returns the moves that the side not currently to move could queue as a
 /// premove from `from_square`. The position is evaluated with the turn
 /// swapped, so promotion choices and castling come from the same shakmaty
-/// rules used for real moves. Duck Chess and Fog of War do not support
+/// rules used for real moves. Duck Chess does not support
 /// premoves.
 pub fn premove_moves(
     variant: ChessVariant,
     fen: &str,
     from_square: &str,
 ) -> Result<Vec<LegalMoveInfo>, LokeachessCoreError> {
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         return Err(LokeachessCoreError::UnsupportedCapability {
             capability: "premove_moves is unavailable for custom-rule variants".to_string(),
         });
@@ -386,7 +385,7 @@ pub fn apply_variant_move_squares(
     to_square: &str,
     promotion: Option<PieceRole>,
 ) -> Result<AppliedMoveResult, LokeachessCoreError> {
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         return apply_custom_move_squares(
             variant,
             fen,
@@ -454,7 +453,7 @@ pub fn apply_variant_uci_move(
     fen: &str,
     uci: &str,
 ) -> Result<AppliedMoveResult, LokeachessCoreError> {
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         return apply_custom_uci_move(variant, fen, uci);
     }
     let pos = parse_variant_fen(variant, fen)?;
@@ -482,7 +481,7 @@ pub fn replay_variant_game_line(
     initial_fen: Option<&str>,
     moves_uci: &[String],
 ) -> Result<GameReplayResult, LokeachessCoreError> {
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         let start_fen_str = initial_fen
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -546,7 +545,7 @@ pub fn variant_start_fen(
     if variant == ChessVariant::Chess960 {
         return Ok(generate_chess960_start_fen(seed));
     }
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         return Ok(STANDARD_START_FEN.to_string());
     }
     let (shakmaty_variant, _) = variant_engine_config(variant);
@@ -795,7 +794,7 @@ pub fn parse_variant_pgn_game(
     variant: ChessVariant,
     pgn: &str,
 ) -> Result<ParsedPgnGame, LokeachessCoreError> {
-    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if matches!(variant, ChessVariant::DuckChess) {
         parse_custom_pgn_game(variant, pgn)
     } else {
         parse_pgn_game(pgn)
@@ -952,7 +951,7 @@ pub fn export_variant_pgn_game(
     moves_uci: &[String],
     result_override: Option<&str>,
 ) -> Result<String, LokeachessCoreError> {
-    if !matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+    if !matches!(variant, ChessVariant::DuckChess) {
         return export_pgn_game(headers, initial_fen, moves_uci, result_override);
     }
     let start_fen = initial_fen
@@ -1038,12 +1037,6 @@ pub fn export_variant_pgn_game(
             tokens.push(format!("{fullmove}... {}", applied.san));
         } else {
             tokens.push(applied.san.clone());
-        }
-        if variant == ChessVariant::FogOfWar {
-            if !white_turn {
-                fullmove += 1;
-            }
-            white_turn = !white_turn;
         }
     }
     tokens.push(result_tag);

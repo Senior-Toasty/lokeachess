@@ -17,7 +17,7 @@ import com.lokeachess.core.database.entity.MoveEntity
         MoveEntity::class,
         GameSettingsEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class LokeachessDatabase : RoomDatabase() {
@@ -43,7 +43,26 @@ object LokeachessMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * Fog of War was cancelled and its variant was removed. Saved Fog of War games keep
+     * every row (cards, clocks, moves), but are tagged as retired so the loader skips them
+     * instead of replaying fog moves as standard chess. The default variant setting falls
+     * back to Standard for the same reason.
+     */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "UPDATE games SET variant = 'FOG_OF_WAR_RETIRED' " +
+                    "WHERE variant IN ('FOG_OF_WAR', 'FOGOFWAR')",
+            )
+            db.execSQL(
+                "UPDATE game_settings SET default_variant = 'STANDARD' " +
+                    "WHERE default_variant IN ('FOG_OF_WAR', 'FOGOFWAR')",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
 
 object LokeachessDatabaseFactory {

@@ -21,11 +21,7 @@ class LichessVariantCopyTest {
             ChessVariant.FROM_POSITION to ("From Position" to "Standard chess from a custom position."),
             ChessVariant.DUCK_CHESS to (
                 "Duck Chess" to
-                    "After every move, place the duck on an empty square. The duck blocks all pieces and gives no check."
-                ),
-            ChessVariant.FOG_OF_WAR to (
-                "Fog of War" to
-                    "You only see your own pieces and the squares they can reach. There is no check; capture the enemy king to win."
+                    "Move a piece, then move the duck to any empty square. The duck blocks every line. Capture the king to win."
                 ),
         )
         expected.forEach { (variant, copy) ->

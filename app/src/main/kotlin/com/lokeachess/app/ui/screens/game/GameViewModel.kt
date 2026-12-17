@@ -75,8 +75,7 @@ data class GameUiState(
             premovesEnabled &&
             game?.status == GameStatus.ONGOING &&
             !isPlayerTurn &&
-            game?.variant != ChessVariant.DUCK_CHESS &&
-            game?.variant != ChessVariant.FOG_OF_WAR
+            game?.variant != ChessVariant.DUCK_CHESS
 
     val premoveSquares: Set<String>
         get() = premove?.let { setOf(it.fromSquare, it.toSquare) } ?: emptySet()
@@ -122,8 +121,7 @@ class GameViewModel(
                     val premoveAllowed = !gameEnded &&
                         current.isComputerGame &&
                         current.premovesEnabled &&
-                        game?.variant != ChessVariant.DUCK_CHESS &&
-                        game?.variant != ChessVariant.FOG_OF_WAR
+                        game?.variant != ChessVariant.DUCK_CHESS
                     val duckTargets = if (game?.status == GameStatus.ONGOING &&
                         game.position.duckPlacementRequired
                     ) {

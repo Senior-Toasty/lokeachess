@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.ScreenSurface
-import com.lokeachess.app.ui.components.LichessGlyphIcon
+import com.lokeachess.app.ui.components.VariantGlyphIcon
 import com.lokeachess.app.ui.components.TimeControlPicker
 import com.lokeachess.app.ui.components.VariantPickerDialog
 import com.lokeachess.app.ui.components.lichessGlyph
@@ -298,8 +298,8 @@ private fun VariantChoiceCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
         ) {
-            LichessGlyphIcon(
-                glyph = variant.lichessGlyph(),
+            VariantGlyphIcon(
+                variant = variant,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 fontSize = 26,
