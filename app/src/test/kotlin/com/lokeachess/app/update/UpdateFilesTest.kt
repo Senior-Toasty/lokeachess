@@ -45,6 +45,18 @@ class UpdateFilesTest {
     }
 
     @Test
+    fun deletesInterruptedPartsForInstalledOrOlderVersions() {
+        val oldPart = File(directory, "lokeachess-1.7.apk.part").apply { writeText("old") }
+        val newerPart = File(directory, "lokeachess-1.9.apk.part").apply { writeText("newer") }
+
+        val removed = UpdateFiles.cleanupInstalled(directory, "1.8", 10_800)
+
+        assertEquals(listOf(oldPart.name), removed.map { it.name })
+        assertFalse(oldPart.exists())
+        assertTrue(newerPart.exists())
+    }
+
+    @Test
     fun ignoresFilesWithoutAVersionName() {
         val invalid = File(directory, "lokeachess-release.apk").apply { writeText("invalid") }
         val removed = UpdateFiles.cleanupInstalled(directory, "1.8", 10_800)

@@ -90,10 +90,19 @@ class UpdateModelsTest {
     }
 
     @Test
-    fun releaseCodeMustAlsoBeatInstalledCode() {
+    fun installedVersionCodeIsTheAuthority() {
         assertTrue(release("1.9").evaluateUpdate("dev", 20_000) is UpdateDecision.UpToDate)
-        assertTrue(release("1.9").evaluateUpdate("1.9", 100) is UpdateDecision.UpToDate)
+        assertTrue(release("1.9").evaluateUpdate("1.9", 10_900) is UpdateDecision.UpToDate)
         assertTrue(release("1.9").evaluateUpdate("1.9-debug", 10_900) is UpdateDecision.UpToDate)
+        assertTrue(release("1.9").evaluateUpdate("2.0", 10_800) is UpdateDecision.Available)
+        assertTrue(release("1.9").evaluateUpdate("1.0", 10_900) is UpdateDecision.UpToDate)
+    }
+
+    @Test
+    fun staleVersionNameDoesNotHideANewerVersionCode() {
+        val decision = release("1.9").evaluateUpdate("1.9", 100)
+        assertTrue(decision is UpdateDecision.Available)
+        assertEquals(10_900, (decision as UpdateDecision.Available).update.versionCode)
     }
 
     @Test

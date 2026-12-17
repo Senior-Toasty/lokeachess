@@ -1,0 +1,21 @@
+Lokeachess third-party notices
+==============================
+
+Orion Store
+-----------
+The in-app updater in this project is inspired by and adapts patterns from
+Orion Store, including its range-resume download engine, foreground download
+service, PackageInstaller session flow, and background update checks.
+
+Orion Store is licensed under the GNU General Public License, version 3.
+Copyright (C) 2024-2026 RookieZ
+Source: https://github.com/RookieEnough/Orion-Store
+
+The relevant adapted source files in that project include:
+- app/src/main/java/com/orion/store/AutoUpdate.kt
+- app/src/main/java/com/orion/store/platform/DownloadService.kt
+- app/src/main/java/com/orion/store/platform/SessionInstall.kt
+- app/src/main/java/com/orion/store/ui/ApkInstall.kt
+
+Lokeachess is also distributed under the GNU General Public License, version 3.
+See LICENSE for the full license text.

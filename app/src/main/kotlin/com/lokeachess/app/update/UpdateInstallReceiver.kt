@@ -11,18 +11,27 @@ import kotlinx.coroutines.launch
 
 class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val removed = UpdateFiles.cleanupInstalled(
-                    directory = UpdateFiles.directory(context),
-                    installedVersionName = BuildConfig.VERSION_NAME,
-                    installedVersionCode = BuildConfig.VERSION_CODE,
-                )
-                Log.i(TAG, "Removed ${removed.size} downloaded APK(s) after package replacement")
-            } finally {
-                pendingResult.finish()
+        when (intent.action) {
+            UpdateInstaller.ACTION_INSTALL_RESULT -> UpdateInstaller.onResult(context, intent)
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val removed = UpdateFiles.cleanupInstalled(
+                            directory = UpdateFiles.directory(context),
+                            installedVersionName = BuildConfig.VERSION_NAME,
+                            installedVersionCode = BuildConfig.VERSION_CODE,
+                        )
+                        UpdatePreferences(context).apply {
+                            clearReady()
+                            clearPending()
+                        }
+                        UpdateDownloads.reset()
+                        Log.i(TAG, "Removed ${removed.size} downloaded APK(s) after package replacement")
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
             }
         }
     }

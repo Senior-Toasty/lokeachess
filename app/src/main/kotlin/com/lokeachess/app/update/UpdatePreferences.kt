@@ -1,9 +1,12 @@
 package com.lokeachess.app.update
 
 import android.content.Context
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 class UpdatePreferences(context: Context) {
     private val preferences = context.getSharedPreferences("lokeachess_updates", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
 
     var autoCheck: Boolean
         get() = preferences.getBoolean(KEY_AUTO_CHECK, true)
@@ -13,9 +16,21 @@ class UpdatePreferences(context: Context) {
         get() = preferences.getBoolean(KEY_WIFI_ONLY, true)
         set(value) = preferences.edit().putBoolean(KEY_WIFI_ONLY, value).apply()
 
+    var batteryNotLow: Boolean
+        get() = preferences.getBoolean(KEY_BATTERY_NOT_LOW, true)
+        set(value) = preferences.edit().putBoolean(KEY_BATTERY_NOT_LOW, value).apply()
+
+    var checkIntervalHours: Int
+        get() = preferences.getInt(KEY_CHECK_INTERVAL_HOURS, UpdateUiState.DEFAULT_CHECK_INTERVAL_HOURS)
+        set(value) = preferences.edit().putInt(KEY_CHECK_INTERVAL_HOURS, value).apply()
+
     var lastCheckMillis: Long
         get() = preferences.getLong(KEY_LAST_CHECK, 0L)
         set(value) = preferences.edit().putLong(KEY_LAST_CHECK, value).apply()
+
+    var lastNotifiedVersionCode: Int
+        get() = preferences.getInt(KEY_LAST_NOTIFIED_VERSION_CODE, 0)
+        set(value) = preferences.edit().putInt(KEY_LAST_NOTIFIED_VERSION_CODE, value).apply()
 
     var skippedVersionCode: Int
         get() = preferences.getInt(KEY_SKIPPED_VERSION_CODE, 0)
@@ -25,11 +40,98 @@ class UpdatePreferences(context: Context) {
         get() = preferences.getString(KEY_SKIPPED_VERSION_NAME, null)
         set(value) = preferences.edit().putString(KEY_SKIPPED_VERSION_NAME, value).apply()
 
+    var lastSeenInstalledVersionCode: Int
+        get() = preferences.getInt(KEY_LAST_SEEN_INSTALLED_CODE, 0)
+        set(value) = preferences.edit().putInt(KEY_LAST_SEEN_INSTALLED_CODE, value).apply()
+
+    var readyUpdate: AvailableUpdate?
+        get() = decode(preferences.getString(KEY_READY_UPDATE, null))
+        set(value) = preferences.edit().putString(KEY_READY_UPDATE, value?.let(json::encodeToString)).apply()
+
+    var readyPath: String?
+        get() = preferences.getString(KEY_READY_PATH, null)
+        set(value) = preferences.edit().putString(KEY_READY_PATH, value).apply()
+
+    var readyChecksum: String?
+        get() = preferences.getString(KEY_READY_CHECKSUM, null)
+        set(value) = preferences.edit().putString(KEY_READY_CHECKSUM, value).apply()
+
+    var pendingUpdate: AvailableUpdate?
+        get() = decode(preferences.getString(KEY_PENDING_UPDATE, null))
+        set(value) = preferences.edit().putString(KEY_PENDING_UPDATE, value?.let(json::encodeToString)).apply()
+
+    var pendingPath: String?
+        get() = preferences.getString(KEY_PENDING_PATH, null)
+        set(value) = preferences.edit().putString(KEY_PENDING_PATH, value).apply()
+
+    var history: List<UpdateHistoryEntry>
+        get() = decodeList(preferences.getString(KEY_HISTORY, null))
+        set(value) = preferences.edit().putString(KEY_HISTORY, json.encodeToString(value)).apply()
+
+    var whatsNew: WhatsNew?
+        get() = decode(preferences.getString(KEY_WHATS_NEW, null))
+        set(value) = preferences.edit().putString(KEY_WHATS_NEW, value?.let(json::encodeToString)).apply()
+
+    var lastInstallStatus: Int
+        get() = preferences.getInt(KEY_LAST_INSTALL_STATUS, 0)
+        set(value) = preferences.edit().putInt(KEY_LAST_INSTALL_STATUS, value).apply()
+
+    var lastInstallMessage: String?
+        get() = preferences.getString(KEY_LAST_INSTALL_MESSAGE, null)
+        set(value) = preferences.edit().putString(KEY_LAST_INSTALL_MESSAGE, value).apply()
+
+    var lastInstallVersionCode: Int
+        get() = preferences.getInt(KEY_LAST_INSTALL_VERSION_CODE, 0)
+        set(value) = preferences.edit().putInt(KEY_LAST_INSTALL_VERSION_CODE, value).apply()
+
+    fun clearReady() {
+        preferences.edit()
+            .remove(KEY_READY_UPDATE)
+            .remove(KEY_READY_PATH)
+            .remove(KEY_READY_CHECKSUM)
+            .apply()
+    }
+
+    fun clearPending() {
+        preferences.edit()
+            .remove(KEY_PENDING_UPDATE)
+            .remove(KEY_PENDING_PATH)
+            .apply()
+    }
+
+    fun clearLastInstall() {
+        preferences.edit()
+            .remove(KEY_LAST_INSTALL_STATUS)
+            .remove(KEY_LAST_INSTALL_MESSAGE)
+            .remove(KEY_LAST_INSTALL_VERSION_CODE)
+            .apply()
+    }
+
+    private inline fun <reified T> decode(value: String?): T? =
+        value?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
+
+    private inline fun <reified T> decodeList(value: String?): List<T> =
+        value?.let { runCatching { json.decodeFromString<List<T>>(it) }.getOrNull() } ?: emptyList()
+
     private companion object {
         const val KEY_AUTO_CHECK = "auto_check"
         const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_BATTERY_NOT_LOW = "battery_not_low"
+        const val KEY_CHECK_INTERVAL_HOURS = "check_interval_hours"
         const val KEY_LAST_CHECK = "last_check"
+        const val KEY_LAST_NOTIFIED_VERSION_CODE = "last_notified_version_code"
         const val KEY_SKIPPED_VERSION_CODE = "skipped_version_code"
         const val KEY_SKIPPED_VERSION_NAME = "skipped_version_name"
+        const val KEY_LAST_SEEN_INSTALLED_CODE = "last_seen_installed_code"
+        const val KEY_READY_UPDATE = "ready_update"
+        const val KEY_READY_PATH = "ready_path"
+        const val KEY_READY_CHECKSUM = "ready_checksum"
+        const val KEY_PENDING_UPDATE = "pending_update"
+        const val KEY_PENDING_PATH = "pending_path"
+        const val KEY_HISTORY = "history"
+        const val KEY_WHATS_NEW = "whats_new"
+        const val KEY_LAST_INSTALL_STATUS = "last_install_status"
+        const val KEY_LAST_INSTALL_MESSAGE = "last_install_message"
+        const val KEY_LAST_INSTALL_VERSION_CODE = "last_install_version_code"
     }
 }

@@ -1,12 +1,11 @@
 package com.lokeachess.app.update
 
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
-import androidx.core.content.FileProvider
 import com.lokeachess.app.BuildConfig
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +13,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 class UpdateRepository(
     private val context: Context,
@@ -23,73 +25,156 @@ class UpdateRepository(
     private val client: ReleaseClient = GitHubReleaseClient(),
     private val downloader: UpdateDownloader = HttpUpdateDownloader(),
     private val preferences: UpdatePreferences = UpdatePreferences(context),
+    private val metadataReader: ApkMetadataReader = AndroidApkMetadataReader(context),
+    private val installedVersionName: String = BuildConfig.VERSION_NAME,
+    private val installedVersionCode: Int = BuildConfig.VERSION_CODE,
+    private val wifiChecker: () -> Boolean = { isOnWifi(context) },
+    private val notificationSender: (AvailableUpdate) -> Boolean = {
+        UpdateNotifications.notifyUpdateReady(context, it)
+    },
+    private val downloadStarter: (DownloadRequest) -> Unit = {
+        UpdateDownloadService.start(context, it)
+    },
+    private val installer: (File, AvailableUpdate) -> InstallOutcome = { file, update ->
+        UpdateInstaller.install(context, file, update)
+    },
+    private val installSettingsOpener: () -> Unit = {
+        UpdateInstaller.openInstallSettings(context)
+    },
+    private val installResults: StateFlow<InstallResult?> = UpdateInstaller.results,
+    private val updatesDirectory: File = UpdateFiles.directory(context),
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _state = MutableStateFlow(
         UpdateUiState(
             autoCheck = preferences.autoCheck,
             wifiOnly = preferences.wifiOnly,
+            batteryNotLow = preferences.batteryNotLow,
+            checkIntervalHours = preferences.checkIntervalHours,
             skippedVersionName = preferences.skippedVersionName,
             skippedVersionCode = preferences.skippedVersionCode.takeIf { it > 0 },
+            history = preferences.history,
+            notificationsEnabled = UpdateNotifications.notificationsEnabled(context),
         ),
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
+    private val checkInFlight = AtomicBoolean(false)
+    private val verificationMutex = Mutex()
+
     init {
-        scope.launch(Dispatchers.IO) { cleanupInstalledDownloads() }
+        UpdateNotifications.ensureChannels(context)
+        runCatching { UpdateScheduler.schedule(context, preferences) }
+        scope.launch(ioDispatcher) { restorePersistedState() }
+        scope.launch { installResults.collect { result -> result?.let(::handleInstallResult) } }
+        scope.launch { UpdateDownloads.state.collect { snapshot -> snapshot?.let(::handleDownloadSnapshot) } }
     }
 
     fun checkAutomatically() {
         if (!preferences.autoCheck) return
-        val now = System.currentTimeMillis()
-        if (now - preferences.lastCheckMillis < CHECK_INTERVAL_MILLIS) return
-        check(manual = false)
+        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
+        val intervalMillis = preferences.checkIntervalHours.coerceIn(
+            UpdateScheduler.MIN_INTERVAL_HOURS,
+            UpdateScheduler.MAX_INTERVAL_HOURS,
+        ) * 60L * 60L * 1000L
+        if (clock() - preferences.lastCheckMillis < intervalMillis) return
+        scope.launch { performCheck(manual = false, background = true) }
     }
 
     fun check(manual: Boolean) {
-        if (_state.value.isChecking || _state.value.isDownloading) return
-        scope.launch {
-            _state.update { it.copy(isChecking = true, message = null) }
-            val result = client.latestRelease()
-            preferences.lastCheckMillis = System.currentTimeMillis()
-            result.onSuccess { release ->
-                handleCheckResult(release, manual)
-            }.onFailure { error ->
-                Log.w(TAG, "Update check failed", error)
-                _state.update {
-                    it.copy(
-                        isChecking = false,
-                        message = if (manual) {
-                            "Could not check for updates. ${error.message ?: "Try again later."}"
-                        } else {
-                            null
-                        },
-                    )
-                }
+        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
+        if (manual) _state.update { it.copy(message = null, failedReason = null) }
+        scope.launch { performCheck(manual = manual, background = false) }
+    }
+
+    suspend fun runBackgroundCheck() {
+        if (!preferences.autoCheck) return
+        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
+        performCheck(manual = false, background = true)
+    }
+
+    private suspend fun performCheck(manual: Boolean, background: Boolean) {
+        if (!checkInFlight.compareAndSet(false, true)) return
+        val previousPhase = _state.value.phase
+        val previousHadDownload = _state.value.downloadedApk != null
+        val previousMessage = _state.value.message
+        val previousFailedReason = _state.value.failedReason
+        try {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.CHECKING,
+                    message = null,
+                    failedReason = null,
+                    installPermissionRequired = false,
+                )
             }
+            val result = client.latestRelease()
+            preferences.lastCheckMillis = clock()
+            result.onSuccess { release -> handleCheckResult(release, manual, background) }
+                .onFailure { error ->
+                    Log.w(TAG, "Update check failed", error)
+                    val reason = error.message ?: "GitHub could not be reached."
+                    _state.update {
+                        val preserve = background && (
+                            previousHadDownload ||
+                                previousPhase == UpdatePhase.READY ||
+                                previousPhase == UpdatePhase.AVAILABLE
+                            )
+                        it.copy(
+                            phase = when {
+                                !preserve -> UpdatePhase.FAILED
+                                previousPhase == UpdatePhase.READY ||
+                                    previousPhase == UpdatePhase.AVAILABLE -> previousPhase
+                                previousHadDownload -> UpdatePhase.READY
+                                else -> it.phase
+                            },
+                            failedReason = if (preserve) previousFailedReason else reason,
+                            message = if (manual) {
+                                "Could not check for updates. $reason"
+                            } else if (preserve) {
+                                previousMessage
+                            } else {
+                                it.message
+                            },
+                        )
+                    }
+                }
+        } finally {
+            checkInFlight.set(false)
         }
     }
 
-    private fun handleCheckResult(release: GitHubRelease, manual: Boolean) {
-        when (val decision = release.evaluateUpdate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)) {
+    private fun handleCheckResult(release: GitHubRelease, manual: Boolean, background: Boolean) {
+        when (val decision = release.evaluateUpdate(installedVersionName, installedVersionCode)) {
             is UpdateDecision.Available -> {
                 val skipped = preferences.skippedVersionCode == decision.update.versionCode
-                Log.i(
-                    TAG,
-                    "Update check: installed=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), " +
-                        "latest=${decision.latest.name} (${decision.latest.code}), skipped=$skipped",
-                )
+                val currentlyReady = _state.value.available?.versionCode == decision.update.versionCode &&
+                    _state.value.downloadedApk != null
+                val currentlyDownloading = _state.value.phase == UpdatePhase.DOWNLOADING &&
+                    _state.value.available?.versionCode == decision.update.versionCode
+                val alreadyNotified = preferences.lastNotifiedVersionCode == decision.update.versionCode
+                if (background && !skipped && !currentlyReady && !alreadyNotified) {
+                    val notified = notificationSender(decision.update)
+                    if (notified) preferences.lastNotifiedVersionCode = decision.update.versionCode
+                    _state.update { it.copy(notificationsEnabled = notified || it.notificationsEnabled) }
+                }
                 _state.update {
                     it.copy(
-                        isChecking = false,
+                        phase = when {
+                            currentlyReady -> UpdatePhase.READY
+                            currentlyDownloading -> UpdatePhase.DOWNLOADING
+                            skipped -> UpdatePhase.SKIPPED
+                            else -> UpdatePhase.AVAILABLE
+                        },
+                        available = decision.update,
                         latestVersionName = decision.latest.name,
                         latestVersionCode = decision.latest.code,
-                        available = if (skipped) null else decision.update,
-                        showDialog = !skipped,
                         skippedVersionName = preferences.skippedVersionName,
                         skippedVersionCode = preferences.skippedVersionCode.takeIf { code -> code > 0 },
-                        message = if (skipped) {
-                            "Version ${decision.update.versionName} was skipped. " +
-                                "Installed ${BuildConfig.VERSION_NAME}, latest ${decision.latest.name}."
+                        failedReason = null,
+                        message = if (skipped && manual) {
+                            "Version ${decision.update.versionName} is skipped. Tap Unskip to offer it again."
                         } else {
                             null
                         },
@@ -97,221 +182,637 @@ class UpdateRepository(
                 }
             }
 
-            is UpdateDecision.UpToDate -> {
-                Log.i(
-                    TAG,
-                    "Update check: installed=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), " +
-                        "latest=${decision.latest.name} (${decision.latest.code}), up to date",
+            is UpdateDecision.UpToDate -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.UP_TO_DATE,
+                    latestVersionName = decision.latest.name,
+                    latestVersionCode = decision.latest.code,
+                    available = null,
+                    downloadedApk = null,
+                    downloadProgress = null,
+                    failedReason = null,
+                    message = if (manual) {
+                        "You are on the latest version (installed $installedVersionName, " +
+                            "latest ${decision.latest.name})."
+                    } else {
+                        null
+                    },
                 )
-                _state.update {
-                    it.copy(
-                        isChecking = false,
-                        latestVersionName = decision.latest.name,
-                        latestVersionCode = decision.latest.code,
-                        available = null,
-                        showDialog = false,
-                        message = if (manual) {
-                            "You are on the latest version " +
-                                "(installed ${BuildConfig.VERSION_NAME}, latest ${decision.latest.name})."
-                        } else {
-                            null
-                        },
-                    )
-                }
             }
 
-            is UpdateDecision.MissingApk -> {
-                Log.w(TAG, "Update check: release ${decision.latest.name} has no installable APK")
-                _state.update {
-                    it.copy(
-                        isChecking = false,
-                        latestVersionName = decision.latest.name,
-                        latestVersionCode = decision.latest.code,
-                        available = null,
-                        showDialog = false,
-                        message = if (manual) "The latest release has no installable APK." else null,
-                    )
-                }
+            is UpdateDecision.MissingApk -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.UP_TO_DATE,
+                    latestVersionName = decision.latest.name,
+                    latestVersionCode = decision.latest.code,
+                    available = null,
+                    message = if (manual) "The latest release has no installable APK." else null,
+                )
             }
 
-            is UpdateDecision.Ignored -> {
-                Log.i(TAG, "Update check: release ${decision.latest.name} is a draft or prerelease")
-                _state.update {
-                    it.copy(
-                        isChecking = false,
-                        latestVersionName = decision.latest.name,
-                        latestVersionCode = decision.latest.code,
-                        available = null,
-                        showDialog = false,
-                        message = if (manual) "No stable release is available." else null,
-                    )
-                }
+            is UpdateDecision.Ignored -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.UP_TO_DATE,
+                    latestVersionName = decision.latest.name,
+                    latestVersionCode = decision.latest.code,
+                    available = null,
+                    message = if (manual) "No stable release is available." else null,
+                )
             }
 
-            is UpdateDecision.InvalidVersion -> {
-                Log.w(TAG, "Update check: release tag '${decision.rawTag}' is not a valid version")
-                _state.update {
-                    it.copy(
-                        isChecking = false,
-                        latestVersionName = null,
-                        latestVersionCode = null,
-                        available = null,
-                        showDialog = false,
-                        message = if (manual) {
-                            "The latest release tag '${decision.rawTag}' is not a valid version. " +
-                                "No update was offered."
-                        } else {
-                            null
-                        },
-                    )
-                }
+            is UpdateDecision.InvalidVersion -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    latestVersionName = null,
+                    latestVersionCode = null,
+                    available = null,
+                    failedReason = "Release tag '${decision.rawTag}' is not a valid version.",
+                    message = if (manual) {
+                        "The latest release tag '${decision.rawTag}' is not a valid version. No update was offered."
+                    } else {
+                        null
+                    },
+                )
             }
         }
     }
 
     fun download() {
         val update = _state.value.available ?: return
-        if (_state.value.isDownloading) return
-        if (_state.value.wifiOnly && !isOnWifi()) {
-            _state.update { it.copy(message = "Connect to Wi-Fi, or turn off Wi-Fi-only downloads.") }
-            return
-        }
-        val checksumAsset = update.checksumAsset
-        if (checksumAsset == null) {
-            _state.update { it.copy(message = "This release has no checksum file, so the update was not downloaded.") }
-            return
-        }
-        scope.launch {
-            _state.update { it.copy(isDownloading = true, downloadProgress = 0, message = null) }
-            val destination = updateFile(update)
-            val downloaded = downloader.download(update.apkAsset.downloadUrl, destination) { progress ->
-                _state.update { it.copy(downloadProgress = progress) }
-            }.getOrElse { error ->
-                _state.update {
-                    it.copy(
-                        isDownloading = false,
-                        downloadProgress = null,
-                        message = "Download failed. ${error.message ?: "Check your connection and retry."}",
-                    )
-                }
-                return@launch
-            }
-            val checksumText = downloader.readText(checksumAsset.downloadUrl).getOrElse { error ->
-                downloaded.delete()
-                _state.update {
-                    it.copy(
-                        isDownloading = false,
-                        downloadProgress = null,
-                        message = "Could not read the checksum. ${error.message ?: "Try again later."}",
-                    )
-                }
-                return@launch
-            }
-            val expected = ReleaseAssets.parseChecksum(checksumText)
-            val actual = withContext(Dispatchers.IO) { Checksums.sha256(downloaded) }
-            if (expected == null || expected != actual) {
-                downloaded.delete()
-                _state.update {
-                    it.copy(
-                        isDownloading = false,
-                        downloadProgress = null,
-                        downloadedApk = null,
-                        message = "Checksum did not match. The download was deleted.",
-                    )
-                }
-                return@launch
-            }
+        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
+        if (_state.value.wifiOnly && !wifiChecker()) {
             _state.update {
                 it.copy(
-                    isDownloading = false,
-                    downloadProgress = 100,
-                    downloadedApk = downloaded,
-                    message = "Download verified. Tap Install update to continue.",
+                    phase = UpdatePhase.FAILED,
+                    failedReason = "Wi-Fi is required for downloads.",
+                    message = "Connect to Wi-Fi, or turn off Wi-Fi-only downloads.",
+                )
+            }
+            return
+        }
+        if (update.checksumAsset == null) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    failedReason = "Release has no SHA-256 checksum.",
+                    message = "This release has no checksum file, so the update was not downloaded.",
+                )
+            }
+            return
+        }
+        val destination = updateFile(update)
+        preferences.pendingUpdate = update
+        preferences.pendingPath = destination.absolutePath
+        UpdateDownloads.reset()
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.DOWNLOADING,
+                available = update,
+                downloadProgress = 0,
+                downloadBytes = 0L,
+                downloadTotalBytes = update.apkAsset.sizeBytes,
+                downloadedApk = null,
+                message = null,
+                failedReason = null,
+                installPermissionRequired = false,
+            )
+        }
+        runCatching { downloadStarter(DownloadRequest(update, destination)) }
+            .onFailure { error ->
+                preferences.clearPending()
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.FAILED,
+                        downloadProgress = null,
+                        failedReason = error.message ?: "Could not start the download.",
+                        message = "Could not start the download. ${error.message ?: "Try again."}",
+                    )
+                }
+            }
+    }
+
+    private fun handleDownloadSnapshot(snapshot: DownloadSnapshot) {
+        val current = _state.value
+        val update = current.available ?: return
+        if (snapshot.versionCode != update.versionCode) return
+        when (snapshot.status) {
+            DownloadStatus.RUNNING -> {
+                if (current.phase == UpdatePhase.DOWNLOADING) {
+                    _state.update {
+                        it.copy(
+                            downloadProgress = snapshot.progress,
+                            downloadBytes = snapshot.bytes,
+                            downloadTotalBytes = snapshot.totalBytes ?: it.downloadTotalBytes,
+                        )
+                    }
+                }
+            }
+
+            DownloadStatus.COMPLETED -> {
+                val path = preferences.pendingPath ?: updateFile(update).absolutePath
+                val file = File(path)
+                if (!file.exists() || file.length() == 0L) {
+                    _state.update {
+                        it.copy(
+                            phase = UpdatePhase.FAILED,
+                            downloadProgress = null,
+                            failedReason = "The downloaded file is empty.",
+                            message = "The downloaded file is empty. Tap Retry to download it again.",
+                        )
+                    }
+                    return
+                }
+                _state.update {
+                    it.copy(
+                        downloadProgress = 100,
+                        downloadBytes = file.length(),
+                        downloadTotalBytes = file.length(),
+                        message = "Download finished. Verifying…",
+                    )
+                }
+                scope.launch { verifyAndPromote(update, file) }
+            }
+
+            DownloadStatus.FAILED -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    downloadProgress = null,
+                    failedReason = snapshot.error ?: "Download failed.",
+                    message = "Download failed. ${snapshot.error ?: "Check your connection and tap Retry."}",
                 )
             }
         }
     }
 
-    fun installDownloaded() {
-        val file = _state.value.downloadedApk
-        if (file == null || !file.exists()) {
-            _state.update { it.copy(message = "The update file is missing. Download it again.") }
-            return
-        }
-        runCatching {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    private suspend fun verifyAndPromote(update: AvailableUpdate, file: File): Boolean =
+        verificationMutex.withLock {
+            val checksumAsset = update.checksumAsset
+            if (checksumAsset == null) {
+                return@withLock failVerification(
+                    file,
+                    "This release has no SHA-256 checksum, so the update was not installed.",
+                )
             }
-            context.startActivity(intent)
-        }.onFailure {
+            val checksumText = downloader.readText(checksumAsset.downloadUrl).getOrElse { error ->
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.FAILED,
+                        downloadProgress = null,
+                        failedReason = "Could not read the release checksum.",
+                        message = "Could not read the release checksum. ${error.message ?: "Try again later."}",
+                    )
+                }
+                return@withLock false
+            }
+            val expected = ReleaseAssets.parseChecksum(checksumText)
+            val actual = withContext(ioDispatcher) { Checksums.sha256(file) }
+            val verification = UpdateVerifier.verify(
+                expectedSha256 = expected,
+                actualSha256 = actual,
+                apk = metadataReader.read(file),
+                expectedPackageName = context.packageName,
+                expectedVersionCode = update.versionCode,
+                installedVersionCode = installedVersionCode,
+                installedSignerFingerprints = metadataReader.installedSignerFingerprints(),
+            )
+            if (verification is UpdateVerification.Invalid) {
+                return@withLock failVerification(file, verification.reason)
+            }
+            preferences.readyUpdate = update
+            preferences.readyPath = file.absolutePath
+            preferences.readyChecksum = expected
+            preferences.clearPending()
+            recordHistory(update, UpdateHistoryStatus.READY)
             _state.update {
                 it.copy(
-                    message = "Could not open the installer. Allow Lokeachess to install unknown apps in Android settings, then retry.",
+                    phase = UpdatePhase.READY,
+                    available = update,
+                    downloadedApk = file,
+                    downloadProgress = 100,
+                    downloadBytes = file.length(),
+                    downloadTotalBytes = file.length(),
+                    failedReason = null,
+                    message = "Download verified. Tap Install update to continue.",
                 )
+            }
+            true
+        }
+
+    private fun failVerification(file: File, reason: String): Boolean {
+        file.delete()
+        File("${file.path}.part").delete()
+        preferences.clearPending()
+        preferences.clearReady()
+        _state.value.available?.let { recordHistory(it, UpdateHistoryStatus.FAILED) }
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.FAILED,
+                downloadProgress = null,
+                downloadedApk = null,
+                failedReason = reason,
+                message = reason,
+            )
+        }
+        return false
+    }
+
+    fun installDownloaded() {
+        if (_state.value.phase in setOf(UpdatePhase.DOWNLOADING, UpdatePhase.INSTALLING)) return
+        val update = _state.value.available ?: preferences.readyUpdate ?: return
+        val file = _state.value.downloadedApk ?: preferences.readyPath?.let(::File)
+        if (file == null || !file.exists()) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    downloadedApk = null,
+                    failedReason = "The update file is missing.",
+                    message = "The update file is missing. Download it again.",
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.INSTALLING,
+                message = "Checking the downloaded update…",
+                failedReason = null,
+                installPermissionRequired = false,
+            )
+        }
+        scope.launch {
+            val verification = withContext(ioDispatcher) {
+                UpdateVerifier.verify(
+                    expectedSha256 = preferences.readyChecksum,
+                    actualSha256 = Checksums.sha256(file),
+                    apk = metadataReader.read(file),
+                    expectedPackageName = context.packageName,
+                    expectedVersionCode = update.versionCode,
+                    installedVersionCode = installedVersionCode,
+                    installedSignerFingerprints = metadataReader.installedSignerFingerprints(),
+                )
+            }
+            if (verification is UpdateVerification.Invalid) {
+                failVerification(file, verification.reason)
+                return@launch
+            }
+            when (val outcome = withContext(ioDispatcher) { installer(file, update) }) {
+                InstallOutcome.NeedsPermission -> _state.update {
+                    it.copy(
+                        phase = UpdatePhase.FAILED,
+                        installPermissionRequired = true,
+                        failedReason = "Install permission is required.",
+                        message = "Allow Lokeachess to install unknown apps, then tap Install update again.",
+                    )
+                }
+
+                is InstallOutcome.Failed -> _state.update {
+                    it.copy(
+                        phase = UpdatePhase.FAILED,
+                        failedReason = outcome.message,
+                        message = "Android could not start the update. ${outcome.message}",
+                    )
+                }
+
+                InstallOutcome.Started -> {
+                    recordHistory(update, UpdateHistoryStatus.INSTALLING)
+                    _state.update {
+                        it.copy(
+                            phase = UpdatePhase.INSTALLING,
+                            message = "Android is installing the update. It may ask you to confirm.",
+                            failedReason = null,
+                            installPermissionRequired = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleInstallResult(result: InstallResult) {
+        val update = _state.value.available ?: preferences.readyUpdate
+        when (result.state) {
+            UpdateInstaller.STATE_SUCCESS -> {
+                update?.let { recordHistory(it, UpdateHistoryStatus.INSTALLED) }
+                preferences.clearReady()
+                preferences.clearPending()
+                preferences.clearLastInstall()
+                UpdateDownloads.reset()
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.UP_TO_DATE,
+                        available = null,
+                        downloadedApk = null,
+                        downloadProgress = null,
+                        message = "Update installed. Lokeachess will restart.",
+                        failedReason = null,
+                        installPermissionRequired = false,
+                    )
+                }
+            }
+
+            UpdateInstaller.STATE_PENDING_USER_ACTION -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    message = result.message ?: "Android asked you to confirm the install.",
+                )
+            }
+
+            else -> {
+                update?.let { recordHistory(it, UpdateHistoryStatus.FAILED) }
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.FAILED,
+                        failedReason = result.message ?: "Android rejected the update.",
+                        message = "The update was not installed. ${result.message ?: "Try again."}",
+                    )
+                }
             }
         }
     }
 
     fun skipVersion() {
         val update = _state.value.available ?: return
-        if (_state.value.isDownloading) return
+        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
         preferences.skippedVersionCode = update.versionCode
         preferences.skippedVersionName = update.versionName
         _state.value.downloadedApk?.takeIf { it.exists() }?.delete()
+        preferences.clearReady()
+        preferences.clearPending()
         _state.update {
             it.copy(
-                showDialog = false,
-                available = null,
+                phase = UpdatePhase.SKIPPED,
                 downloadedApk = null,
                 downloadProgress = null,
                 skippedVersionCode = update.versionCode,
                 skippedVersionName = update.versionName,
-                message = "Version ${update.versionName} was skipped. " +
-                    "Installed ${BuildConfig.VERSION_NAME}, latest ${update.versionName}.",
+                message = "Version ${update.versionName} is skipped. Tap Unskip to offer it again.",
             )
         }
-        Log.i(TAG, "Skipped update ${update.versionName} (${update.versionCode})")
     }
 
-    fun dismissDialog() {
-        _state.update { it.copy(showDialog = false) }
+    fun unskipVersion() {
+        preferences.skippedVersionCode = 0
+        preferences.skippedVersionName = null
+        val update = _state.value.available
+        _state.update {
+            it.copy(
+                phase = if (update != null) UpdatePhase.AVAILABLE else UpdatePhase.IDLE,
+                skippedVersionCode = null,
+                skippedVersionName = null,
+                message = null,
+                failedReason = null,
+            )
+        }
+    }
+
+    fun retry() {
+        val update = _state.value.available ?: return
+        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
+        val readyFile = _state.value.downloadedApk
+            ?: preferences.readyPath?.let(::File)
+            ?: preferences.pendingPath?.let(::File)
+        if (readyFile != null && readyFile.exists()) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.DOWNLOADING,
+                    downloadProgress = 0,
+                    failedReason = null,
+                    message = "Verifying the downloaded update…",
+                )
+            }
+            scope.launch { verifyAndPromote(update, readyFile) }
+        } else {
+            download()
+        }
+    }
+
+    fun dismissWhatsNew() {
+        preferences.whatsNew = null
+        _state.update { it.copy(whatsNew = null) }
     }
 
     fun setAutoCheck(enabled: Boolean) {
         preferences.autoCheck = enabled
         _state.update { it.copy(autoCheck = enabled) }
+        schedule()
     }
 
     fun setWifiOnly(enabled: Boolean) {
         preferences.wifiOnly = enabled
         _state.update { it.copy(wifiOnly = enabled) }
+        schedule()
+    }
+
+    fun setBatteryNotLow(enabled: Boolean) {
+        preferences.batteryNotLow = enabled
+        _state.update { it.copy(batteryNotLow = enabled) }
+        schedule()
+    }
+
+    fun setCheckIntervalHours(hours: Int) {
+        val safe = hours.coerceIn(UpdateScheduler.MIN_INTERVAL_HOURS, UpdateScheduler.MAX_INTERVAL_HOURS)
+        preferences.checkIntervalHours = safe
+        _state.update { it.copy(checkIntervalHours = safe) }
+        schedule()
+    }
+
+    fun openInstallSettings() {
+        installSettingsOpener()
+    }
+
+    fun refreshInstallPermission() {
+        if (!state.value.installPermissionRequired) return
+        if (!UpdateInstaller.canRequestInstalls(context)) return
+        _state.update {
+            it.copy(
+                phase = if (it.downloadedApk != null) UpdatePhase.READY else it.phase,
+                installPermissionRequired = false,
+                message = "Install permission is ready. Tap Install update.",
+                failedReason = null,
+            )
+        }
+    }
+
+    fun refreshNotificationSetting() {
+        _state.update { it.copy(notificationsEnabled = UpdateNotifications.notificationsEnabled(context)) }
+    }
+
+    private fun schedule() {
+        runCatching { UpdateScheduler.schedule(context, preferences) }
+    }
+
+    private suspend fun restorePersistedState() {
+        cleanupInstalledDownloads()
+        reconcileInstalledVersion()
+        restoreReady()
+        restorePending()
+        restoreLastInstallResult()
+    }
+
+    private fun restoreReady() {
+        val update = preferences.readyUpdate ?: return
+        val path = preferences.readyPath ?: return
+        val file = File(path)
+        if (!file.exists() || update.versionCode <= installedVersionCode) {
+            preferences.clearReady()
+            file.delete()
+            return
+        }
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.READY,
+                available = update,
+                latestVersionName = update.versionName,
+                latestVersionCode = update.versionCode,
+                downloadedApk = file,
+                downloadProgress = 100,
+                downloadBytes = file.length(),
+                downloadTotalBytes = file.length(),
+                message = "A verified update is ready to install.",
+            )
+        }
+    }
+
+    private fun restorePending() {
+        if (preferences.readyUpdate != null) return
+        val update = preferences.pendingUpdate ?: return
+        val path = preferences.pendingPath ?: return
+        val file = File(path)
+        val part = File("${file.path}.part")
+        if (file.exists() && file.length() > 0L) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    available = update,
+                    latestVersionName = update.versionName,
+                    latestVersionCode = update.versionCode,
+                    downloadProgress = null,
+                    failedReason = "Download finished but was not verified.",
+                    message = "Tap Retry to verify the downloaded update.",
+                )
+            }
+        } else if (part.exists() && part.length() > 0L) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    available = update,
+                    latestVersionName = update.versionName,
+                    latestVersionCode = update.versionCode,
+                    downloadProgress = null,
+                    downloadBytes = part.length(),
+                    downloadTotalBytes = update.apkAsset.sizeBytes,
+                    failedReason = "Download was interrupted.",
+                    message = "Download paused. Tap Retry to resume.",
+                )
+            }
+        } else {
+            preferences.clearPending()
+        }
+    }
+
+    private fun restoreLastInstallResult() {
+        val state = preferences.lastInstallStatus
+        if (state == 0) return
+        val update = _state.value.available ?: preferences.readyUpdate
+        when (state) {
+            UpdateInstaller.STATE_SUCCESS -> {
+                update?.let { recordHistory(it, UpdateHistoryStatus.INSTALLED) }
+                _state.value.downloadedApk?.takeIf { it.exists() }?.delete()
+                preferences.clearReady()
+                preferences.clearPending()
+                UpdateDownloads.reset()
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.UP_TO_DATE,
+                        available = null,
+                        downloadedApk = null,
+                        downloadProgress = null,
+                        message = "Update installed. Lokeachess will restart.",
+                        failedReason = null,
+                        installPermissionRequired = false,
+                    )
+                }
+            }
+            UpdateInstaller.STATE_PENDING_USER_ACTION -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    message = preferences.lastInstallMessage ?: "Android asked you to confirm the install.",
+                )
+            }
+            UpdateInstaller.STATE_FAILURE -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    failedReason = preferences.lastInstallMessage,
+                    message = "The update was not installed. ${preferences.lastInstallMessage.orEmpty()}",
+                )
+            }
+        }
+        preferences.clearLastInstall()
+    }
+
+    private fun reconcileInstalledVersion() {
+        val history = preferences.history.toMutableList()
+        val index = history.indexOfFirst { it.versionCode == installedVersionCode }
+        if (index >= 0 && history[index].status != UpdateHistoryStatus.INSTALLED) {
+            history[index] = history[index].copy(
+                status = UpdateHistoryStatus.INSTALLED,
+                timestampMillis = clock(),
+            )
+            preferences.history = history
+        }
+        val lastSeen = preferences.lastSeenInstalledVersionCode
+        if (lastSeen == 0) {
+            preferences.lastSeenInstalledVersionCode = installedVersionCode
+        } else if (installedVersionCode > lastSeen) {
+            val notes = history.firstOrNull { it.versionCode == installedVersionCode }?.notes.orEmpty()
+            preferences.lastSeenInstalledVersionCode = installedVersionCode
+            if (notes.isNotBlank()) {
+                preferences.whatsNew = WhatsNew(installedVersionName, installedVersionCode, notes)
+            }
+        }
+        _state.update {
+            it.copy(
+                history = preferences.history,
+                whatsNew = preferences.whatsNew,
+            )
+        }
+    }
+
+    private fun recordHistory(update: AvailableUpdate, status: UpdateHistoryStatus) {
+        val history = preferences.history.toMutableList()
+        val index = history.indexOfFirst { it.versionCode == update.versionCode }
+        val entry = UpdateHistoryEntry(
+            versionName = update.versionName,
+            versionCode = update.versionCode,
+            notes = update.notes,
+            timestampMillis = clock(),
+            status = status,
+        )
+        if (index >= 0) history[index] = entry else history.add(0, entry)
+        preferences.history = history.take(20)
+        _state.update { it.copy(history = preferences.history) }
     }
 
     private fun cleanupInstalledDownloads() {
         val removed = UpdateFiles.cleanupInstalled(
-            directory = UpdateFiles.directory(context),
-            installedVersionName = BuildConfig.VERSION_NAME,
-            installedVersionCode = BuildConfig.VERSION_CODE,
+            directory = updatesDirectory,
+            installedVersionName = installedVersionName,
+            installedVersionCode = installedVersionCode,
         )
-        if (removed.isNotEmpty()) {
-            Log.i(TAG, "Removed ${removed.size} downloaded APK(s) for an installed version")
-        }
+        if (removed.isNotEmpty()) Log.i(TAG, "Removed ${removed.size} downloaded APK(s) for an installed version")
     }
 
     private fun updateFile(update: AvailableUpdate): File =
-        File(UpdateFiles.directory(context), "lokeachess-${update.versionName}.apk")
-
-    private fun isOnWifi(): Boolean {
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-        val network = manager.activeNetwork ?: return false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-    }
+        File(updatesDirectory, "lokeachess-${update.versionName}.apk")
 
     private companion object {
         const val TAG = "UpdateRepository"
-        const val CHECK_INTERVAL_MILLIS = 12L * 60L * 60L * 1000L
+
+        fun isOnWifi(context: Context): Boolean {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val network = manager.activeNetwork ?: return false
+            val capabilities = manager.getNetworkCapabilities(network) ?: return false
+            return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.lokeachess.app.update
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -19,52 +20,89 @@ interface UpdateDownloader {
     suspend fun readText(url: String): Result<String>
 }
 
-class HttpUpdateDownloader : UpdateDownloader {
+/**
+ * Range-resume downloader adapted from the download engine in Orion Store
+ * (https://github.com/RookieEnough/Orion-Store, GPL-3.0, Copyright (C) 2024-2026 RookieZ).
+ * See NOTICE for the full attribution.
+ */
+class HttpUpdateDownloader(
+    private val retries: Int = 3,
+    private val retryDelayMillis: Long = 1_500L,
+) : UpdateDownloader {
     override suspend fun download(
         url: String,
         destination: File,
         onProgress: (Int) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            destination.parentFile?.mkdirs()
-            val existing = destination.length().takeIf { it > 0 } ?: 0L
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Lokeachess-Android")
-                if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    throw IOException("Download returned HTTP $code")
+        var lastError: Throwable? = null
+        repeat(retries.coerceAtLeast(1)) { attempt ->
+            val part = File(destination.path + ".part")
+            val result = runCatching { downloadOnce(url, part, onProgress) }
+            if (result.isSuccess) {
+                destination.parentFile?.mkdirs()
+                if (destination.exists() && !destination.delete()) {
+                    return@withContext Result.failure(IOException("Could not replace ${destination.name}"))
                 }
-                val append = existing > 0 && code == HttpURLConnection.HTTP_PARTIAL
-                val total = connection.contentLengthLong.takeIf { it > 0 }
-                    ?.plus(if (append) existing else 0)
-                    ?: 0L
-                var written = if (append) existing else 0L
-                FileOutputStream(destination, append).use { output ->
-                    connection.inputStream.use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            written += read
-                            if (total > 0) {
-                                onProgress(((written * 100) / total).toInt().coerceIn(0, 100))
-                            }
+                if (!part.renameTo(destination)) {
+                    return@withContext Result.failure(IOException("Could not finish ${destination.name}"))
+                }
+                onProgress(100)
+                return@withContext Result.success(destination)
+            }
+            val error = result.exceptionOrNull()
+            lastError = error
+            if (error is FatalDownloadException) return@withContext Result.failure(error)
+            if (attempt < retries - 1) delay(retryDelayMillis * (attempt + 1))
+        }
+        Result.failure(lastError ?: IOException("Download failed"))
+    }
+
+    private fun downloadOnce(url: String, part: File, onProgress: (Int) -> Unit) {
+        part.parentFile?.mkdirs()
+        val existing = part.length().takeIf { it > 0L } ?: 0L
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Lokeachess-Android")
+            if (existing > 0L) setRequestProperty("Range", "bytes=$existing-")
+        }
+        try {
+            val code = connection.responseCode
+            if (code == 416) {
+                part.delete()
+                throw IOException("Download range was rejected; restarting")
+            }
+            if (code == 408 || code == 429 || code >= 500) {
+                throw IOException("Download returned HTTP $code")
+            }
+            if (code !in 200..299) {
+                throw FatalDownloadException("Download returned HTTP $code")
+            }
+            val append = existing > 0L && code == HttpURLConnection.HTTP_PARTIAL
+            val total = connection.contentLengthLong.takeIf { it > 0L }
+                ?.plus(if (append) existing else 0L)
+            var written = if (append) existing else 0L
+            FileOutputStream(part, append).use { output ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        written += read
+                        if (total != null && total > 0L) {
+                            onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
                         }
                     }
                 }
-                if (destination.length() == 0L) throw IOException("Downloaded file is empty")
-                onProgress(100)
-                destination
-            } finally {
-                connection.disconnect()
             }
+            if (part.length() == 0L) throw FatalDownloadException("Downloaded file is empty")
+            if (total != null && part.length() < total) {
+                throw IOException("Download stopped at ${part.length()} of $total bytes")
+            }
+        } finally {
+            connection.disconnect()
         }
     }
 
@@ -86,6 +124,8 @@ class HttpUpdateDownloader : UpdateDownloader {
             }
         }
     }
+
+    private class FatalDownloadException(message: String) : IOException(message)
 }
 
 object Checksums {

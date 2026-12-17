@@ -15,8 +15,13 @@ object UpdateFiles {
         val installedCode = installed?.code ?: installedVersionCode
         val removed = mutableListOf<File>()
         directory.listFiles()?.forEach { file ->
-            if (!file.isFile || !file.name.endsWith(".apk", ignoreCase = true)) return@forEach
-            val versionName = file.name.removePrefix("lokeachess-").removeSuffix(".apk")
+            val isApk = file.name.endsWith(".apk", ignoreCase = true) ||
+                file.name.endsWith(".apk.part", ignoreCase = true)
+            if (!file.isFile || !isApk) return@forEach
+            val versionName = file.name
+                .removeSuffix(".part")
+                .removePrefix("lokeachess-")
+                .removeSuffix(".apk")
             val version = VersionCodes.parse(versionName) ?: return@forEach
             if (version.code <= installedCode && file.delete()) removed += file
         }

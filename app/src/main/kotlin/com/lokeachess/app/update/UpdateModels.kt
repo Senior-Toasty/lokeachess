@@ -1,11 +1,13 @@
 package com.lokeachess.app.update
 
+import kotlinx.serialization.Serializable
 import java.io.File
 
+@Serializable
 data class UpdateAsset(
     val name: String,
     val downloadUrl: String,
-    val sizeBytes: Long?,
+    val sizeBytes: Long? = null,
 )
 
 data class GitHubRelease(
@@ -18,30 +20,84 @@ data class GitHubRelease(
     val assets: List<UpdateAsset>,
 )
 
+@Serializable
 data class AvailableUpdate(
     val versionName: String,
     val versionCode: Int,
     val notes: String,
     val releaseUrl: String,
     val apkAsset: UpdateAsset,
-    val checksumAsset: UpdateAsset?,
+    val checksumAsset: UpdateAsset? = null,
+)
+
+enum class UpdatePhase {
+    IDLE,
+    CHECKING,
+    UP_TO_DATE,
+    AVAILABLE,
+    DOWNLOADING,
+    READY,
+    INSTALLING,
+    FAILED,
+    SKIPPED,
+}
+
+@Serializable
+enum class UpdateHistoryStatus {
+    READY,
+    INSTALLING,
+    INSTALLED,
+    FAILED,
+}
+
+@Serializable
+data class UpdateHistoryEntry(
+    val versionName: String,
+    val versionCode: Int,
+    val notes: String,
+    val timestampMillis: Long,
+    val status: UpdateHistoryStatus,
+)
+
+@Serializable
+data class WhatsNew(
+    val versionName: String,
+    val versionCode: Int,
+    val notes: String,
 )
 
 data class UpdateUiState(
-    val isChecking: Boolean = false,
+    val phase: UpdatePhase = UpdatePhase.IDLE,
     val available: AvailableUpdate? = null,
-    val showDialog: Boolean = false,
-    val isDownloading: Boolean = false,
-    val downloadProgress: Int? = null,
-    val downloadedApk: File? = null,
-    val message: String? = null,
     val latestVersionName: String? = null,
     val latestVersionCode: Int? = null,
     val skippedVersionName: String? = null,
     val skippedVersionCode: Int? = null,
+    val downloadProgress: Int? = null,
+    val downloadBytes: Long = 0L,
+    val downloadTotalBytes: Long? = null,
+    val downloadedApk: File? = null,
+    val message: String? = null,
+    val failedReason: String? = null,
+    val installPermissionRequired: Boolean = false,
     val autoCheck: Boolean = true,
     val wifiOnly: Boolean = true,
-)
+    val batteryNotLow: Boolean = true,
+    val checkIntervalHours: Int = DEFAULT_CHECK_INTERVAL_HOURS,
+    val history: List<UpdateHistoryEntry> = emptyList(),
+    val whatsNew: WhatsNew? = null,
+    val notificationsEnabled: Boolean = true,
+) {
+    val isChecking: Boolean get() = phase == UpdatePhase.CHECKING
+    val isDownloading: Boolean get() = phase == UpdatePhase.DOWNLOADING
+    val isInstalling: Boolean get() = phase == UpdatePhase.INSTALLING
+    val isSkipped: Boolean get() = phase == UpdatePhase.SKIPPED
+
+    companion object {
+        const val DEFAULT_CHECK_INTERVAL_HOURS = 12
+        val CHECK_INTERVAL_OPTIONS = listOf(6, 12, 24, 72)
+    }
+}
 
 data class ParsedVersion(
     val name: String,
@@ -68,8 +124,8 @@ object VersionCodes {
 
     fun parse(name: String): ParsedVersion? {
         val trimmed = name.trim()
-        val normalized = trimmed.replaceFirst(Regex("^[vV]"), "")
         val match = Pattern.matchEntire(trimmed) ?: return null
+        val normalized = trimmed.replaceFirst(Regex("^[vV]"), "")
         val major = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
         val patch = match.groupValues[3].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
@@ -113,6 +169,11 @@ object ReleaseAssets {
 fun GitHubRelease.latestVersion(): ParsedVersion? =
     VersionCodes.parse(tagName.ifBlank { name })
 
+/**
+ * Android installs by version code, so that is the authority. The version name is only
+ * used as a fallback when the installed code is unavailable (for example in tests or a
+ * malformed historical build).
+ */
 fun GitHubRelease.evaluateUpdate(
     installedVersionName: String,
     installedVersionCode: Int,
@@ -121,9 +182,12 @@ fun GitHubRelease.evaluateUpdate(
     if (isDraft || isPrerelease) return UpdateDecision.Ignored(latest)
     val apk = ReleaseAssets.selectApk(assets) ?: return UpdateDecision.MissingApk(latest)
     val installed = VersionCodes.parse(installedVersionName)
-    val newerByName = installed == null || latest.code > installed.code
-    val newerByCode = latest.code > installedVersionCode
-    if (!newerByName || !newerByCode) return UpdateDecision.UpToDate(latest)
+    val newer = if (installedVersionCode > 0) {
+        latest.code > installedVersionCode
+    } else {
+        installed == null || latest.code > installed.code
+    }
+    if (!newer) return UpdateDecision.UpToDate(latest)
     return UpdateDecision.Available(
         update = AvailableUpdate(
             versionName = latest.name,
