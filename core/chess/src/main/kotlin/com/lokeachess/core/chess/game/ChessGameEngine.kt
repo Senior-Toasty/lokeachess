@@ -844,11 +844,9 @@ class LocalChessGameEngine(
                 ?: return@withLock null to Result.failure<ChessGameState>(
                     CoreError.InvalidInput("No active game loaded"),
                 )
-            if (current.variant.isCustomRulesVariant) {
+            if (current.position.duckPlacementRequired) {
                 return@withLock null to Result.failure<ChessGameState>(
-                    CoreError.UnsupportedCapability(
-                        "Computer play is not available for ${current.variant.displayName}",
-                    ),
+                    CoreError.IllegalMove("Waiting for the duck placement"),
                 )
             }
             if (current.status != GameStatus.ONGOING) {

@@ -721,9 +721,14 @@ class GameViewModel(
         if (bestMoveUci == null) return null
         val played = after.activeMoves.lastOrNull()?.uci ?: return null
         if (played == bestMoveUci) return "Practice: best move."
-        val bestSan = before?.position?.legalMoves
-            ?.firstOrNull { it.uci == bestMoveUci }?.san
-        return "Practice: engine preferred ${bestSan ?: bestMoveUci}."
+        // Duck Chess engine moves carry the duck placement: "e2e4,e4e5".
+        val bestPiece = bestMoveUci.substringBefore(',')
+        val bestDuck = bestMoveUci.substringAfter(',', "").takeIf { it.isNotEmpty() }?.takeLast(2)
+        if (bestDuck != null && played == bestPiece) {
+            return "Practice: engine duck square $bestDuck."
+        }
+        val bestSan = before?.position?.legalMoves?.firstOrNull { it.uci == bestPiece }?.san
+        return "Practice: engine preferred ${bestSan ?: bestPiece}."
     }
 
     private fun parseUciMove(uci: String): Pair<String, String>? {
@@ -815,8 +820,9 @@ class GameViewModel(
         val session = sessionRepository.session.value
         val game = engine.activeGame.value ?: return
         if (session.mode != PlayMode.VS_COMPUTER) return
-        if (game.variant.isCustomRulesVariant) return
         if (game.status != GameStatus.ONGOING) return
+        // A duck placement belongs to the side that just moved, so the engine waits.
+        if (game.position.duckPlacementRequired) return
         if (game.position.turn == session.playerSide) return
         if (computerMoveInFlight) return
 

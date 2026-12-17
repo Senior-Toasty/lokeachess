@@ -38,7 +38,6 @@ data class PlaySetupUiState(
         DifficultyLevel.entries[difficultyIndex.coerceIn(DifficultyLevel.entries.indices)]
 
     val requiresFromPosition: Boolean get() = variant == ChessVariant.FROM_POSITION
-    val supportsComputer: Boolean get() = !variant.isCustomRulesVariant
     val opponentName: String get() = difficulty.displayName
 }
 
@@ -158,16 +157,8 @@ class PlaySetupViewModel(
                     }
             }
             val opponent = current.opponentName
-            val whiteName = when {
-                !current.supportsComputer -> "White"
-                playerSide == ChessSide.WHITE -> PLAYER_NAME
-                else -> opponent
-            }
-            val blackName = when {
-                !current.supportsComputer -> "Black"
-                playerSide == ChessSide.BLACK -> PLAYER_NAME
-                else -> opponent
-            }
+            val whiteName = if (playerSide == ChessSide.WHITE) PLAYER_NAME else opponent
+            val blackName = if (playerSide == ChessSide.BLACK) PLAYER_NAME else opponent
             engine.createNewGame(
                 whitePlayerName = whiteName,
                 blackPlayerName = blackName,
@@ -177,24 +168,15 @@ class PlaySetupViewModel(
                 variant = current.variant,
                 difficulty = current.difficulty,
             ).onSuccess {
-                if (current.supportsComputer) {
-                    sessionRepository.startComputerGame(
-                        playerSide = playerSide,
-                        clockConfig = current.timeConfig,
-                        variant = current.variant,
-                        difficulty = current.difficulty,
-                        practiceMode = current.practiceMode,
-                        casual = current.casual,
-                        fromPositionFen = initialFen,
-                    )
-                } else {
-                    sessionRepository.startOverTheBoardGame(
-                        clockConfig = current.timeConfig,
-                        variant = current.variant,
-                        difficulty = current.difficulty,
-                        fromPositionFen = initialFen,
-                    )
-                }
+                sessionRepository.startComputerGame(
+                    playerSide = playerSide,
+                    clockConfig = current.timeConfig,
+                    variant = current.variant,
+                    difficulty = current.difficulty,
+                    practiceMode = current.practiceMode,
+                    casual = current.casual,
+                    fromPositionFen = initialFen,
+                )
                 _state.update { it.copy(isStarting = false) }
                 onGameReady()
             }.onFailure { error ->
@@ -219,14 +201,10 @@ class PlaySetupViewModel(
             clockConfig = next.timeConfig,
             variant = next.variant,
             difficulty = next.difficulty,
-            practiceMode = if (next.supportsComputer) next.practiceMode else false,
-            casual = if (next.supportsComputer) next.casual else true,
+            practiceMode = next.practiceMode,
+            casual = next.casual,
             fromPositionFen = next.fromPositionFen.trim().takeIf { it.isNotEmpty() },
-            mode = if (next.supportsComputer) {
-                com.lokeachess.app.data.PlayMode.VS_COMPUTER
-            } else {
-                com.lokeachess.app.data.PlayMode.OVER_THE_BOARD
-            },
+            mode = com.lokeachess.app.data.PlayMode.VS_COMPUTER,
         )
     }
 
