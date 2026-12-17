@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,6 +31,8 @@ class UpdateRepositoryTest {
     private var notificationCount = 0
     private var startedDownload: File? = null
     private var checksum = ""
+    private var resumeAttempts = 0
+    private var installCalls = 0
 
     private val update = AvailableUpdate(
         versionName = "1.9",
@@ -74,6 +77,8 @@ class UpdateRepositoryTest {
         notificationCount = 0
         startedDownload = null
         checksum = ""
+        resumeAttempts = 0
+        installCalls = 0
         UpdateDownloads.reset()
     }
 
@@ -94,12 +99,18 @@ class UpdateRepositoryTest {
 
             override suspend fun readText(url: String): Result<String> = Result.success(checksum)
         },
-        installer: (File, AvailableUpdate) -> InstallOutcome = { _, _ -> InstallOutcome.Started },
+        installer: (File, AvailableUpdate) -> InstallOutcome = { _, _ ->
+            installCalls++
+            InstallOutcome.Started
+        },
         notification: (AvailableUpdate) -> Boolean = {
             notified = true
             notificationCount++
             true
         },
+        visible: Boolean = false,
+        resumeConfirmation: Boolean = false,
+        results: MutableStateFlow<InstallResult?> = MutableStateFlow(null),
     ) = UpdateRepository(
         context = context,
         scope = CoroutineScope(Dispatchers.Unconfined),
@@ -111,6 +122,12 @@ class UpdateRepositoryTest {
         installedVersionCode = 10_800,
         wifiChecker = { true },
         notificationSender = notification,
+        isAppVisible = { visible },
+        resumeInstallConfirmation = {
+            resumeAttempts++
+            resumeConfirmation
+        },
+        installResults = results,
         downloadStarter = { request ->
             startedDownload = request.destination
             request.destination.parentFile?.mkdirs()
@@ -226,7 +243,7 @@ class UpdateRepositoryTest {
 
     @Test
     fun installWithoutPermissionAsksForSettings() {
-        val repository = repository(installer = { _, _ -> InstallOutcome.NeedsPermission })
+        val repository = repository(visible = true, installer = { _, _ -> InstallOutcome.NeedsPermission })
         repository.check(manual = true)
         repository.download()
         repository.installDownloaded()
@@ -274,5 +291,140 @@ class UpdateRepositoryTest {
 
         assertEquals(UpdatePhase.READY, repository.state.value.phase)
         assertEquals(file, repository.state.value.downloadedApk)
+    }
+
+    @Test
+    fun aDownloadedUpdateWaitsForATapWhenTheAppIsInTheBackground() {
+        val repository = repository(visible = false)
+
+        repository.check(manual = true)
+        repository.download()
+
+        assertEquals(UpdatePhase.READY, repository.state.value.phase)
+        assertEquals("Update ready, tap to install.", repository.state.value.message)
+        assertEquals(0, installCalls)
+    }
+
+    @Test
+    fun aDownloadedUpdateInstallsRightAwayWhenTheAppIsVisible() {
+        val repository = repository(visible = true)
+
+        repository.check(manual = true)
+        repository.download()
+
+        assertEquals(1, installCalls)
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+        assertFalse(repository.state.value.awaitingConfirmation)
+    }
+
+    @Test
+    fun tappingInstallWhileTheAppIsHiddenOnlyMarksTheUpdateReady() {
+        val repository = repository(visible = false)
+        repository.check(manual = true)
+        repository.download()
+
+        repository.installDownloaded()
+
+        assertEquals(UpdatePhase.READY, repository.state.value.phase)
+        assertEquals("Update ready, tap to install.", repository.state.value.message)
+        assertEquals(0, installCalls)
+    }
+
+    @Test
+    fun aCancelledInstallIsNotAnErrorAndRetryStartsAgain() {
+        val results = MutableStateFlow<InstallResult?>(null)
+        val repository = repository(visible = true, results = results)
+        repository.check(manual = true)
+        repository.download()
+        assertEquals(1, installCalls)
+
+        results.value = InstallResult(
+            state = UpdateInstaller.STATE_CANCELLED,
+            versionCode = update.versionCode,
+            message = "You cancelled the update.",
+            details = "INSTALL_FAILED_ABORTED (status 3) · Session was abandoned",
+        )
+
+        val cancelled = repository.state.value
+        assertEquals(UpdatePhase.CANCELLED, cancelled.phase)
+        assertEquals("You cancelled the update.", cancelled.message)
+        assertEquals("INSTALL_FAILED_ABORTED (status 3) · Session was abandoned", cancelled.installDetails)
+        assertEquals(UpdateHistoryStatus.CANCELLED, cancelled.history.first().status)
+        assertFalse(cancelled.installPermissionRequired)
+
+        repository.retry()
+
+        assertEquals(2, installCalls)
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+    }
+
+    @Test
+    fun aPendingConfirmationIsResumedInsteadOfStartingASecondSession() {
+        val results = MutableStateFlow<InstallResult?>(null)
+        val repository = repository(visible = true, resumeConfirmation = true, results = results)
+        repository.check(manual = true)
+        repository.download()
+        assertEquals(1, installCalls)
+
+        results.value = InstallResult(
+            state = UpdateInstaller.STATE_PENDING_USER_ACTION,
+            versionCode = update.versionCode,
+            message = "Android is waiting for you to confirm the install.",
+            details = "PENDING_USER_ACTION (status -1)",
+        )
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+        assertTrue(repository.state.value.isAwaitingConfirmation)
+
+        repository.retry()
+
+        assertEquals(1, resumeAttempts)
+        assertEquals(1, installCalls)
+        assertTrue(repository.state.value.isAwaitingConfirmation)
+    }
+
+    @Test
+    fun aPendingConfirmationSurvivesARestart() {
+        preferences.pendingSessionId = 7
+        preferences.lastInstallStatus = UpdateInstaller.STATE_PENDING_USER_ACTION
+        preferences.lastInstallMessage = "Android is waiting for you to confirm the install."
+        preferences.lastInstallDetails = "PENDING_USER_ACTION (status -1)"
+
+        val repository = repository()
+
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+        assertTrue(repository.state.value.isAwaitingConfirmation)
+        assertEquals("PENDING_USER_ACTION (status -1)", repository.state.value.installDetails)
+    }
+
+    @Test
+    fun aCancelledInstallSurvivesARestartWithACalmMessage() {
+        preferences.lastInstallStatus = UpdateInstaller.STATE_CANCELLED
+        preferences.lastInstallDetails = "INSTALL_FAILED_ABORTED (status 3)"
+
+        val repository = repository()
+
+        assertEquals(UpdatePhase.CANCELLED, repository.state.value.phase)
+        assertEquals("You cancelled the update.", repository.state.value.message)
+    }
+
+    @Test
+    fun anInstallErrorIsShownOnceWithTheRawStatusInTheDetails() {
+        val results = MutableStateFlow<InstallResult?>(null)
+        val repository = repository(visible = true, results = results)
+        repository.check(manual = true)
+        repository.download()
+
+        results.value = InstallResult(
+            state = UpdateInstaller.STATE_FAILURE,
+            versionCode = update.versionCode,
+            message = "There is not enough free space to install the update.",
+            details = "INSTALL_FAILED_INSUFFICIENT_STORAGE (status 6)",
+        )
+
+        val state = repository.state.value
+        assertEquals(UpdatePhase.FAILED, state.phase)
+        assertEquals("There is not enough free space to install the update.", state.message)
+        assertEquals("INSTALL_FAILED_INSUFFICIENT_STORAGE (status 6)", state.installDetails)
+        assertTrue("The raw status must not repeat the plain message", state.failedReason != state.message)
     }
 }

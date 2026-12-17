@@ -212,6 +212,7 @@ fun UpdateCard(
                             UpdateAction.CHECK -> onCheck()
                             UpdateAction.DOWNLOAD -> onDownload()
                             UpdateAction.INSTALL -> onInstall()
+                            UpdateAction.CONFIRM -> onInstall()
                             UpdateAction.RETRY -> onRetry()
                             UpdateAction.ALLOW_INSTALL -> onOpenInstallSettings()
                             UpdateAction.NONE -> Unit
@@ -386,6 +387,7 @@ private fun UpdateHistoryStatus.label(): String = when (this) {
     UpdateHistoryStatus.INSTALLING -> "Installing"
     UpdateHistoryStatus.INSTALLED -> "Installed"
     UpdateHistoryStatus.FAILED -> "Failed"
+    UpdateHistoryStatus.CANCELLED -> "Cancelled"
 }
 
 private fun formatBytes(bytes: Long): String = when {

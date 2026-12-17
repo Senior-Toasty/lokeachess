@@ -4,6 +4,7 @@ enum class UpdateAction {
     CHECK,
     DOWNLOAD,
     INSTALL,
+    CONFIRM,
     RETRY,
     ALLOW_INSTALL,
     NONE,
@@ -17,17 +18,21 @@ object UpdatePresentation {
         UpdatePhase.AVAILABLE -> "Update available"
         UpdatePhase.DOWNLOADING -> "Downloading…"
         UpdatePhase.READY -> "Ready to install"
-        UpdatePhase.INSTALLING -> "Installing…"
+        UpdatePhase.INSTALLING -> if (state.isAwaitingConfirmation) "Waiting for confirmation" else "Installing…"
+        UpdatePhase.CANCELLED -> "Update cancelled"
         UpdatePhase.FAILED -> "Needs attention"
         UpdatePhase.SKIPPED -> "Skipped"
     }
 
     fun primaryAction(state: UpdateUiState): UpdateAction = when (state.phase) {
         UpdatePhase.IDLE, UpdatePhase.UP_TO_DATE -> UpdateAction.CHECK
-        UpdatePhase.CHECKING, UpdatePhase.DOWNLOADING, UpdatePhase.INSTALLING -> UpdateAction.NONE
+        UpdatePhase.CHECKING, UpdatePhase.DOWNLOADING -> UpdateAction.NONE
+        UpdatePhase.INSTALLING ->
+            if (state.isAwaitingConfirmation) UpdateAction.CONFIRM else UpdateAction.NONE
         UpdatePhase.AVAILABLE -> UpdateAction.DOWNLOAD
         UpdatePhase.READY -> UpdateAction.INSTALL
         UpdatePhase.SKIPPED -> UpdateAction.NONE
+        UpdatePhase.CANCELLED -> UpdateAction.RETRY
         UpdatePhase.FAILED -> when {
             state.installPermissionRequired -> UpdateAction.ALLOW_INSTALL
             state.available != null -> UpdateAction.RETRY
@@ -39,6 +44,7 @@ object UpdatePresentation {
         UpdateAction.CHECK -> "Check again"
         UpdateAction.DOWNLOAD -> "Update now"
         UpdateAction.INSTALL -> "Install update"
+        UpdateAction.CONFIRM -> "Confirm install"
         UpdateAction.RETRY -> "Retry"
         UpdateAction.ALLOW_INSTALL -> "Allow installs"
         UpdateAction.NONE -> when (state.phase) {
@@ -58,7 +64,8 @@ object UpdatePresentation {
 
     fun canUnskip(state: UpdateUiState): Boolean = state.phase == UpdatePhase.SKIPPED
 
-    fun canShowNotes(state: UpdateUiState): Boolean = state.available?.notes?.isNotBlank() == true
+    fun canShowNotes(state: UpdateUiState): Boolean =
+        state.available?.notes?.let { ReleaseNotesFormatter.format(it).isEmpty.not() } == true
 
     fun canShowHistory(state: UpdateUiState): Boolean = state.history.isNotEmpty()
 

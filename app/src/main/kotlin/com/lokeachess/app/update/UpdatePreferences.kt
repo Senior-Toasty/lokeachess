@@ -80,9 +80,23 @@ class UpdatePreferences(context: Context) {
         get() = preferences.getString(KEY_LAST_INSTALL_MESSAGE, null)
         set(value) = preferences.edit().putString(KEY_LAST_INSTALL_MESSAGE, value).apply()
 
+    var lastInstallDetails: String?
+        get() = preferences.getString(KEY_LAST_INSTALL_DETAILS, null)
+        set(value) = preferences.edit().putString(KEY_LAST_INSTALL_DETAILS, value).apply()
+
     var lastInstallVersionCode: Int
         get() = preferences.getInt(KEY_LAST_INSTALL_VERSION_CODE, 0)
         set(value) = preferences.edit().putInt(KEY_LAST_INSTALL_VERSION_CODE, value).apply()
+
+    /** PackageInstaller session that is waiting for the user to confirm the install. */
+    var pendingSessionId: Int
+        get() = preferences.getInt(KEY_PENDING_SESSION_ID, 0)
+        set(value) = preferences.edit().putInt(KEY_PENDING_SESSION_ID, value).apply()
+
+    /** The confirmation intent Android sent with PENDING_USER_ACTION, so it can be reopened. */
+    var pendingConfirmUri: String?
+        get() = preferences.getString(KEY_PENDING_CONFIRM_URI, null)
+        set(value) = preferences.edit().putString(KEY_PENDING_CONFIRM_URI, value).apply()
 
     fun clearReady() {
         preferences.edit()
@@ -103,7 +117,15 @@ class UpdatePreferences(context: Context) {
         preferences.edit()
             .remove(KEY_LAST_INSTALL_STATUS)
             .remove(KEY_LAST_INSTALL_MESSAGE)
+            .remove(KEY_LAST_INSTALL_DETAILS)
             .remove(KEY_LAST_INSTALL_VERSION_CODE)
+            .apply()
+    }
+
+    fun clearPendingSession() {
+        preferences.edit()
+            .remove(KEY_PENDING_SESSION_ID)
+            .remove(KEY_PENDING_CONFIRM_URI)
             .apply()
     }
 
@@ -132,6 +154,9 @@ class UpdatePreferences(context: Context) {
         const val KEY_WHATS_NEW = "whats_new"
         const val KEY_LAST_INSTALL_STATUS = "last_install_status"
         const val KEY_LAST_INSTALL_MESSAGE = "last_install_message"
+        const val KEY_LAST_INSTALL_DETAILS = "last_install_details"
         const val KEY_LAST_INSTALL_VERSION_CODE = "last_install_version_code"
+        const val KEY_PENDING_SESSION_ID = "pending_session_id"
+        const val KEY_PENDING_CONFIRM_URI = "pending_confirm_uri"
     }
 }

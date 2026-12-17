@@ -25,7 +25,9 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                         UpdatePreferences(context).apply {
                             clearReady()
                             clearPending()
+                            clearPendingSession()
                         }
+                        UpdateNotifications.clearInstallNotifications(context)
                         UpdateDownloads.reset()
                         Log.i(TAG, "Removed ${removed.size} downloaded APK(s) after package replacement")
                     } finally {

@@ -38,6 +38,7 @@ enum class UpdatePhase {
     DOWNLOADING,
     READY,
     INSTALLING,
+    CANCELLED,
     FAILED,
     SKIPPED,
 }
@@ -47,6 +48,7 @@ enum class UpdateHistoryStatus {
     READY,
     INSTALLING,
     INSTALLED,
+    CANCELLED,
     FAILED,
 }
 
@@ -79,6 +81,10 @@ data class UpdateUiState(
     val downloadedApk: File? = null,
     val message: String? = null,
     val failedReason: String? = null,
+    /** Raw install status shown in the card's details line, e.g. `INSTALL_FAILED_ABORTED (status 3)`. */
+    val installDetails: String? = null,
+    /** Android asked for confirmation and the session is still waiting for the user. */
+    val awaitingConfirmation: Boolean = false,
     val installPermissionRequired: Boolean = false,
     val autoCheck: Boolean = true,
     val wifiOnly: Boolean = true,
@@ -92,6 +98,8 @@ data class UpdateUiState(
     val isDownloading: Boolean get() = phase == UpdatePhase.DOWNLOADING
     val isInstalling: Boolean get() = phase == UpdatePhase.INSTALLING
     val isSkipped: Boolean get() = phase == UpdatePhase.SKIPPED
+    val isAwaitingConfirmation: Boolean get() = awaitingConfirmation && phase == UpdatePhase.INSTALLING
+    val isCancelled: Boolean get() = phase == UpdatePhase.CANCELLED
 
     companion object {
         const val DEFAULT_CHECK_INTERVAL_HOURS = 12

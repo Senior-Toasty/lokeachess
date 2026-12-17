@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.lokeachess.app.AppVisibility
 import com.lokeachess.app.BuildConfig
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,10 @@ class UpdateRepository(
         UpdateInstaller.openInstallSettings(context)
     },
     private val installResults: StateFlow<InstallResult?> = UpdateInstaller.results,
+    private val isAppVisible: () -> Boolean = AppVisibility::isAppVisible,
+    private val resumeInstallConfirmation: () -> Boolean = {
+        UpdateInstaller.resumePendingConfirmation(context)
+    },
     private val updatesDirectory: File = UpdateFiles.directory(context),
     private val clock: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -336,7 +341,11 @@ class UpdateRepository(
                         message = "Download finished. Verifying…",
                     )
                 }
-                scope.launch { verifyAndPromote(update, file) }
+                scope.launch {
+                    if (verifyAndPromote(update, file)) {
+                        if (isAppVisible()) startInstall(update, file) else markReadyForManualInstall()
+                    }
+                }
             }
 
             DownloadStatus.FAILED -> _state.update {
@@ -398,7 +407,7 @@ class UpdateRepository(
                     downloadBytes = file.length(),
                     downloadTotalBytes = file.length(),
                     failedReason = null,
-                    message = "Download verified. Tap Install update to continue.",
+                    message = "Download verified.",
                 )
             }
             true
@@ -423,9 +432,16 @@ class UpdateRepository(
     }
 
     fun installDownloaded() {
-        if (_state.value.phase in setOf(UpdatePhase.DOWNLOADING, UpdatePhase.INSTALLING)) return
-        val update = _state.value.available ?: preferences.readyUpdate ?: return
-        val file = _state.value.downloadedApk ?: preferences.readyPath?.let(::File)
+        val current = _state.value
+        if (current.phase == UpdatePhase.DOWNLOADING) return
+        if (current.phase == UpdatePhase.INSTALLING && !current.awaitingConfirmation) return
+        if (!isAppVisible()) {
+            markReadyForManualInstall()
+            return
+        }
+        if (resumeAwaitingConfirmation()) return
+        val update = current.available ?: preferences.readyUpdate ?: return
+        val file = current.downloadedApk ?: preferences.readyPath?.let(::File)
         if (file == null || !file.exists()) {
             _state.update {
                 it.copy(
@@ -442,56 +458,101 @@ class UpdateRepository(
                 phase = UpdatePhase.INSTALLING,
                 message = "Checking the downloaded update…",
                 failedReason = null,
+                installDetails = null,
+                awaitingConfirmation = false,
                 installPermissionRequired = false,
             )
         }
         scope.launch {
-            val verification = withContext(ioDispatcher) {
-                UpdateVerifier.verify(
-                    expectedSha256 = preferences.readyChecksum,
-                    actualSha256 = Checksums.sha256(file),
-                    apk = metadataReader.read(file),
-                    expectedPackageName = context.packageName,
-                    expectedVersionCode = update.versionCode,
-                    installedVersionCode = installedVersionCode,
-                    installedSignerFingerprints = metadataReader.installedSignerFingerprints(),
+            if (verifyBeforeInstall(update, file)) startInstall(update, file)
+        }
+    }
+
+    /** Reopens the confirmation screen for a session Android is still holding. */
+    private fun resumeAwaitingConfirmation(): Boolean {
+        val state = _state.value
+        if (!state.awaitingConfirmation && preferences.pendingSessionId <= 0) return false
+        if (!resumeInstallConfirmation()) return false
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.INSTALLING,
+                awaitingConfirmation = true,
+                message = InstallStatusMessages.message(InstallStatusKind.PENDING_CONFIRMATION),
+                failedReason = null,
+                installDetails = null,
+            )
+        }
+        return true
+    }
+
+    private suspend fun verifyBeforeInstall(update: AvailableUpdate, file: File): Boolean {
+        val verification = withContext(ioDispatcher) {
+            UpdateVerifier.verify(
+                expectedSha256 = preferences.readyChecksum,
+                actualSha256 = Checksums.sha256(file),
+                apk = metadataReader.read(file),
+                expectedPackageName = context.packageName,
+                expectedVersionCode = update.versionCode,
+                installedVersionCode = installedVersionCode,
+                installedSignerFingerprints = metadataReader.installedSignerFingerprints(),
+            )
+        }
+        if (verification is UpdateVerification.Invalid) {
+            failVerification(file, verification.reason)
+            return false
+        }
+        return true
+    }
+
+    private suspend fun startInstall(update: AvailableUpdate, file: File) {
+        when (val outcome = withContext(ioDispatcher) { installer(file, update) }) {
+            InstallOutcome.NeedsPermission -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    installPermissionRequired = true,
+                    failedReason = "Install permission is required.",
+                    message = "Allow Lokeachess to install unknown apps, then tap Install update again.",
                 )
             }
-            if (verification is UpdateVerification.Invalid) {
-                failVerification(file, verification.reason)
-                return@launch
+
+            InstallOutcome.Backgrounded -> markReadyForManualInstall()
+
+            is InstallOutcome.Failed -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    failedReason = outcome.message,
+                    message = "Android could not start the update. ${outcome.message}",
+                )
             }
-            when (val outcome = withContext(ioDispatcher) { installer(file, update) }) {
-                InstallOutcome.NeedsPermission -> _state.update {
-                    it.copy(
-                        phase = UpdatePhase.FAILED,
-                        installPermissionRequired = true,
-                        failedReason = "Install permission is required.",
-                        message = "Allow Lokeachess to install unknown apps, then tap Install update again.",
-                    )
-                }
 
-                is InstallOutcome.Failed -> _state.update {
+            InstallOutcome.Started -> {
+                recordHistory(update, UpdateHistoryStatus.INSTALLING)
+                _state.update {
                     it.copy(
-                        phase = UpdatePhase.FAILED,
-                        failedReason = outcome.message,
-                        message = "Android could not start the update. ${outcome.message}",
+                        phase = UpdatePhase.INSTALLING,
+                        message = "Android is installing the update. It may ask you to confirm.",
+                        failedReason = null,
+                        installDetails = null,
+                        installPermissionRequired = false,
                     )
-                }
-
-                InstallOutcome.Started -> {
-                    recordHistory(update, UpdateHistoryStatus.INSTALLING)
-                    _state.update {
-                        it.copy(
-                            phase = UpdatePhase.INSTALLING,
-                            message = "Android is installing the update. It may ask you to confirm.",
-                            failedReason = null,
-                            installPermissionRequired = false,
-                        )
-                    }
                 }
             }
         }
+    }
+
+    /** A verified update is kept on disk until the user can tap install from the card. */
+    private fun markReadyForManualInstall() {
+        val update = _state.value.available ?: preferences.readyUpdate ?: return
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.READY,
+                message = "Update ready, tap to install.",
+                failedReason = null,
+                installDetails = null,
+                awaitingConfirmation = false,
+            )
+        }
+        UpdateNotifications.notifyInstallReady(context, update)
     }
 
     private fun handleInstallResult(result: InstallResult) {
@@ -511,6 +572,8 @@ class UpdateRepository(
                         downloadProgress = null,
                         message = "Update installed. Lokeachess will restart.",
                         failedReason = null,
+                        installDetails = null,
+                        awaitingConfirmation = false,
                         installPermissionRequired = false,
                     )
                 }
@@ -519,8 +582,25 @@ class UpdateRepository(
             UpdateInstaller.STATE_PENDING_USER_ACTION -> _state.update {
                 it.copy(
                     phase = UpdatePhase.INSTALLING,
-                    message = result.message ?: "Android asked you to confirm the install.",
+                    awaitingConfirmation = true,
+                    message = result.message
+                        ?: InstallStatusMessages.message(InstallStatusKind.PENDING_CONFIRMATION),
+                    failedReason = null,
+                    installDetails = result.details,
                 )
+            }
+
+            UpdateInstaller.STATE_CANCELLED -> {
+                update?.let { recordHistory(it, UpdateHistoryStatus.CANCELLED) }
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.CANCELLED,
+                        awaitingConfirmation = false,
+                        message = result.message ?: InstallStatusMessages.message(InstallStatusKind.CANCELLED),
+                        failedReason = null,
+                        installDetails = result.details,
+                    )
+                }
             }
 
             else -> {
@@ -528,8 +608,11 @@ class UpdateRepository(
                 _state.update {
                     it.copy(
                         phase = UpdatePhase.FAILED,
-                        failedReason = result.message ?: "Android rejected the update.",
-                        message = "The update was not installed. ${result.message ?: "Try again."}",
+                        awaitingConfirmation = false,
+                        message = result.message
+                            ?: InstallStatusMessages.message(InstallStatusKind.FAILED),
+                        failedReason = result.details,
+                        installDetails = result.details,
                     )
                 }
             }
@@ -572,9 +655,12 @@ class UpdateRepository(
     }
 
     fun retry() {
-        val update = _state.value.available ?: return
-        if (_state.value.phase == UpdatePhase.DOWNLOADING || _state.value.phase == UpdatePhase.INSTALLING) return
-        val readyFile = _state.value.downloadedApk
+        val current = _state.value
+        val update = current.available ?: preferences.readyUpdate ?: return
+        if (current.phase == UpdatePhase.DOWNLOADING) return
+        if (current.phase == UpdatePhase.INSTALLING && !current.awaitingConfirmation) return
+        if (resumeAwaitingConfirmation()) return
+        val readyFile = current.downloadedApk
             ?: preferences.readyPath?.let(::File)
             ?: preferences.pendingPath?.let(::File)
         if (readyFile != null && readyFile.exists()) {
@@ -583,10 +669,16 @@ class UpdateRepository(
                     phase = UpdatePhase.DOWNLOADING,
                     downloadProgress = 0,
                     failedReason = null,
+                    installDetails = null,
+                    awaitingConfirmation = false,
                     message = "Verifying the downloaded update…",
                 )
             }
-            scope.launch { verifyAndPromote(update, readyFile) }
+            scope.launch {
+                if (verifyAndPromote(update, readyFile)) {
+                    if (isAppVisible()) startInstall(update, readyFile) else markReadyForManualInstall()
+                }
+            }
         } else {
             download()
         }
@@ -635,6 +727,7 @@ class UpdateRepository(
                 installPermissionRequired = false,
                 message = "Install permission is ready. Tap Install update.",
                 failedReason = null,
+                installDetails = null,
             )
         }
     }
@@ -674,7 +767,7 @@ class UpdateRepository(
                 downloadProgress = 100,
                 downloadBytes = file.length(),
                 downloadTotalBytes = file.length(),
-                message = "A verified update is ready to install.",
+                message = "Update ready, tap to install.",
             )
         }
     }
@@ -735,6 +828,8 @@ class UpdateRepository(
                         downloadProgress = null,
                         message = "Update installed. Lokeachess will restart.",
                         failedReason = null,
+                        installDetails = null,
+                        awaitingConfirmation = false,
                         installPermissionRequired = false,
                     )
                 }
@@ -742,14 +837,31 @@ class UpdateRepository(
             UpdateInstaller.STATE_PENDING_USER_ACTION -> _state.update {
                 it.copy(
                     phase = UpdatePhase.INSTALLING,
-                    message = preferences.lastInstallMessage ?: "Android asked you to confirm the install.",
+                    awaitingConfirmation = true,
+                    message = preferences.lastInstallMessage
+                        ?: InstallStatusMessages.message(InstallStatusKind.PENDING_CONFIRMATION),
+                    failedReason = null,
+                    installDetails = preferences.lastInstallDetails,
+                )
+            }
+            UpdateInstaller.STATE_CANCELLED -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.CANCELLED,
+                    awaitingConfirmation = false,
+                    message = preferences.lastInstallMessage
+                        ?: InstallStatusMessages.message(InstallStatusKind.CANCELLED),
+                    failedReason = null,
+                    installDetails = preferences.lastInstallDetails,
                 )
             }
             UpdateInstaller.STATE_FAILURE -> _state.update {
                 it.copy(
                     phase = UpdatePhase.FAILED,
-                    failedReason = preferences.lastInstallMessage,
-                    message = "The update was not installed. ${preferences.lastInstallMessage.orEmpty()}",
+                    awaitingConfirmation = false,
+                    message = preferences.lastInstallMessage
+                        ?: InstallStatusMessages.message(InstallStatusKind.FAILED),
+                    failedReason = preferences.lastInstallDetails,
+                    installDetails = preferences.lastInstallDetails,
                 )
             }
         }

@@ -15,6 +15,7 @@ object UpdateNotifications {
     const val CHANNEL_DOWNLOAD = "lokeachess_update_download"
     const val ID_UPDATE_READY = 7401
     const val ID_DOWNLOAD = 7402
+    const val ID_UPDATE_CONFIRM = 7403
 
     fun ensureChannels(context: Context) {
         val manager = NotificationManagerCompat.from(context)
@@ -61,6 +62,56 @@ object UpdateNotifications {
         }.getOrDefault(false)
     }
 
+    @SuppressLint("MissingPermission")
+    fun notifyInstallReady(context: Context, update: AvailableUpdate): Boolean {
+        if (!notificationsEnabled(context)) return false
+        ensureChannels(context)
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(
+                ID_UPDATE_READY,
+                NotificationCompat.Builder(context, CHANNEL_UPDATES)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Update ready, tap to install")
+                    .setContentText("Lokeachess ${update.versionName} is downloaded and verified.")
+                    .setContentIntent(openApp(context))
+                    .setAutoCancel(true)
+                    .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                    .build(),
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Carries the package installer's own confirmation intent, so tapping the notification opens
+     * the system confirmation screen instead of starting an activity from the background.
+     */
+    @SuppressLint("MissingPermission")
+    fun notifyConfirmInstall(context: Context, confirmIntent: Intent?): Boolean {
+        if (!notificationsEnabled(context)) return false
+        ensureChannels(context)
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(
+                ID_UPDATE_CONFIRM,
+                NotificationCompat.Builder(context, CHANNEL_UPDATES)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Tap to confirm the update")
+                    .setContentText("Android needs your confirmation to finish installing Lokeachess.")
+                    .setContentIntent(confirmIntent?.let { confirmation(context, it) } ?: openApp(context))
+                    .setAutoCancel(true)
+                    .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+                    .build(),
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    fun clearInstallNotifications(context: Context) {
+        val manager = NotificationManagerCompat.from(context)
+        runCatching { manager.cancel(ID_UPDATE_CONFIRM) }
+        runCatching { manager.cancel(ID_UPDATE_READY) }
+    }
+
     fun downloadNotification(context: Context, versionName: String, progress: Int?): Notification {
         ensureChannels(context)
         val safeProgress = progress?.coerceIn(0, 100)
@@ -75,6 +126,16 @@ object UpdateNotifications {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(openApp(context))
             .build()
+    }
+
+    private fun confirmation(context: Context, confirmIntent: Intent): PendingIntent {
+        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            context,
+            ID_UPDATE_CONFIRM,
+            confirmIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun openApp(context: Context): PendingIntent {
