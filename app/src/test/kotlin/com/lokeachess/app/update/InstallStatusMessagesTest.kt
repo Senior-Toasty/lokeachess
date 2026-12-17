@@ -46,15 +46,35 @@ class InstallStatusMessagesTest {
     fun cancellationIsNotAnError() {
         val cancelled = InstallStatusMessages.report(
             InstallStatusMessages.STATUS_FAILURE_ABORTED,
-            "INSTALL_FAILED_ABORTED: Session was abandoned",
+            "INSTALL_FAILED_ABORTED: User rejected permissions",
         )
         assertTrue(cancelled.isCancellation)
         assertFalse(cancelled.isError)
+        assertEquals("You cancelled the update.", cancelled.message)
         assertFalse(
             InstallStatusMessages.report(InstallStatusMessages.STATUS_SUCCESS, null).isError,
         )
         assertTrue(
             InstallStatusMessages.report(InstallStatusMessages.STATUS_FAILURE_STORAGE, null).isError,
+        )
+    }
+
+    @Test
+    fun aDestroyedSessionIsAnErrorAndNotACancellation() {
+        listOf(
+            "INSTALL_FAILED_ABORTED: Session was abandoned",
+            "INSTALL_FAILED_INTERNAL_ERROR: Session destroyed",
+        ).forEach { raw ->
+            val report = InstallStatusMessages.report(InstallStatusMessages.STATUS_FAILURE, raw)
+            assertEquals(raw, InstallStatusKind.SESSION_DESTROYED, report.kind)
+            assertTrue(raw, report.isError)
+            assertFalse(raw, report.isCancellation)
+            assertTrue(raw, report.message.contains("closed the install session"))
+            assertTrue(raw, report.details!!.endsWith(raw))
+        }
+        assertEquals(
+            InstallStatusKind.SESSION_DESTROYED,
+            InstallStatusMessages.kindOf(InstallStatusMessages.STATUS_FAILURE_ABORTED, "Session destroyed"),
         )
     }
 

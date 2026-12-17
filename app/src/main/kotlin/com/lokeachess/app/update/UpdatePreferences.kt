@@ -98,6 +98,42 @@ class UpdatePreferences(context: Context) {
         get() = preferences.getString(KEY_PENDING_CONFIRM_URI, null)
         set(value) = preferences.edit().putString(KEY_PENDING_CONFIRM_URI, value).apply()
 
+    /**
+     * Sessions Android asked this app to confirm. They stay protected from cleanup until their
+     * result arrives, because a session waiting for the user still reports `isActive == false`.
+     */
+    var awaitingSessionIds: Set<Int>
+        get() = preferences.getStringSet(KEY_AWAITING_SESSION_IDS, emptySet())
+            ?.mapNotNull(String::toIntOrNull)
+            ?.toSet()
+            .orEmpty()
+        set(value) = preferences.edit()
+            .putStringSet(KEY_AWAITING_SESSION_IDS, value.map(Int::toString).toSet())
+            .apply()
+
+    fun addAwaitingSession(sessionId: Int) {
+        if (sessionId > 0) awaitingSessionIds = awaitingSessionIds + sessionId
+    }
+
+    fun clearAwaitingSessions() {
+        if (awaitingSessionIds.isNotEmpty()) awaitingSessionIds = emptySet()
+    }
+
+    fun removeAwaitingSession(sessionId: Int) {
+        if (sessionId > 0 && awaitingSessionIds.contains(sessionId)) {
+            awaitingSessionIds = awaitingSessionIds - sessionId
+        }
+    }
+
+    /** Short trail of install steps for the diagnostics export, oldest first. */
+    var diagnosticsTrail: List<String>
+        get() = preferences.getString(KEY_DIAGNOSTICS_TRAIL, null)
+            ?.lineSequence()
+            ?.filter { it.isNotBlank() }
+            ?.toList()
+            .orEmpty()
+        set(value) = preferences.edit().putString(KEY_DIAGNOSTICS_TRAIL, value.joinToString("\n")).apply()
+
     /** Session the user deliberately replaced; its result is no longer interesting. */
     var supersededSessionId: Int
         get() = preferences.getInt(KEY_SUPERSEDED_SESSION_ID, 0)
@@ -164,5 +200,7 @@ class UpdatePreferences(context: Context) {
         const val KEY_PENDING_SESSION_ID = "pending_session_id"
         const val KEY_PENDING_CONFIRM_URI = "pending_confirm_uri"
         const val KEY_SUPERSEDED_SESSION_ID = "superseded_session_id"
+        const val KEY_AWAITING_SESSION_IDS = "awaiting_session_ids"
+        const val KEY_DIAGNOSTICS_TRAIL = "diagnostics_trail"
     }
 }

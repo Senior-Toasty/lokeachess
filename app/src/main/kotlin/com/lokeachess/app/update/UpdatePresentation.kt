@@ -69,5 +69,10 @@ object UpdatePresentation {
 
     fun canShowHistory(state: UpdateUiState): Boolean = state.history.isNotEmpty()
 
+    /** The downloaded file is still on disk, so Android's own installer can install it. */
+    fun canInstallManually(state: UpdateUiState): Boolean =
+        state.phase in setOf(UpdatePhase.FAILED, UpdatePhase.CANCELLED) &&
+            (state.downloadedApk?.exists() == true || state.available != null)
+
     fun progressPercent(state: UpdateUiState): Int? = state.downloadProgress?.coerceIn(0, 100)
 }

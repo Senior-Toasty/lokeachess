@@ -51,6 +51,7 @@ class UpdateRepository(
     private val restartInstaller: (File, AvailableUpdate) -> InstallOutcome = { file, update ->
         UpdateInstaller.restartInstall(context, file, update)
     },
+    private val sessionHeld: (Int) -> Boolean = { sessionId -> UpdateInstaller.sessionExists(context, sessionId) },
     private val updatesDirectory: File = UpdateFiles.directory(context),
     private val clock: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -518,6 +519,45 @@ class UpdateRepository(
         }
     }
 
+    /**
+     * Installs the downloaded file with Android's own installer. This is the fallback when the
+     * PackageInstaller session flow cannot finish, and it never touches a session Android holds.
+     */
+    fun installManually() {
+        val current = _state.value
+        val update = current.available ?: preferences.readyUpdate ?: return
+        val file = current.downloadedApk ?: preferences.readyPath?.let(::File)
+        if (file == null || !file.exists()) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    downloadedApk = null,
+                    awaitingConfirmation = false,
+                    failedReason = "The update file is missing.",
+                    message = "The update file is missing. Download it again.",
+                )
+            }
+            return
+        }
+        UpdateDiagnostics.record(context, "manual install opened for ${file.name}")
+        when (val outcome = UpdateInstaller.openWithSystemInstaller(context, file)) {
+            is InstallOutcome.Failed -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    failedReason = outcome.message,
+                    message = "Android's installer could not be opened. ${outcome.message}",
+                )
+            }
+
+            else -> _state.update {
+                it.copy(
+                    message = "Android's installer is open. Confirm the update there.",
+                    failedReason = null,
+                )
+            }
+        }
+    }
+
     /** Reopens the confirmation screen for a session Android is still holding. */
     private fun resumeAwaitingConfirmation(): ConfirmationResume {
         val state = _state.value
@@ -559,6 +599,10 @@ class UpdateRepository(
 
     private suspend fun startInstall(update: AvailableUpdate, file: File, restart: Boolean = false) {
         val install = if (restart) restartInstaller else installer
+        UpdateDiagnostics.record(
+            context,
+            if (restart) "retry requested for ${update.versionName}" else "install requested for ${update.versionName}",
+        )
         when (val outcome = withContext(ioDispatcher) { install(file, update) }) {
             InstallOutcome.NeedsPermission -> _state.update {
                 it.copy(
@@ -594,6 +638,7 @@ class UpdateRepository(
             }
 
             InstallOutcome.Started -> {
+                UpdateDiagnostics.record(context, "install session started")
                 recordHistory(update, UpdateHistoryStatus.INSTALLING)
                 _state.update {
                     it.copy(
@@ -625,12 +670,18 @@ class UpdateRepository(
 
     private fun handleInstallResult(result: InstallResult) {
         val update = _state.value.available ?: preferences.readyUpdate
+        UpdateDiagnostics.record(
+            context,
+            "handled result state=${result.state} message=${result.message} details=${result.details}",
+        )
         when (result.state) {
             UpdateInstaller.STATE_SUCCESS -> {
                 update?.let { recordHistory(it, UpdateHistoryStatus.INSTALLED) }
                 preferences.clearReady()
                 preferences.clearPending()
                 preferences.clearLastInstall()
+                preferences.clearPendingSession()
+                preferences.clearAwaitingSessions()
                 UpdateDownloads.reset()
                 _state.update {
                     it.copy(
@@ -638,7 +689,7 @@ class UpdateRepository(
                         available = null,
                         downloadedApk = null,
                         downloadProgress = null,
-                        message = "Update installed. Lokeachess will restart.",
+                        message = "Update installed.",
                         failedReason = null,
                         installDetails = null,
                         awaitingConfirmation = false,
@@ -920,16 +971,7 @@ class UpdateRepository(
                     )
                 }
             }
-            UpdateInstaller.STATE_PENDING_USER_ACTION -> _state.update {
-                it.copy(
-                    phase = UpdatePhase.INSTALLING,
-                    awaitingConfirmation = true,
-                    message = preferences.lastInstallMessage
-                        ?: InstallStatusMessages.message(InstallStatusKind.PENDING_CONFIRMATION),
-                    failedReason = null,
-                    installDetails = preferences.lastInstallDetails,
-                )
-            }
+            UpdateInstaller.STATE_PENDING_USER_ACTION -> restorePendingConfirmation()
             UpdateInstaller.STATE_CANCELLED -> _state.update {
                 it.copy(
                     phase = UpdatePhase.CANCELLED,
@@ -952,6 +994,56 @@ class UpdateRepository(
             }
         }
         preferences.clearLastInstall()
+    }
+
+    /**
+     * A session Android no longer holds cannot be confirmed. If the version we were installing is
+     * the one now running the update landed; otherwise the session died and the user gets a calm
+     * prompt to try again.
+     */
+    private fun restorePendingConfirmation() {
+        val sessionId = preferences.pendingSessionId
+        if (sessionId > 0 && sessionHeld(sessionId)) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    awaitingConfirmation = true,
+                    message = preferences.lastInstallMessage
+                        ?: InstallStatusMessages.message(InstallStatusKind.PENDING_CONFIRMATION),
+                    failedReason = null,
+                    installDetails = preferences.lastInstallDetails,
+                )
+            }
+            return
+        }
+        val installed = preferences.lastInstallVersionCode
+        preferences.clearPendingSession()
+        preferences.clearAwaitingSessions()
+        preferences.clearLastInstall()
+        UpdateNotifications.clearInstallNotifications(context)
+        if (installed > 0 && installed <= installedVersionCode) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.UP_TO_DATE,
+                    available = null,
+                    downloadedApk = null,
+                    awaitingConfirmation = false,
+                    message = "Update installed. You are on the latest version.",
+                    failedReason = null,
+                    installDetails = null,
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.READY,
+                awaitingConfirmation = false,
+                message = "The update did not finish. Tap Install to try again.",
+                failedReason = null,
+                installDetails = null,
+            )
+        }
     }
 
     private fun reconcileInstalledVersion() {

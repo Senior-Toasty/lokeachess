@@ -13,6 +13,7 @@ enum class InstallStatusKind {
     CONFLICT,
     INCOMPATIBLE,
     INVALID,
+    SESSION_DESTROYED,
     FAILED,
     UNKNOWN,
 }
@@ -55,6 +56,20 @@ object InstallStatusMessages {
         else -> InstallStatusKind.UNKNOWN
     }
 
+    /**
+     * `INSTALL_FAILED_ABORTED` is also what Android reports when a session is destroyed rather
+     * than cancelled by the user, so the raw message decides between the two.
+     */
+    fun kindOf(status: Int, rawMessage: String?): InstallStatusKind {
+        val raw = rawMessage.orEmpty()
+        if (raw.contains("Session destroyed", ignoreCase = true) ||
+            raw.contains("Session was abandoned", ignoreCase = true)
+        ) {
+            return InstallStatusKind.SESSION_DESTROYED
+        }
+        return kindOf(status)
+    }
+
     fun message(kind: InstallStatusKind): String = when (kind) {
         InstallStatusKind.SUCCESS -> "Update installed. Lokeachess will restart."
         InstallStatusKind.PENDING_CONFIRMATION -> "Android is waiting for you to confirm the install."
@@ -64,6 +79,8 @@ object InstallStatusMessages {
         InstallStatusKind.CONFLICT -> "The update does not match the installed app, so Android refused it."
         InstallStatusKind.INCOMPATIBLE -> "This update cannot be installed over the version on this device."
         InstallStatusKind.INVALID -> "The downloaded file is damaged or is not a valid update."
+        InstallStatusKind.SESSION_DESTROYED ->
+            "Android closed the install session before it finished. The downloaded file is still here, so you can install it yourself."
         InstallStatusKind.FAILED, InstallStatusKind.UNKNOWN -> "Android could not install the update."
     }
 
@@ -88,7 +105,7 @@ object InstallStatusMessages {
     }
 
     fun report(status: Int, rawMessage: String?): InstallStatusReport {
-        val kind = kindOf(status)
+        val kind = kindOf(status, rawMessage)
         return InstallStatusReport(
             kind = kind,
             message = message(kind),

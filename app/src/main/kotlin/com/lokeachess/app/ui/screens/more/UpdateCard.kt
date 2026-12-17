@@ -55,6 +55,7 @@ fun UpdateCard(
     onDownload: () -> Unit,
     onInstall: () -> Unit,
     onRetry: () -> Unit,
+    onInstallManually: () -> Unit,
     onSkip: () -> Unit,
     onUnskip: () -> Unit,
     onAutoCheck: (Boolean) -> Unit,
@@ -230,11 +231,16 @@ fun UpdateCard(
 
             if (state.awaitingConfirmation) {
                 Text(
-                    text = "Android shows its own confirmation screen. If it did not appear, start a new install.",
+                    text = "Android is waiting for its own confirmation screen. If it did not appear, " +
+                        "install the downloaded file with Android's installer.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                LokeTonalButton(text = "Try again", onClick = onRetry, compact = true)
+                LokeTonalButton(text = "Install manually", onClick = onInstallManually, compact = true)
+            }
+
+            if (UpdatePresentation.canInstallManually(state)) {
+                LokeTonalButton(text = "Install manually", onClick = onInstallManually, compact = true)
             }
 
             if (UpdatePresentation.canSkip(state) || UpdatePresentation.canUnskip(state)) {

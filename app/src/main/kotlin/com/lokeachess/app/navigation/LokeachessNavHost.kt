@@ -253,6 +253,7 @@ fun LokeachessNavHost(
                     onDownloadUpdate = vm::downloadUpdate,
                     onInstallUpdate = vm::installUpdate,
                     onRetryUpdate = vm::retryUpdate,
+                    onInstallManually = vm::installManually,
                     onSkipUpdate = vm::skipUpdate,
                     onUnskipUpdate = vm::unskipUpdate,
                     onBatteryNotLow = vm::setBatteryNotLow,

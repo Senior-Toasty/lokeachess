@@ -1,6 +1,7 @@
 package com.lokeachess.app.update
 
 import android.content.Context
+import android.content.pm.PackageInstaller
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,6 +119,7 @@ class UpdateRepositoryTest {
             InstallOutcome.Started
         },
         results: MutableStateFlow<InstallResult?> = MutableStateFlow(null),
+        sessionHeld: (Int) -> Boolean = { false },
     ) = UpdateRepository(
         context = context,
         scope = CoroutineScope(Dispatchers.Unconfined),
@@ -154,6 +156,7 @@ class UpdateRepositoryTest {
         },
         installer = installer,
         installSettingsOpener = {},
+        sessionHeld = sessionHeld,
         updatesDirectory = directory,
         clock = { 1_000L },
         ioDispatcher = Dispatchers.Unconfined,
@@ -286,6 +289,115 @@ class UpdateRepositoryTest {
         assertNull(repository.state.value.downloadedApk)
         assertFalse(file.exists())
         assertEquals(UpdateHistoryStatus.INSTALLED, repository.state.value.history.first().status)
+    }
+
+    @Test
+    fun aPendingSessionAndroidDroppedIsNotShownAsWaitingForConfirmation() {
+        preferences.apply {
+            readyUpdate = update
+            readyPath = File(directory, "lokeachess-1.9.apk").apply { writeBytes(ByteArray(1)) }.absolutePath
+            lastInstallStatus = UpdateInstaller.STATE_PENDING_USER_ACTION
+            lastInstallMessage = "Android is waiting for you to confirm the install."
+            lastInstallDetails = "PENDING_USER_ACTION (status -1)"
+            lastInstallVersionCode = 10_900
+            pendingSessionId = 77
+        }
+
+        val state = repository(sessionHeld = { false }).state.value
+
+        assertEquals(UpdatePhase.READY, state.phase)
+        assertFalse(state.awaitingConfirmation)
+        assertEquals("The update did not finish. Tap Install to try again.", state.message)
+        assertNull(state.installDetails)
+        assertEquals(0, preferences.pendingSessionId)
+    }
+
+    @Test
+    fun aPendingSessionThatLandedAfterARestartShowsTheNewVersion() {
+        preferences.apply {
+            lastInstallStatus = UpdateInstaller.STATE_PENDING_USER_ACTION
+            lastInstallVersionCode = 10_800
+            pendingSessionId = 78
+        }
+
+        val state = repository(sessionHeld = { false }).state.value
+
+        assertEquals(UpdatePhase.UP_TO_DATE, state.phase)
+        assertFalse(state.awaitingConfirmation)
+        assertEquals("Update installed. You are on the latest version.", state.message)
+    }
+
+    @Test
+    fun aPendingSessionAndroidStillHoldsKeepsTheConfirmationCard() {
+        preferences.apply {
+            lastInstallStatus = UpdateInstaller.STATE_PENDING_USER_ACTION
+            lastInstallVersionCode = 10_900
+            pendingSessionId = 79
+        }
+
+        val state = repository(sessionHeld = { it == 79 }).state.value
+
+        assertEquals(UpdatePhase.INSTALLING, state.phase)
+        assertTrue(state.awaitingConfirmation)
+        assertEquals(79, preferences.pendingSessionId)
+    }
+
+    @Test
+    fun retryAfterACancelStartsAFreshInstall() {
+        val results = MutableStateFlow<InstallResult?>(null)
+        val file = File(directory, "lokeachess-1.9.apk").apply { writeBytes("release-bytes".toByteArray()) }
+        preferences.readyUpdate = update
+        preferences.readyPath = file.absolutePath
+        preferences.readyChecksum = Checksums.sha256(file)
+        val repository = repository(visible = { true }, results = results)
+
+        results.value = InstallResult(
+            UpdateInstaller.STATE_CANCELLED,
+            update.versionCode,
+            InstallStatusMessages.message(InstallStatusKind.CANCELLED),
+            InstallStatusMessages.details(PackageInstaller.STATUS_FAILURE_ABORTED, null),
+        )
+        assertEquals(UpdatePhase.CANCELLED, repository.state.value.phase)
+
+        repository.retry()
+
+        assertEquals(1, installCalls)
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+    }
+
+    @Test
+    fun aDestroyedSessionIsShownAsAFailureWithAManualWayOut() {
+        val results = MutableStateFlow<InstallResult?>(null)
+        val file = File(directory, "lokeachess-1.9.apk").apply { writeBytes("release-bytes".toByteArray()) }
+        preferences.readyUpdate = update
+        preferences.readyPath = file.absolutePath
+        preferences.readyChecksum = Checksums.sha256(file)
+        val repository = repository(visible = { true }, results = results)
+
+        results.value = InstallResult(
+            UpdateInstaller.STATE_FAILURE,
+            update.versionCode,
+            InstallStatusMessages.message(InstallStatusKind.SESSION_DESTROYED),
+            InstallStatusMessages.details(PackageInstaller.STATUS_FAILURE, "Session destroyed"),
+        )
+
+        val state = repository.state.value
+        assertEquals(UpdatePhase.FAILED, state.phase)
+        assertTrue(state.message!!.contains("closed the install session"))
+        assertTrue(state.installDetails!!.contains("Session destroyed"))
+        assertTrue("The user can still install the file", UpdatePresentation.canInstallManually(state))
+    }
+
+    @Test
+    fun manualInstallWithoutAFileAsksForANewDownload() {
+        val repository = repository()
+        preferences.readyUpdate = update
+
+        repository.installManually()
+
+        val state = repository.state.value
+        assertEquals(UpdatePhase.FAILED, state.phase)
+        assertTrue(state.message!!.contains("Download it again"))
     }
 
     @Test
@@ -479,7 +591,7 @@ class UpdateRepositoryTest {
         preferences.lastInstallMessage = "Android is waiting for you to confirm the install."
         preferences.lastInstallDetails = "PENDING_USER_ACTION (status -1)"
 
-        val repository = repository()
+        val repository = repository(sessionHeld = { it == 7 })
 
         assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
         assertTrue(repository.state.value.isAwaitingConfirmation)

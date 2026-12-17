@@ -113,6 +113,8 @@ class ThemeViewModel(
 
     fun retryUpdate() = updateRepository.retry()
 
+    fun installManually() = updateRepository.installManually()
+
     fun skipUpdate() = updateRepository.skipVersion()
 
     fun unskipUpdate() = updateRepository.unskipVersion()

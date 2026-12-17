@@ -48,10 +48,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.BuildConfig
-import com.lokeachess.app.CrashLogger
 import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.toBoardColors
 import com.lokeachess.app.ui.components.MiniBoard
+import com.lokeachess.app.update.UpdateDiagnostics
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.designsystem.components.LokeBadge
@@ -83,6 +83,7 @@ fun ThemeScreen(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onRetryUpdate: () -> Unit,
+    onInstallManually: () -> Unit,
     onSkipUpdate: () -> Unit,
     onUnskipUpdate: () -> Unit,
     onBatteryNotLow: (Boolean) -> Unit,
@@ -251,14 +252,15 @@ fun ThemeScreen(
                 onDownloadUpdate = onDownloadUpdate,
                 onInstallUpdate = onInstallUpdate,
                 onRetryUpdate = onRetryUpdate,
+                onInstallManually = onInstallManually,
                 onSkipUpdate = onSkipUpdate,
                 onUnskipUpdate = onUnskipUpdate,
                 onBatteryNotLow = onBatteryNotLow,
                 onCheckInterval = onCheckInterval,
                 onOpenInstallSettings = onOpenInstallSettings,
                 onShareCrashLog = {
-                    if (!CrashLogger.shareLatest(context)) {
-                        Toast.makeText(context, "No crash logs recorded", Toast.LENGTH_SHORT).show()
+                    if (!UpdateDiagnostics.share(context, state.updateState.phase.name)) {
+                        Toast.makeText(context, "Diagnostics could not be shared", Toast.LENGTH_SHORT).show()
                     }
                 },
             )
@@ -282,6 +284,7 @@ private fun ThemeSettingsSheet(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onRetryUpdate: () -> Unit,
+    onInstallManually: () -> Unit,
     onSkipUpdate: () -> Unit,
     onUnskipUpdate: () -> Unit,
     onBatteryNotLow: (Boolean) -> Unit,
@@ -397,6 +400,7 @@ private fun ThemeSettingsSheet(
             onDownload = onDownloadUpdate,
             onInstall = onInstallUpdate,
             onRetry = onRetryUpdate,
+            onInstallManually = onInstallManually,
             onSkip = onSkipUpdate,
             onUnskip = onUnskipUpdate,
             onAutoCheck = onAutoCheck,
@@ -425,7 +429,7 @@ private fun ThemeSettingsSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Share the most recent crash log",
+                        text = "Share the update trail and the last crash log",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

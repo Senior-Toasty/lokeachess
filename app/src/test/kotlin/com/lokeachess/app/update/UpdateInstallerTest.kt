@@ -125,7 +125,11 @@ class UpdateInstallerTest {
 
         UpdateInstaller.onResult(
             context,
-            resultIntent(sessionId, PackageInstaller.STATUS_FAILURE_ABORTED, "INSTALL_FAILED_ABORTED: Session was abandoned"),
+            resultIntent(
+                sessionId,
+                PackageInstaller.STATUS_FAILURE_ABORTED,
+                "INSTALL_FAILED_ABORTED: User rejected permissions",
+            ),
             isAppVisible = { true },
         )
 
@@ -133,7 +137,7 @@ class UpdateInstallerTest {
         assertEquals(UpdateInstaller.STATE_CANCELLED, result?.state)
         assertEquals("You cancelled the update.", result?.message)
         assertEquals(
-            "INSTALL_FAILED_ABORTED (status 3) · INSTALL_FAILED_ABORTED: Session was abandoned",
+            "INSTALL_FAILED_ABORTED (status 3) · INSTALL_FAILED_ABORTED: User rejected permissions",
             result?.details,
         )
         assertEquals(0, UpdatePreferences(context).pendingSessionId)
@@ -166,23 +170,23 @@ class UpdateInstallerTest {
         assertEquals(before, installer.mySessions.size)
     }
 
+    // Robolectric reports every install session as active, so the "abandon a dead leftover"
+    // branch of the cleanup is covered by InstallSessionHygieneTest. These tests pin the part
+    // that matters on a device: a session Android still holds survives a new install.
+
     @Test
-    fun aSessionLeftOverFromAnEarlierAttemptIsAbandonedBeforeANewOne() {
+    fun anActiveSessionIsNeverAbandonedByANewInstall() {
         Shadows.shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
-        val leftover = createSession()
+        val running = createSession()
+        Shadows.shadowOf(installer).setSessionActiveState(running, true)
         val file = File(context.cacheDir, "lokeachess-1.9.5.apk").apply { writeBytes(byteArrayOf(1)) }
 
         val outcome = UpdateInstaller.install(context, file, update, isAppVisible = { true })
 
         assertEquals(InstallOutcome.Started, outcome)
-        assertFalse(
-            "The leftover session is abandoned",
-            installer.mySessions.any { it.sessionId == leftover },
-        )
-        assertEquals(
-            "Only the new session remains",
-            listOf(UpdatePreferences(context).pendingSessionId),
-            installer.mySessions.map { it.sessionId },
+        assertTrue(
+            "A session Android is still working on must survive a new install",
+            installer.mySessions.any { it.sessionId == running },
         )
     }
 
@@ -284,11 +288,32 @@ class UpdateInstallerTest {
     }
 
     @Test
-    fun restartStartsANewSessionAndRetiresTheOldOne() {
+    fun restartResumesTheSessionAndroidStillHoldsInsteadOfAbandoningIt() {
         Shadows.shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
         val waiting = createSession()
         UpdatePreferences(context).apply {
             pendingSessionId = waiting
+            pendingConfirmUri = null
+        }
+        val before = installer.mySessions.size
+        val file = File(context.cacheDir, "lokeachess-1.9.5.apk").apply { writeBytes(byteArrayOf(1)) }
+
+        val outcome = UpdateInstaller.restartInstall(context, file, update, isAppVisible = { true })
+
+        assertEquals(InstallOutcome.AwaitingConfirmation, outcome)
+        assertTrue(
+            "A session Android still holds must never be abandoned",
+            installer.mySessions.any { it.sessionId == waiting },
+        )
+        assertEquals("No second session is created", before, installer.mySessions.size)
+        assertEquals(waiting, UpdatePreferences(context).pendingSessionId)
+    }
+
+    @Test
+    fun restartStartsAFreshSessionWhenTheOldOneIsGone() {
+        Shadows.shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        UpdatePreferences(context).apply {
+            pendingSessionId = 4_242
             pendingConfirmUri = null
         }
         val file = File(context.cacheDir, "lokeachess-1.9.5.apk").apply { writeBytes(byteArrayOf(1)) }
@@ -296,10 +321,28 @@ class UpdateInstallerTest {
         val outcome = UpdateInstaller.restartInstall(context, file, update, isAppVisible = { true })
 
         assertEquals(InstallOutcome.Started, outcome)
-        assertEquals("The replaced session is recorded", waiting, UpdatePreferences(context).supersededSessionId)
+        assertEquals("The finished session is retired", 4_242, UpdatePreferences(context).supersededSessionId)
         val sessions = installer.mySessions.map { it.sessionId }
-        assertFalse("The old session is abandoned", sessions.contains(waiting))
-        assertTrue("A new session is committed", sessions.any { it != waiting })
+        assertEquals("Exactly one session is committed", 1, sessions.size)
+        assertTrue(sessions.single() != 4_242)
+        assertEquals(sessions.single(), UpdatePreferences(context).pendingSessionId)
+    }
+
+    @Test
+    fun aDestroyedSessionIsReportedAsAFailureAndNotAsACancel() {
+        val sessionId = createSession()
+        UpdatePreferences(context).pendingSessionId = sessionId
+
+        UpdateInstaller.onResult(
+            context,
+            resultIntent(sessionId, PackageInstaller.STATUS_FAILURE, "INSTALL_FAILED_INTERNAL_ERROR: Session destroyed"),
+            isAppVisible = { true },
+        )
+
+        val result = UpdateInstaller.results.value!!
+        assertEquals(UpdateInstaller.STATE_FAILURE, result.state)
+        assertTrue(result.message!!.contains("closed the install session"))
+        assertTrue(result.details!!.contains("Session destroyed"))
     }
 
     @Test
