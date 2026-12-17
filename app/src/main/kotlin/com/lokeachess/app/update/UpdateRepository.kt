@@ -182,22 +182,28 @@ class UpdateRepository(
                 }
             }
 
-            is UpdateDecision.UpToDate -> _state.update {
-                it.copy(
-                    phase = UpdatePhase.UP_TO_DATE,
-                    latestVersionName = decision.latest.name,
-                    latestVersionCode = decision.latest.code,
-                    available = null,
-                    downloadedApk = null,
-                    downloadProgress = null,
-                    failedReason = null,
-                    message = if (manual) {
-                        "You are on the latest version (installed $installedVersionName, " +
-                            "latest ${decision.latest.name})."
-                    } else {
-                        null
-                    },
-                )
+            is UpdateDecision.UpToDate -> {
+                _state.value.downloadedApk?.takeIf { it.exists() }?.delete()
+                preferences.clearReady()
+                preferences.clearPending()
+                UpdateDownloads.reset()
+                _state.update {
+                    it.copy(
+                        phase = UpdatePhase.UP_TO_DATE,
+                        latestVersionName = decision.latest.name,
+                        latestVersionCode = decision.latest.code,
+                        available = null,
+                        downloadedApk = null,
+                        downloadProgress = null,
+                        failedReason = null,
+                        message = if (manual) {
+                            "You are on the latest version (installed $installedVersionName, " +
+                                "latest ${decision.latest.name})."
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
 
             is UpdateDecision.MissingApk -> _state.update {
