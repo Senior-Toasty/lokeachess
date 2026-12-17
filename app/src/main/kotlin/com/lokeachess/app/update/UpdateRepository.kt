@@ -723,13 +723,22 @@ class UpdateRepository(
         if (!UpdateInstaller.canRequestInstalls(context)) return
         _state.update {
             it.copy(
-                phase = if (it.downloadedApk != null) UpdatePhase.READY else it.phase,
                 installPermissionRequired = false,
-                message = "Install permission is ready. Tap Install update.",
                 failedReason = null,
                 installDetails = null,
             )
         }
+        if (!isAppVisible()) {
+            markReadyForManualInstall()
+            return
+        }
+        _state.update {
+            it.copy(
+                phase = if (it.downloadedApk != null) UpdatePhase.READY else it.phase,
+                message = "Install permission is ready. Tap Install update.",
+            )
+        }
+        if (state.value.downloadedApk != null) installDownloaded()
     }
 
     fun refreshNotificationSetting() {

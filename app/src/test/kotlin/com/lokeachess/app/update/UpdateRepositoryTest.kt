@@ -16,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
@@ -108,7 +109,7 @@ class UpdateRepositoryTest {
             notificationCount++
             true
         },
-        visible: Boolean = false,
+        visible: () -> Boolean = { false },
         resumeConfirmation: Boolean = false,
         results: MutableStateFlow<InstallResult?> = MutableStateFlow(null),
     ) = UpdateRepository(
@@ -122,7 +123,7 @@ class UpdateRepositoryTest {
         installedVersionCode = 10_800,
         wifiChecker = { true },
         notificationSender = notification,
-        isAppVisible = { visible },
+        isAppVisible = visible,
         resumeInstallConfirmation = {
             resumeAttempts++
             resumeConfirmation
@@ -243,7 +244,7 @@ class UpdateRepositoryTest {
 
     @Test
     fun installWithoutPermissionAsksForSettings() {
-        val repository = repository(visible = true, installer = { _, _ -> InstallOutcome.NeedsPermission })
+        val repository = repository(visible = { true }, installer = { _, _ -> InstallOutcome.NeedsPermission })
         repository.check(manual = true)
         repository.download()
         repository.installDownloaded()
@@ -295,7 +296,7 @@ class UpdateRepositoryTest {
 
     @Test
     fun aDownloadedUpdateWaitsForATapWhenTheAppIsInTheBackground() {
-        val repository = repository(visible = false)
+        val repository = repository(visible = { false })
 
         repository.check(manual = true)
         repository.download()
@@ -307,7 +308,7 @@ class UpdateRepositoryTest {
 
     @Test
     fun aDownloadedUpdateInstallsRightAwayWhenTheAppIsVisible() {
-        val repository = repository(visible = true)
+        val repository = repository(visible = { true })
 
         repository.check(manual = true)
         repository.download()
@@ -319,7 +320,7 @@ class UpdateRepositoryTest {
 
     @Test
     fun tappingInstallWhileTheAppIsHiddenOnlyMarksTheUpdateReady() {
-        val repository = repository(visible = false)
+        val repository = repository(visible = { false })
         repository.check(manual = true)
         repository.download()
 
@@ -331,9 +332,56 @@ class UpdateRepositoryTest {
     }
 
     @Test
+    fun installStartsAsSoonAsTheInstallPermissionIsGranted() {
+        Shadows.shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        var permitted = false
+        val repository = repository(
+            visible = { true },
+            installer = { _, _ ->
+                installCalls++
+                if (permitted) InstallOutcome.Started else InstallOutcome.NeedsPermission
+            },
+        )
+        repository.check(manual = true)
+        repository.download()
+        repository.installDownloaded()
+        assertTrue(repository.state.value.installPermissionRequired)
+
+        permitted = true
+        repository.refreshInstallPermission()
+
+        assertEquals(3, installCalls)
+        assertFalse(repository.state.value.installPermissionRequired)
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+    }
+
+    @Test
+    fun aGrantedPermissionDoesNotInstallWhileTheAppIsHidden() {
+        Shadows.shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        var visible = true
+        val repository = repository(
+            visible = { visible },
+            installer = { _, _ ->
+                installCalls++
+                InstallOutcome.NeedsPermission
+            },
+        )
+        repository.check(manual = true)
+        repository.download()
+        assertTrue(repository.state.value.installPermissionRequired)
+
+        visible = false
+        repository.refreshInstallPermission()
+
+        assertEquals(1, installCalls)
+        assertEquals(UpdatePhase.READY, repository.state.value.phase)
+        assertEquals("Update ready, tap to install.", repository.state.value.message)
+    }
+
+    @Test
     fun aCancelledInstallIsNotAnErrorAndRetryStartsAgain() {
         val results = MutableStateFlow<InstallResult?>(null)
-        val repository = repository(visible = true, results = results)
+        val repository = repository(visible = { true }, results = results)
         repository.check(manual = true)
         repository.download()
         assertEquals(1, installCalls)
@@ -361,7 +409,7 @@ class UpdateRepositoryTest {
     @Test
     fun aPendingConfirmationIsResumedInsteadOfStartingASecondSession() {
         val results = MutableStateFlow<InstallResult?>(null)
-        val repository = repository(visible = true, resumeConfirmation = true, results = results)
+        val repository = repository(visible = { true }, resumeConfirmation = true, results = results)
         repository.check(manual = true)
         repository.download()
         assertEquals(1, installCalls)
@@ -410,7 +458,7 @@ class UpdateRepositoryTest {
     @Test
     fun anInstallErrorIsShownOnceWithTheRawStatusInTheDetails() {
         val results = MutableStateFlow<InstallResult?>(null)
-        val repository = repository(visible = true, results = results)
+        val repository = repository(visible = { true }, results = results)
         repository.check(manual = true)
         repository.download()
 
