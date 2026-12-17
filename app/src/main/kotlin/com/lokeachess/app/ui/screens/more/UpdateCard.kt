@@ -1,6 +1,7 @@
 package com.lokeachess.app.ui.screens.more
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lokeachess.app.BuildConfig
+import com.lokeachess.app.ui.components.ReleaseNotesText
+import com.lokeachess.app.update.ReleaseNotesFormatter
 import com.lokeachess.app.update.UpdateAction
 import com.lokeachess.app.update.UpdateHistoryEntry
 import com.lokeachess.app.update.UpdateHistoryStatus
@@ -100,7 +103,7 @@ fun UpdateCard(
                 text = buildString {
                     append("Latest found: ")
                     if (state.latestVersionName != null) {
-                        append("v${state.latestVersionName}")
+                        append(state.latestVersionName)
                         state.latestVersionCode?.let { append(" ($it)") }
                     } else {
                         append("not checked")
@@ -111,7 +114,7 @@ fun UpdateCard(
             )
             state.skippedVersionName?.let {
                 Text(
-                    text = "Skipped: v$it (${state.skippedVersionCode})",
+                    text = "Skipped: $it (${state.skippedVersionCode})",
                     style = LokeType.MonoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -123,9 +126,10 @@ fun UpdateCard(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (update.notes.isNotBlank()) {
+                val notesPreview = ReleaseNotesFormatter.preview(update.notes)
+                if (notesPreview.isNotBlank()) {
                     Text(
-                        text = update.notes.lineSequence().take(3).joinToString("\n"),
+                        text = notesPreview,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -168,13 +172,11 @@ fun UpdateCard(
                     },
                 )
             }
-            if (state.phase == UpdatePhase.FAILED && state.failedReason != null &&
-                state.failedReason != state.message
-            ) {
+            state.installDetails?.let { details ->
                 Text(
-                    text = state.failedReason,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    text = "Details: $details",
+                    style = LokeType.MonoSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -308,15 +310,25 @@ fun UpdateCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "v${update.versionName} (${update.versionCode})",
+                    text = "${update.versionName} (${update.versionCode})",
                     style = LokeType.MonoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = update.notes.ifBlank { "No release notes were provided." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                ReleaseNotesText(notes = update.notes)
+                if (update.releaseUrl.isNotBlank()) {
+                    LokeTonalButton(
+                        text = "View changes",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                        compact = true,
+                    )
+                }
             }
         }
     }
@@ -360,7 +372,7 @@ private fun UpdateHistoryRow(entry: UpdateHistoryEntry) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "v${entry.versionName} (${entry.versionCode})",
+                text = "${entry.versionName} (${entry.versionCode})",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -372,9 +384,10 @@ private fun UpdateHistoryRow(entry: UpdateHistoryEntry) {
             style = LokeType.MonoSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (entry.notes.isNotBlank()) {
+        val notesPreview = ReleaseNotesFormatter.preview(entry.notes, maxBlocks = 2)
+        if (notesPreview.isNotBlank()) {
             Text(
-                text = entry.notes.lineSequence().take(2).joinToString("\n"),
+                text = notesPreview,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -386,8 +399,8 @@ private fun UpdateHistoryStatus.label(): String = when (this) {
     UpdateHistoryStatus.READY -> "Ready"
     UpdateHistoryStatus.INSTALLING -> "Installing"
     UpdateHistoryStatus.INSTALLED -> "Installed"
-    UpdateHistoryStatus.FAILED -> "Failed"
     UpdateHistoryStatus.CANCELLED -> "Cancelled"
+    UpdateHistoryStatus.FAILED -> "Failed"
 }
 
 private fun formatBytes(bytes: Long): String = when {

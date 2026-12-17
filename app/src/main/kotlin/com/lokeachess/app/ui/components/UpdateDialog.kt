@@ -2,7 +2,6 @@ package com.lokeachess.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,11 +36,9 @@ fun UpdateWhatsNewDialog(
                     style = LokeType.MonoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = whatsNew.notes.ifBlank { "Thanks for updating Lokeachess." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth(),
+                ReleaseNotesText(
+                    notes = whatsNew.notes,
+                    emptyText = "Thanks for updating Lokeachess.",
                 )
             }
         },
