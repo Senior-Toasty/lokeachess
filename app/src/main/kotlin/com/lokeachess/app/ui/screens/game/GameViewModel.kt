@@ -150,6 +150,11 @@ class GameViewModel(
                         } else {
                             current.premoveMoves
                         },
+                        pendingPromotion = if (gameEnded && current.pendingPromotion?.isPremove == true) {
+                            null
+                        } else {
+                            current.pendingPromotion
+                        },
                     )
                 }
                 if (game != null &&
@@ -173,6 +178,11 @@ class GameViewModel(
                         premoveMoves = if (prefs.premoves) current.premoveMoves else emptyList(),
                         selectedSquare = if (prefs.premoves) current.selectedSquare else null,
                         legalDestinations = if (prefs.premoves) current.legalDestinations else emptySet(),
+                        pendingPromotion = if (prefs.premoves) {
+                            current.pendingPromotion
+                        } else {
+                            current.pendingPromotion?.takeUnless { it.isPremove }
+                        },
                     )
                 }
             }
@@ -195,6 +205,11 @@ class GameViewModel(
                             it.premoveMoves
                         } else {
                             emptyList()
+                        },
+                        pendingPromotion = if (session.mode == PlayMode.VS_COMPUTER) {
+                            it.pendingPromotion
+                        } else {
+                            it.pendingPromotion?.takeUnless { promotion -> promotion.isPremove }
                         },
                     )
                 }
@@ -664,6 +679,7 @@ class GameViewModel(
             it.copy(
                 premove = null,
                 premoveMoves = emptyList(),
+                pendingPromotion = it.pendingPromotion?.takeUnless { promotion -> promotion.isPremove },
             )
         }
     }
