@@ -1,6 +1,7 @@
 package com.lokeachess.app.update
 
 import android.content.Context
+import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
@@ -44,8 +45,11 @@ class UpdateRepository(
     },
     private val installResults: StateFlow<InstallResult?> = UpdateInstaller.results,
     private val isAppVisible: () -> Boolean = AppVisibility::isAppVisible,
-    private val resumeInstallConfirmation: () -> Boolean = {
+    private val resumeInstallConfirmation: () -> ConfirmationResume = {
         UpdateInstaller.resumePendingConfirmation(context)
+    },
+    private val restartInstaller: (File, AvailableUpdate) -> InstallOutcome = { file, update ->
+        UpdateInstaller.restartInstall(context, file, update)
     },
     private val updatesDirectory: File = UpdateFiles.directory(context),
     private val clock: () -> Long = System::currentTimeMillis,
@@ -361,25 +365,27 @@ class UpdateRepository(
 
     private suspend fun verifyAndPromote(update: AvailableUpdate, file: File): Boolean =
         verificationMutex.withLock {
-            val checksumAsset = update.checksumAsset
-            if (checksumAsset == null) {
-                return@withLock failVerification(
-                    file,
-                    "This release has no SHA-256 checksum, so the update was not installed.",
-                )
-            }
-            val checksumText = downloader.readText(checksumAsset.downloadUrl).getOrElse { error ->
-                _state.update {
-                    it.copy(
-                        phase = UpdatePhase.FAILED,
-                        downloadProgress = null,
-                        failedReason = "Could not read the release checksum.",
-                        message = "Could not read the release checksum. ${error.message ?: "Try again later."}",
+            val expected = preferences.readyChecksum?.takeIf { it.isNotBlank() } ?: run {
+                val checksumAsset = update.checksumAsset
+                if (checksumAsset == null) {
+                    return@withLock failVerification(
+                        file,
+                        "This release has no SHA-256 checksum, so the update was not installed.",
                     )
                 }
-                return@withLock false
+                val checksumText = downloader.readText(checksumAsset.downloadUrl).getOrElse { error ->
+                    _state.update {
+                        it.copy(
+                            phase = UpdatePhase.FAILED,
+                            downloadProgress = null,
+                            failedReason = "Could not read the release checksum.",
+                            message = "Could not read the release checksum. ${error.message ?: "Try again later."}",
+                        )
+                    }
+                    return@withLock false
+                }
+                ReleaseAssets.parseChecksum(checksumText)
             }
-            val expected = ReleaseAssets.parseChecksum(checksumText)
             val actual = withContext(ioDispatcher) { Checksums.sha256(file) }
             val verification = UpdateVerifier.verify(
                 expectedSha256 = expected,
@@ -439,7 +445,15 @@ class UpdateRepository(
             markReadyForManualInstall()
             return
         }
-        if (resumeAwaitingConfirmation()) return
+        if (current.awaitingConfirmation) {
+            when (resumeAwaitingConfirmation()) {
+                ConfirmationResume.OPENED -> return
+                ConfirmationResume.STILL_PENDING -> return
+                ConfirmationResume.GONE -> Unit
+            }
+        } else if (resumeAwaitingConfirmation() == ConfirmationResume.OPENED) {
+            return
+        }
         val update = current.available ?: preferences.readyUpdate ?: return
         val file = current.downloadedApk ?: preferences.readyPath?.let(::File)
         if (file == null || !file.exists()) {
@@ -468,11 +482,50 @@ class UpdateRepository(
         }
     }
 
+    /** Starts a fresh session because the user asked for another attempt. */
+    fun restartInstall() {
+        val current = _state.value
+        val update = current.available ?: preferences.readyUpdate ?: return
+        if (!isAppVisible()) {
+            markReadyForManualInstall()
+            return
+        }
+        val file = current.downloadedApk ?: preferences.readyPath?.let(::File)
+        if (file == null || !file.exists()) {
+            _state.update {
+                it.copy(
+                    phase = UpdatePhase.FAILED,
+                    downloadedApk = null,
+                    awaitingConfirmation = false,
+                    failedReason = "The update file is missing.",
+                    message = "The update file is missing. Download it again.",
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.INSTALLING,
+                message = "Checking the downloaded update…",
+                failedReason = null,
+                installDetails = null,
+                awaitingConfirmation = false,
+                installPermissionRequired = false,
+            )
+        }
+        scope.launch {
+            if (verifyBeforeInstall(update, file)) startInstall(update, file, restart = true)
+        }
+    }
+
     /** Reopens the confirmation screen for a session Android is still holding. */
-    private fun resumeAwaitingConfirmation(): Boolean {
+    private fun resumeAwaitingConfirmation(): ConfirmationResume {
         val state = _state.value
-        if (!state.awaitingConfirmation && preferences.pendingSessionId <= 0) return false
-        if (!resumeInstallConfirmation()) return false
+        if (!state.awaitingConfirmation && preferences.pendingSessionId <= 0) {
+            return ConfirmationResume.GONE
+        }
+        val resumed = resumeInstallConfirmation()
+        if (resumed == ConfirmationResume.GONE) return ConfirmationResume.GONE
         _state.update {
             it.copy(
                 phase = UpdatePhase.INSTALLING,
@@ -482,7 +535,7 @@ class UpdateRepository(
                 installDetails = null,
             )
         }
-        return true
+        return resumed
     }
 
     private suspend fun verifyBeforeInstall(update: AvailableUpdate, file: File): Boolean {
@@ -504,8 +557,9 @@ class UpdateRepository(
         return true
     }
 
-    private suspend fun startInstall(update: AvailableUpdate, file: File) {
-        when (val outcome = withContext(ioDispatcher) { installer(file, update) }) {
+    private suspend fun startInstall(update: AvailableUpdate, file: File, restart: Boolean = false) {
+        val install = if (restart) restartInstaller else installer
+        when (val outcome = withContext(ioDispatcher) { install(file, update) }) {
             InstallOutcome.NeedsPermission -> _state.update {
                 it.copy(
                     phase = UpdatePhase.FAILED,
@@ -516,6 +570,20 @@ class UpdateRepository(
             }
 
             InstallOutcome.Backgrounded -> markReadyForManualInstall()
+
+            InstallOutcome.AwaitingConfirmation -> _state.update {
+                it.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    awaitingConfirmation = true,
+                    message = InstallStatusMessages.message(InstallStatusKind.PENDING_CONFIRMATION),
+                    failedReason = null,
+                    installDetails = InstallStatusMessages.details(
+                        PackageInstaller.STATUS_PENDING_USER_ACTION,
+                        "waiting for your confirmation",
+                    ),
+                    installPermissionRequired = false,
+                )
+            }
 
             is InstallOutcome.Failed -> _state.update {
                 it.copy(
@@ -659,7 +727,16 @@ class UpdateRepository(
         val update = current.available ?: preferences.readyUpdate ?: return
         if (current.phase == UpdatePhase.DOWNLOADING) return
         if (current.phase == UpdatePhase.INSTALLING && !current.awaitingConfirmation) return
-        if (resumeAwaitingConfirmation()) return
+        if (current.awaitingConfirmation || preferences.pendingSessionId > 0) {
+            when (resumeAwaitingConfirmation()) {
+                ConfirmationResume.OPENED -> return
+                ConfirmationResume.STILL_PENDING -> {
+                    restartInstall()
+                    return
+                }
+                ConfirmationResume.GONE -> Unit
+            }
+        }
         val readyFile = current.downloadedApk
             ?: preferences.readyPath?.let(::File)
             ?: preferences.pendingPath?.let(::File)

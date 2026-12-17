@@ -34,6 +34,7 @@ class UpdateRepositoryTest {
     private var checksum = ""
     private var resumeAttempts = 0
     private var installCalls = 0
+    private var restartCalls = 0
 
     private val update = AvailableUpdate(
         versionName = "1.9",
@@ -80,6 +81,7 @@ class UpdateRepositoryTest {
         checksum = ""
         resumeAttempts = 0
         installCalls = 0
+        restartCalls = 0
         UpdateDownloads.reset()
     }
 
@@ -110,7 +112,11 @@ class UpdateRepositoryTest {
             true
         },
         visible: () -> Boolean = { false },
-        resumeConfirmation: Boolean = false,
+        resumeConfirmation: ConfirmationResume = ConfirmationResume.GONE,
+        restartInstaller: (File, AvailableUpdate) -> InstallOutcome = { _, _ ->
+            restartCalls++
+            InstallOutcome.Started
+        },
         results: MutableStateFlow<InstallResult?> = MutableStateFlow(null),
     ) = UpdateRepository(
         context = context,
@@ -128,6 +134,7 @@ class UpdateRepositoryTest {
             resumeAttempts++
             resumeConfirmation
         },
+        restartInstaller = restartInstaller,
         installResults = results,
         downloadStarter = { request ->
             startedDownload = request.destination
@@ -282,6 +289,37 @@ class UpdateRepositoryTest {
     }
 
     @Test
+    fun retryReusesTheStoredChecksumInsteadOfReadingTheRelease() {
+        val file = File(directory, "lokeachess-1.9.apk").apply { writeBytes("release-bytes".toByteArray()) }
+        preferences.readyUpdate = update.copy(checksumAsset = null)
+        preferences.readyPath = file.absolutePath
+        preferences.readyChecksum = Checksums.sha256(file)
+        var checksumReads = 0
+
+        val repository = repository(
+            visible = { true },
+            downloader = object : UpdateDownloader {
+                override suspend fun download(
+                    url: String,
+                    destination: File,
+                    onProgress: (Int) -> Unit,
+                ): Result<File> = Result.success(destination)
+
+                override suspend fun readText(url: String): Result<String> {
+                    checksumReads++
+                    return Result.failure(IOException("offline"))
+                }
+            },
+        )
+
+        repository.retry()
+
+        assertEquals("The verified checksum is reused", 0, checksumReads)
+        assertEquals(1, installCalls)
+        assertEquals(UpdatePhase.INSTALLING, repository.state.value.phase)
+    }
+
+    @Test
     fun readyDownloadSurvivesAProcessRestart() {
         val file = File(directory, "lokeachess-1.9.apk").apply { writeBytes(byteArrayOf(9)) }
         preferences.readyUpdate = update
@@ -409,7 +447,11 @@ class UpdateRepositoryTest {
     @Test
     fun aPendingConfirmationIsResumedInsteadOfStartingASecondSession() {
         val results = MutableStateFlow<InstallResult?>(null)
-        val repository = repository(visible = { true }, resumeConfirmation = true, results = results)
+        val repository = repository(
+            visible = { true },
+            resumeConfirmation = ConfirmationResume.OPENED,
+            results = results,
+        )
         repository.check(manual = true)
         repository.download()
         assertEquals(1, installCalls)
@@ -474,5 +516,28 @@ class UpdateRepositoryTest {
         assertEquals("There is not enough free space to install the update.", state.message)
         assertEquals("INSTALL_FAILED_INSUFFICIENT_STORAGE (status 6)", state.installDetails)
         assertTrue("The raw status must not repeat the plain message", state.failedReason != state.message)
+    }
+
+    @Test
+    fun askingForANewAttemptWhileTheSessionWaitsStartsAFreshInstall() {
+        val results = MutableStateFlow<InstallResult?>(null)
+        val repository = repository(
+            visible = { true },
+            resumeConfirmation = ConfirmationResume.STILL_PENDING,
+            results = results,
+        )
+        repository.check(manual = true)
+        repository.download()
+        assertEquals(1, installCalls)
+        results.value = InstallResult(
+            state = UpdateInstaller.STATE_PENDING_USER_ACTION,
+            versionCode = update.versionCode,
+            message = "Android is waiting for you to confirm the install.",
+        )
+
+        repository.retry()
+
+        assertEquals("The pending session is not replaced silently", 1, installCalls)
+        assertEquals("An explicit retry starts a fresh session", 1, restartCalls)
     }
 }
