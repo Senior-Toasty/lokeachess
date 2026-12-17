@@ -75,7 +75,10 @@ object UpdateInstaller {
                 return@runCatching InstallOutcome.Started
             }
             discardUnresumableSession(context, packageInstaller, preferences)
-            abandonStaleSessions(packageInstaller, keepSessionId = null)
+            abandonStaleSessions(
+                packageInstaller,
+                keepSessionId = preferences.pendingSessionId.takeIf { it > 0 },
+            )
 
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
