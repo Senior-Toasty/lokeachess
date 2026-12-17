@@ -42,6 +42,7 @@ data class GameUiState(
     val premovesEnabled: Boolean = true,
     val isComputerThinking: Boolean = false,
     val errorMessage: String? = null,
+    val duckHint: String? = null,
     val practiceFeedback: String? = null,
     val hintMove: Pair<String, String>? = null,
     val pgnDialogText: String? = null,
@@ -275,6 +276,7 @@ class GameViewModel(
                 submitDuck(square)
             } else {
                 clearSelection()
+                _state.update { it.copy(duckHint = "The duck needs an empty square.") }
             }
             return
         }
@@ -706,6 +708,7 @@ class GameViewModel(
                 selectedPocketRole = null,
                 legalDestinations = emptySet(),
                 premoveMoves = emptyList(),
+                duckHint = null,
             )
         }
     }

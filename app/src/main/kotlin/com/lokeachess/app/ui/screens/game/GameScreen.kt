@@ -358,7 +358,7 @@ fun GameScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    GameStatusArea(game = game, onStartNewGame = onStartNewGame)
+                    GameStatusArea(game = game, onStartNewGame = onStartNewGame, duckHint = state.duckHint)
                     MoveListCard(game = game)
                     GameActionStrip(
                         state = state,
@@ -633,7 +633,7 @@ private fun GamePanel(
         enabled = state.canInteract && game.position.turn == bottomSide,
         onPieceClick = onPocketClick,
     )
-    GameStatusArea(game = game, onStartNewGame = onStartNewGame)
+    GameStatusArea(game = game, onStartNewGame = onStartNewGame, duckHint = state.duckHint)
     MoveListCard(game = game)
     GameActionStrip(
         state = state,
@@ -662,6 +662,7 @@ private fun GamePanel(
 private fun GameStatusArea(
     game: ChessGameState,
     onStartNewGame: () -> Unit,
+    duckHint: String? = null,
 ) {
     val tints = LocalLokeTints.current
     when (game.status) {
@@ -671,6 +672,13 @@ private fun GameStatusArea(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (game.position.isCheck) CheckBadge()
+                if (duckHint != null) {
+                    Text(
+                        text = duckHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(
                     text = if (game.position.duckPlacementRequired) {
                         "${sideName(game.position.turn)}: place the duck on an empty square"
@@ -685,11 +693,17 @@ private fun GameStatusArea(
 
         GameStatus.CHECKMATE, GameStatus.VARIANT_WIN -> {
             val winner = game.winner?.let(::sideName) ?: "Game"
+            val loser = game.winner?.opposite()
+            val kingCaptured = loser != null && game.position.pieces.none { piece ->
+                piece.piece.role == com.lokeachess.core.rust.ChessPieceRole.KING &&
+                    piece.piece.side == loser
+            }
             ResultBanner(
-                title = if (game.status == GameStatus.VARIANT_WIN) {
-                    "$winner wins by variant rule"
-                } else {
-                    "Checkmate — $winner wins"
+                title = when {
+                    game.status != GameStatus.VARIANT_WIN -> "Checkmate — $winner wins"
+                    // Duck Chess ends on a king capture; other variant wins come from a rule.
+                    kingCaptured -> "$winner captures the king"
+                    else -> "$winner wins by variant rule"
                 },
                 detail = "The result is saved to your game history.",
             )
