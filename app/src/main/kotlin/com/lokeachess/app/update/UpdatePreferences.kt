@@ -98,6 +98,11 @@ class UpdatePreferences(context: Context) {
         get() = preferences.getString(KEY_PENDING_CONFIRM_URI, null)
         set(value) = preferences.edit().putString(KEY_PENDING_CONFIRM_URI, value).apply()
 
+    /** Session the user deliberately replaced; its result is no longer interesting. */
+    var supersededSessionId: Int
+        get() = preferences.getInt(KEY_SUPERSEDED_SESSION_ID, 0)
+        set(value) = preferences.edit().putInt(KEY_SUPERSEDED_SESSION_ID, value).apply()
+
     fun clearReady() {
         preferences.edit()
             .remove(KEY_READY_UPDATE)
@@ -158,5 +163,6 @@ class UpdatePreferences(context: Context) {
         const val KEY_LAST_INSTALL_VERSION_CODE = "last_install_version_code"
         const val KEY_PENDING_SESSION_ID = "pending_session_id"
         const val KEY_PENDING_CONFIRM_URI = "pending_confirm_uri"
+        const val KEY_SUPERSEDED_SESSION_ID = "superseded_session_id"
     }
 }

@@ -228,6 +228,15 @@ fun UpdateCard(
                 }
             }
 
+            if (state.awaitingConfirmation) {
+                Text(
+                    text = "Android shows its own confirmation screen. If it did not appear, start a new install.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LokeTonalButton(text = "Try again", onClick = onRetry, compact = true)
+            }
+
             if (UpdatePresentation.canSkip(state) || UpdatePresentation.canUnskip(state)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import com.lokeachess.app.AppVisibility
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,9 +20,24 @@ sealed interface InstallOutcome {
     data object Started : InstallOutcome
     data object NeedsPermission : InstallOutcome
 
+    /** Android still holds this app's session and waits for the user to confirm it. */
+    data object AwaitingConfirmation : InstallOutcome
+
     /** The app is not visible, so no session was created. The user installs it from the card. */
     data object Backgrounded : InstallOutcome
     data class Failed(val message: String) : InstallOutcome
+}
+
+/** What happened when the app tried to reopen Android's confirmation screen. */
+enum class ConfirmationResume {
+    /** The confirmation screen was opened. */
+    OPENED,
+
+    /** The session is alive but there is no confirmation screen to open; keep it pending. */
+    STILL_PENDING,
+
+    /** Nothing is waiting for the user. */
+    GONE,
 }
 
 data class InstallResult(
@@ -49,7 +65,6 @@ object UpdateInstaller {
     const val ACTION_INSTALL_RESULT = "com.lokeachess.app.update.INSTALL_RESULT"
 
     private const val TAG = "UpdateInstaller"
-    private const val EXTRA_CONFIRM_INTENT = "android.content.pm.extra.INTENT"
     private const val EXTRA_VERSION_CODE = "version_code"
 
     private val _results = MutableStateFlow<InstallResult?>(null)
@@ -70,50 +85,111 @@ object UpdateInstaller {
         return runCatching {
             val packageInstaller = context.packageManager.packageInstaller
             val preferences = UpdatePreferences(context)
-            if (resumePendingConfirmation(context, isAppVisible)) {
+            if (resumePendingConfirmation(context, isAppVisible) == ConfirmationResume.OPENED) {
                 Log.i(TAG, "Resumed the pending confirmation instead of creating a new session")
                 return@runCatching InstallOutcome.Started
             }
-            discardUnresumableSession(context, packageInstaller, preferences)
-            abandonStaleSessions(
-                packageInstaller,
-                keepSessionId = preferences.pendingSessionId.takeIf { it > 0 },
-            )
-
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(context.packageName)
-                setSize(file.length())
-                setInstallReason(PackageManager.INSTALL_REASON_USER)
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (livePendingSession(packageInstaller, preferences) != null) {
+                Log.i(TAG, "Session ${preferences.pendingSessionId} is still pending; keeping it")
+                return@runCatching InstallOutcome.AwaitingConfirmation
             }
-            val sessionId = packageInstaller.createSession(params)
-            preferences.pendingSessionId = sessionId
-            try {
-                packageInstaller.openSession(sessionId).use { session ->
-                    session.openWrite("base.apk", 0, file.length()).use { output ->
-                        file.inputStream().use { input -> input.copyTo(output) }
-                        session.fsync(output)
-                    }
-                    val resultIntent = Intent(context, UpdateInstallReceiver::class.java).apply {
-                        action = ACTION_INSTALL_RESULT
-                        putExtra(EXTRA_VERSION_CODE, update.versionCode)
-                    }
-                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                    val pendingIntent = PendingIntent.getBroadcast(context, sessionId, resultIntent, flags)
-                    session.commit(pendingIntent.intentSender)
-                }
-                Log.i(TAG, "Committed install session $sessionId for ${update.versionName}")
-                InstallOutcome.Started
-            } catch (error: Exception) {
-                Log.w(TAG, "Install session $sessionId failed to commit", error)
-                runCatching { packageInstaller.abandonSession(sessionId) }
-                preferences.clearPendingSession()
-                InstallOutcome.Failed(error.message ?: "Android could not start the update session.")
-            }
+            abandonStaleSessions(packageInstaller, keepSessionIds = pendingSessionIds(preferences))
+            commitSession(context, packageInstaller, preferences, file, update)
         }.getOrElse { error ->
             Log.w(TAG, "Install session could not be created", error)
             InstallOutcome.Failed(error.message ?: "Android could not start the update session.")
         }
+    }
+
+    /**
+     * Starts a fresh session for a user who asked for another attempt. This is the only path that
+     * abandons a session Android still holds, so the old result is marked as superseded.
+     */
+    fun restartInstall(
+        context: Context,
+        file: File,
+        update: AvailableUpdate,
+        isAppVisible: () -> Boolean = AppVisibility::isAppVisible,
+    ): InstallOutcome {
+        if (!isAppVisible()) {
+            Log.i(TAG, "Restart not started: app is not visible")
+            return InstallOutcome.Backgrounded
+        }
+        if (Build.VERSION.SDK_INT < 31) return openSystemInstaller(context, file)
+        if (!canRequestInstalls(context)) return InstallOutcome.NeedsPermission
+        return runCatching {
+            val packageInstaller = context.packageManager.packageInstaller
+            val preferences = UpdatePreferences(context)
+            val previous = preferences.pendingSessionId
+            if (previous > 0) {
+                preferences.supersededSessionId = previous
+                preferences.clearPendingSession()
+                runCatching { packageInstaller.abandonSession(previous) }
+                Log.i(TAG, "Abandoned session $previous for a new attempt the user asked for")
+            }
+            abandonStaleSessions(packageInstaller, keepSessionIds = emptySet())
+            commitSession(context, packageInstaller, preferences, file, update)
+        }.getOrElse { error ->
+            Log.w(TAG, "Install session could not be created", error)
+            InstallOutcome.Failed(error.message ?: "Android could not start the update session.")
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun commitSession(
+        context: Context,
+        packageInstaller: PackageInstaller,
+        preferences: UpdatePreferences,
+        file: File,
+        update: AvailableUpdate,
+    ): InstallOutcome {
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(file.length())
+            setInstallReason(PackageManager.INSTALL_REASON_USER)
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val sessionId = packageInstaller.createSession(params)
+        preferences.pendingSessionId = sessionId
+        abandonStaleSessions(packageInstaller, keepSessionIds = setOf(sessionId))
+        return try {
+            packageInstaller.openSession(sessionId).use { session ->
+                session.openWrite("base.apk", 0, file.length()).use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                    session.fsync(output)
+                }
+                val resultIntent = Intent(context, UpdateInstallReceiver::class.java).apply {
+                    action = ACTION_INSTALL_RESULT
+                    putExtra(EXTRA_VERSION_CODE, update.versionCode)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                val pendingIntent = PendingIntent.getBroadcast(context, sessionId, resultIntent, flags)
+                session.commit(pendingIntent.intentSender)
+            }
+            Log.i(TAG, "Committed install session $sessionId for ${update.versionName}")
+            InstallOutcome.Started
+        } catch (error: Exception) {
+            Log.w(TAG, "Install session $sessionId failed to commit", error)
+            runCatching { packageInstaller.abandonSession(sessionId) }
+            preferences.clearPendingSession()
+            InstallOutcome.Failed(error.message ?: "Android could not start the update session.")
+        }
+    }
+
+    private fun pendingSessionIds(preferences: UpdatePreferences): Set<Int> =
+        if (preferences.pendingSessionId > 0) setOf(preferences.pendingSessionId) else emptySet()
+
+    /** The session Android still holds for this app, or null when there is nothing to resume. */
+    private fun livePendingSession(
+        packageInstaller: PackageInstaller,
+        preferences: UpdatePreferences,
+    ): PackageInstaller.SessionInfo? {
+        val sessionId = preferences.pendingSessionId
+        if (sessionId <= 0) return null
+        val info = runCatching { packageInstaller.getSessionInfo(sessionId) }.getOrNull()
+        if (info != null) return info
+        preferences.clearPendingSession()
+        return null
     }
 
     fun canRequestInstalls(context: Context): Boolean =
@@ -144,9 +220,19 @@ object UpdateInstaller {
             "Install result status=${InstallStatusMessages.statusName(status)} ($status) " +
                 "session=$sessionId visible=${isAppVisible()} message=$rawMessage",
         )
+        val preferences = UpdatePreferences(context)
+        if (sessionId > 0 && sessionId == preferences.supersededSessionId) {
+            preferences.supersededSessionId = 0
+            Log.i(TAG, "Ignored result for superseded session $sessionId")
+            return
+        }
+        if (sessionId > 0 && preferences.pendingSessionId > 0 && sessionId != preferences.pendingSessionId) {
+            Log.i(TAG, "Ignored result for stale session $sessionId")
+            return
+        }
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
-                UpdatePreferences(context).clearPendingSession()
+                preferences.clearPendingSession()
                 UpdateNotifications.clearInstallNotifications(context)
                 publish(
                     context,
@@ -166,7 +252,7 @@ object UpdateInstaller {
             )
 
             else -> {
-                UpdatePreferences(context).clearPendingSession()
+                preferences.clearPendingSession()
                 UpdateNotifications.clearInstallNotifications(context)
                 val report = InstallStatusMessages.report(status, rawMessage)
                 publish(
@@ -181,16 +267,16 @@ object UpdateInstaller {
     }
 
     /**
-     * Reopens the confirmation screen for the session kept in preferences. Returns false when
-     * there is nothing to resume, so the caller can start a fresh session instead.
+     * Reopens the confirmation screen for the session kept in preferences. A session that is still
+     * alive is never abandoned here; the user asks for a new attempt through [restartInstall].
      */
     fun resumePendingConfirmation(
         context: Context,
         isAppVisible: () -> Boolean = AppVisibility::isAppVisible,
-    ): Boolean {
+    ): ConfirmationResume {
         val preferences = UpdatePreferences(context)
         val sessionId = preferences.pendingSessionId
-        if (sessionId <= 0) return false
+        if (sessionId <= 0) return ConfirmationResume.GONE
         val sessionExists = runCatching {
             context.packageManager.packageInstaller.getSessionInfo(sessionId) != null
         }.getOrDefault(false)
@@ -198,14 +284,14 @@ object UpdateInstaller {
             Log.i(TAG, "Pending session $sessionId no longer exists")
             preferences.clearPendingSession()
             UpdateNotifications.clearInstallNotifications(context)
-            return false
+            return ConfirmationResume.GONE
         }
         val confirmIntent = preferences.pendingConfirmUri
             ?.let { uri -> runCatching { Intent.parseUri(uri, Intent.URI_INTENT_SCHEME) }.getOrNull() }
-        if (confirmIntent == null || !isAppVisible()) return false
+        if (confirmIntent == null || !isAppVisible()) return ConfirmationResume.STILL_PENDING
         val shown = startConfirmation(context, confirmIntent)
         Log.i(TAG, "Resumed confirmation for session $sessionId: shown=$shown")
-        return shown
+        return if (shown) ConfirmationResume.OPENED else ConfirmationResume.STILL_PENDING
     }
 
     private fun handlePendingUserAction(
@@ -252,43 +338,30 @@ object UpdateInstaller {
             context.startActivity(confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.isSuccess
 
+    /** PackageInstaller puts the confirmation screen under Intent.EXTRA_INTENT. */
     private fun extractConfirmIntent(intent: Intent): Intent? =
         if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(EXTRA_CONFIRM_INTENT, Intent::class.java)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
         } else {
             @Suppress("DEPRECATION")
-            intent.getParcelableExtra(EXTRA_CONFIRM_INTENT)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT)
         }
 
     /**
      * Abandons only this app's own sessions that are no longer active. The session the user is
      * about to confirm is always kept.
      */
-    private fun abandonStaleSessions(packageInstaller: PackageInstaller, keepSessionId: Int?) {
-        val snapshots = runCatching {
-            packageInstaller.mySessions.map { InstallSessionSnapshot(it.sessionId, it.isActive) }
+    private fun abandonStaleSessions(packageInstaller: PackageInstaller, keepSessionIds: Set<Int>) {
+        val owned = runCatching {
+            packageInstaller.mySessions.map { it.sessionId }
         }.getOrElse { error ->
             Log.w(TAG, "Could not list install sessions", error)
             return
         }
-        InstallSessionHygiene.staleSessions(snapshots, keepSessionId).forEach { sessionId ->
+        InstallSessionHygiene.staleSessions(owned, keepSessionIds).forEach { sessionId ->
             runCatching { packageInstaller.abandonSession(sessionId) }
             Log.i(TAG, "Abandoned stale install session $sessionId")
         }
-    }
-
-    /** Called only when the user asked for a new attempt and the old session cannot be shown again. */
-    private fun discardUnresumableSession(
-        context: Context,
-        packageInstaller: PackageInstaller,
-        preferences: UpdatePreferences,
-    ) {
-        val previous = preferences.pendingSessionId
-        if (previous <= 0) return
-        runCatching { packageInstaller.abandonSession(previous) }
-        preferences.clearPendingSession()
-        UpdateNotifications.clearInstallNotifications(context)
-        Log.i(TAG, "Abandoned session $previous that could not be resumed")
     }
 
     private fun publish(

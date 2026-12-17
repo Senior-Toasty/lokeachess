@@ -6,35 +6,35 @@ import org.junit.Test
 
 class InstallSessionHygieneTest {
     @Test
-    fun onlyInactiveSessionsAreStale() {
-        val sessions = listOf(
-            InstallSessionSnapshot(sessionId = 1, isActive = true),
-            InstallSessionSnapshot(sessionId = 2, isActive = false),
-            InstallSessionSnapshot(sessionId = 3, isActive = false),
+    fun sessionsTheAppIsNotWaitingOnAreStale() {
+        assertEquals(
+            listOf(2, 3),
+            InstallSessionHygiene.staleSessions(listOf(1, 2, 3), keepSessionIds = setOf(1)),
         )
-        assertEquals(listOf(2, 3), InstallSessionHygiene.staleSessions(sessions, keepSessionId = null))
     }
 
     @Test
     fun theSessionWaitingForConfirmationIsNeverStale() {
-        val sessions = listOf(
-            InstallSessionSnapshot(sessionId = 4, isActive = false),
-            InstallSessionSnapshot(sessionId = 5, isActive = false),
+        assertEquals(
+            listOf(5),
+            InstallSessionHygiene.staleSessions(listOf(4, 5), keepSessionIds = setOf(4)),
         )
-        assertEquals(listOf(5), InstallSessionHygiene.staleSessions(sessions, keepSessionId = 4))
     }
 
     @Test
-    fun nothingIsStaleWhenAllSessionsAreActive() {
-        val sessions = listOf(
-            InstallSessionSnapshot(sessionId = 1, isActive = true),
-            InstallSessionSnapshot(sessionId = 2, isActive = true),
+    fun aFreshlyCreatedSessionIsKeptWithTheWaitingOne() {
+        assertTrue(
+            InstallSessionHygiene.staleSessions(listOf(6, 7), keepSessionIds = setOf(6, 7)).isEmpty(),
         )
-        assertTrue(InstallSessionHygiene.staleSessions(sessions, keepSessionId = null).isEmpty())
+    }
+
+    @Test
+    fun everyOwnedSessionIsStaleWhenNothingIsKept() {
+        assertEquals(listOf(8, 9), InstallSessionHygiene.staleSessions(listOf(8, 9), keepSessionIds = emptySet()))
     }
 
     @Test
     fun emptySessionListStaysEmpty() {
-        assertTrue(InstallSessionHygiene.staleSessions(emptyList(), keepSessionId = 1).isEmpty())
+        assertTrue(InstallSessionHygiene.staleSessions(emptyList(), keepSessionIds = setOf(1)).isEmpty())
     }
 }
