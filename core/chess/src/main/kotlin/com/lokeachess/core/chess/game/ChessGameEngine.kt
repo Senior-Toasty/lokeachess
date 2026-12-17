@@ -70,6 +70,8 @@ interface ChessGameEngine {
 
     fun legalDuckMoves(): List<LegalMoveModel>
 
+    suspend fun premoveMoves(fromSquare: String): Result<List<LegalMoveModel>>
+
     suspend fun undo(): Result<ChessGameState>
 
     suspend fun redo(): Result<ChessGameState>
@@ -312,6 +314,15 @@ class LocalChessGameEngine(
             return emptyList()
         }
         return current.position.legalMoves.filter { it.isDuckMove }
+    }
+
+    override suspend fun premoveMoves(fromSquare: String): Result<List<LegalMoveModel>> {
+        val current = _activeGame.value
+            ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
+        if (current.status != GameStatus.ONGOING || current.variant.isCustomRulesVariant) {
+            return Result.success(emptyList())
+        }
+        return rustCore.premoveMoves(current.variant, current.position.fen, fromSquare)
     }
 
     override suspend fun undo(): Result<ChessGameState> = mutex.withLock {

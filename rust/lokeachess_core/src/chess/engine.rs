@@ -327,6 +327,43 @@ fn apply_resolved_move(
     Ok((next_pos, result))
 }
 
+/// Returns the moves that the side not currently to move could queue as a
+/// premove from `from_square`. The position is evaluated with the turn
+/// swapped, so promotion choices and castling come from the same shakmaty
+/// rules used for real moves. Duck Chess and Fog of War do not support
+/// premoves.
+pub fn premove_moves(
+    variant: ChessVariant,
+    fen: &str,
+    from_square: &str,
+) -> Result<Vec<LegalMoveInfo>, LokeachessCoreError> {
+    if matches!(variant, ChessVariant::DuckChess | ChessVariant::FogOfWar) {
+        return Err(LokeachessCoreError::UnsupportedCapability {
+            capability: "premove_moves is unavailable for custom-rule variants".to_string(),
+        });
+    }
+    let pos = parse_variant_fen(variant, fen)?;
+    if pos.is_game_over() {
+        return Ok(Vec::new());
+    }
+    let from = parse_square_name(from_square)?;
+    let Some(piece) = pos.board().piece_at(from) else {
+        return Ok(Vec::new());
+    };
+    if piece.color == pos.turn() {
+        return Ok(Vec::new());
+    }
+    let swapped = pos.clone().swap_turn().map_err(|err| LokeachessCoreError::InvalidFen {
+        detail: format!("Cannot generate premoves from the current position: {err}"),
+    })?;
+    Ok(swapped
+        .legal_moves()
+        .into_iter()
+        .filter(|mv| mv.from() == Some(from) && !matches!(mv, Move::Put { .. }))
+        .map(|mv| build_legal_move_info(&swapped, &mv))
+        .collect())
+}
+
 pub fn apply_move_squares(
     fen: &str,
     from_square: &str,

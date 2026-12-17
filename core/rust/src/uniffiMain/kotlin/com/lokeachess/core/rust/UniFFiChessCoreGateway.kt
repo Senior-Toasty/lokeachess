@@ -82,6 +82,16 @@ class UniFFiChessCoreGateway(
         }
     }
 
+    override suspend fun premoveMoves(
+        variant: ChessVariant,
+        fen: String,
+        fromSquare: String,
+    ): Result<List<LegalMoveModel>> = withContext(ioDispatcher) {
+        runBridgeCall { core ->
+            core.premoveMoves(variant.toUniffi(), fen, fromSquare).map { it.toDomain() }
+        }
+    }
+
     override suspend fun applyMove(
         fen: String,
         fromSquare: String,

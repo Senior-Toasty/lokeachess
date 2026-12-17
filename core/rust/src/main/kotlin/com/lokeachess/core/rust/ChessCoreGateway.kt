@@ -31,6 +31,13 @@ interface ChessCoreGateway {
             Result.failure(CoreError.UnsupportedCapability("Variant inspection requires the UniFFI core"))
         }
 
+    suspend fun premoveMoves(
+        variant: ChessVariant,
+        fen: String,
+        fromSquare: String,
+    ): Result<List<LegalMoveModel>> =
+        Result.failure(CoreError.UnsupportedCapability("Premove targets require the UniFFI core"))
+
     suspend fun applyMove(
         fen: String,
         fromSquare: String,
