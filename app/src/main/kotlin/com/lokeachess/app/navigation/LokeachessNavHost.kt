@@ -249,6 +249,14 @@ fun LokeachessNavHost(
                     onCheckForUpdates = vm::checkForUpdates,
                     onAutoCheck = vm::setAutoCheck,
                     onWifiOnly = vm::setWifiOnly,
+                    onDownloadUpdate = vm::downloadUpdate,
+                    onInstallUpdate = vm::installUpdate,
+                    onRetryUpdate = vm::retryUpdate,
+                    onSkipUpdate = vm::skipUpdate,
+                    onUnskipUpdate = vm::unskipUpdate,
+                    onBatteryNotLow = vm::setBatteryNotLow,
+                    onCheckInterval = vm::setCheckIntervalHours,
+                    onOpenInstallSettings = vm::openInstallSettings,
                 )
             }
 

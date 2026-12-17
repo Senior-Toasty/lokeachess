@@ -79,6 +79,14 @@ fun ThemeScreen(
     onCheckForUpdates: () -> Unit,
     onAutoCheck: (Boolean) -> Unit,
     onWifiOnly: (Boolean) -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onRetryUpdate: () -> Unit,
+    onSkipUpdate: () -> Unit,
+    onUnskipUpdate: () -> Unit,
+    onBatteryNotLow: (Boolean) -> Unit,
+    onCheckInterval: (Int) -> Unit,
+    onOpenInstallSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tints = LocalLokeTints.current
@@ -238,6 +246,14 @@ fun ThemeScreen(
                 onCheckForUpdates = onCheckForUpdates,
                 onAutoCheck = onAutoCheck,
                 onWifiOnly = onWifiOnly,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallUpdate = onInstallUpdate,
+                onRetryUpdate = onRetryUpdate,
+                onSkipUpdate = onSkipUpdate,
+                onUnskipUpdate = onUnskipUpdate,
+                onBatteryNotLow = onBatteryNotLow,
+                onCheckInterval = onCheckInterval,
+                onOpenInstallSettings = onOpenInstallSettings,
                 onShareCrashLog = {
                     if (!CrashLogger.shareLatest(context)) {
                         Toast.makeText(context, "No crash logs recorded", Toast.LENGTH_SHORT).show()
@@ -260,6 +276,14 @@ private fun ThemeSettingsSheet(
     onCheckForUpdates: () -> Unit,
     onAutoCheck: (Boolean) -> Unit,
     onWifiOnly: (Boolean) -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onRetryUpdate: () -> Unit,
+    onSkipUpdate: () -> Unit,
+    onUnskipUpdate: () -> Unit,
+    onBatteryNotLow: (Boolean) -> Unit,
+    onCheckInterval: (Int) -> Unit,
+    onOpenInstallSettings: () -> Unit,
     onShareCrashLog: () -> Unit,
 ) {
     Column(
@@ -359,72 +383,20 @@ private fun ThemeSettingsSheet(
             }
         }
 
-        SettingsCard {
-            Column(
-                modifier = Modifier.padding(LokeSpacing.Lg),
-                verticalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "App updates",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Installed v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            style = LokeType.MonoSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = state.updateState.latestVersionName?.let {
-                                "Latest found v$it (${state.updateState.latestVersionCode})"
-                            } ?: "Latest found: not checked",
-                            style = LokeType.MonoSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        state.updateState.skippedVersionName?.let {
-                            Text(
-                                text = "Skipped v$it (${state.updateState.skippedVersionCode})",
-                                style = LokeType.MonoSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    LokePillChip(
-                        text = if (state.updateState.isChecking) "Checking…" else "Check",
-                        selected = false,
-                        onClick = onCheckForUpdates,
-                    )
-                }
-                LokeToggleRow(
-                    label = "Check automatically",
-                    checked = state.updateState.autoCheck,
-                    onCheckedChange = onAutoCheck,
-                )
-                LokeToggleRow(
-                    label = "Download on Wi-Fi only",
-                    checked = state.updateState.wifiOnly,
-                    onCheckedChange = onWifiOnly,
-                )
-                state.updateState.message?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    text = "Updates come from the public GitHub releases page. Android asks you to confirm installation.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        UpdateCard(
+            state = state.updateState,
+            onCheck = onCheckForUpdates,
+            onDownload = onDownloadUpdate,
+            onInstall = onInstallUpdate,
+            onRetry = onRetryUpdate,
+            onSkip = onSkipUpdate,
+            onUnskip = onUnskipUpdate,
+            onAutoCheck = onAutoCheck,
+            onWifiOnly = onWifiOnly,
+            onBatteryNotLow = onBatteryNotLow,
+            onInterval = onCheckInterval,
+            onOpenInstallSettings = onOpenInstallSettings,
+        )
 
         Surface(
             onClick = onShareCrashLog,

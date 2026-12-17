@@ -105,7 +105,23 @@ class ThemeViewModel(
 
     fun checkForUpdates() = updateRepository.check(manual = true)
 
+    fun downloadUpdate() = updateRepository.download()
+
+    fun installUpdate() = updateRepository.installDownloaded()
+
+    fun retryUpdate() = updateRepository.retry()
+
+    fun skipUpdate() = updateRepository.skipVersion()
+
+    fun unskipUpdate() = updateRepository.unskipVersion()
+
     fun setAutoCheck(enabled: Boolean) = updateRepository.setAutoCheck(enabled)
 
     fun setWifiOnly(enabled: Boolean) = updateRepository.setWifiOnly(enabled)
+
+    fun setBatteryNotLow(enabled: Boolean) = updateRepository.setBatteryNotLow(enabled)
+
+    fun setCheckIntervalHours(hours: Int) = updateRepository.setCheckIntervalHours(hours)
+
+    fun openInstallSettings() = updateRepository.openInstallSettings()
 }
