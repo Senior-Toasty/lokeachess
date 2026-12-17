@@ -5,11 +5,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InstallSessionHygieneTest {
+    private fun session(id: Int, active: Boolean = false, awaiting: Boolean = false) =
+        InstallSessionSnapshot(sessionId = id, isActive = active, awaitingConfirmation = awaiting)
+
     @Test
     fun sessionsTheAppIsNotWaitingOnAreStale() {
         assertEquals(
             listOf(2, 3),
-            InstallSessionHygiene.staleSessions(listOf(1, 2, 3), keepSessionIds = setOf(1)),
+            InstallSessionHygiene.staleSessions(
+                listOf(session(1), session(2), session(3)),
+                keepSessionIds = setOf(1),
+            ),
         )
     }
 
@@ -17,20 +23,47 @@ class InstallSessionHygieneTest {
     fun theSessionWaitingForConfirmationIsNeverStale() {
         assertEquals(
             listOf(5),
-            InstallSessionHygiene.staleSessions(listOf(4, 5), keepSessionIds = setOf(4)),
+            InstallSessionHygiene.staleSessions(
+                listOf(session(4), session(5)),
+                keepSessionIds = setOf(4),
+            ),
         )
     }
 
     @Test
-    fun aFreshlyCreatedSessionIsKeptWithTheWaitingOne() {
+    fun aSessionAndroidAskedTheUserToConfirmIsKeptEvenThoughItIsNotActive() {
         assertTrue(
-            InstallSessionHygiene.staleSessions(listOf(6, 7), keepSessionIds = setOf(6, 7)).isEmpty(),
+            InstallSessionHygiene.staleSessions(
+                listOf(session(6, active = false, awaiting = true)),
+                keepSessionIds = emptySet(),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun anActiveSessionIsNeverAbandoned() {
+        assertTrue(
+            InstallSessionHygiene.staleSessions(
+                listOf(session(7, active = true)),
+                keepSessionIds = emptySet(),
+            ).isEmpty(),
         )
     }
 
     @Test
     fun everyOwnedSessionIsStaleWhenNothingIsKept() {
-        assertEquals(listOf(8, 9), InstallSessionHygiene.staleSessions(listOf(8, 9), keepSessionIds = emptySet()))
+        assertEquals(
+            listOf(8, 9),
+            InstallSessionHygiene.staleSessions(listOf(session(8), session(9)), keepSessionIds = emptySet()),
+        )
+    }
+
+    @Test
+    fun duplicateReportsOfOneSessionAreCleanedOnce() {
+        assertEquals(
+            listOf(10),
+            InstallSessionHygiene.staleSessions(listOf(session(10), session(10)), keepSessionIds = emptySet()),
+        )
     }
 
     @Test

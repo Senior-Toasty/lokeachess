@@ -1,18 +1,27 @@
 package com.lokeachess.app.update
 
+/** One of this app's install sessions, as reported by `PackageInstaller.getMySessions()`. */
+data class InstallSessionSnapshot(
+    val sessionId: Int,
+    val isActive: Boolean,
+    val awaitingConfirmation: Boolean,
+)
+
 /**
- * `PackageInstaller.getMySessions()` only returns sessions owned by this app, so cleanup
- * never touches another app's install. Sessions the app is waiting on are kept: abandoning
- * a session Android holds for user confirmation is what produced
- * `INSTALL_FAILED_ABORTED: Session was abandoned`.
+ * `getMySessions()` only returns sessions owned by this app, so cleanup never touches another
+ * app's install. A session Android still holds is never abandoned: `abandonSession` destroys it,
+ * and the running install then reports `INSTALL_FAILED_ABORTED: Session was abandoned` or, once
+ * validation has started, `INSTALL_FAILED_INTERNAL_ERROR: Session destroyed`.
  *
- * `SessionInfo.isActive` is not used: it only describes staged sessions and reports `false`
- * for a normal session that is waiting for the user, which would abandon the live session.
+ * `SessionInfo.isActive` alone cannot decide. A session waiting for the user reports
+ * `active=false` (measured on API 35, progress 0.8), so the sessions Android asked us to confirm
+ * are tracked in preferences and kept until their result arrives.
  */
 object InstallSessionHygiene {
-    fun staleSessions(ownedSessionIds: List<Int>, keepSessionIds: Set<Int>): List<Int> =
-        ownedSessionIds.asSequence()
-            .filterNot { it in keepSessionIds }
+    fun staleSessions(sessions: List<InstallSessionSnapshot>, keepSessionIds: Set<Int>): List<Int> =
+        sessions.asSequence()
+            .filterNot { it.sessionId in keepSessionIds || it.awaitingConfirmation || it.isActive }
+            .map { it.sessionId }
             .distinct()
             .toList()
 }
