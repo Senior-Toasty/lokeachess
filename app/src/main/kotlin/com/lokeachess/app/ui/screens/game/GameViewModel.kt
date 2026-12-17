@@ -14,8 +14,12 @@ import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
+import com.lokeachess.core.chess.game.Premove
+import com.lokeachess.core.chess.game.PremoveRules
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
+import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.StockfishError
 import kotlinx.coroutines.CancellationException
@@ -33,6 +37,9 @@ data class GameUiState(
     val selectedPocketRole: ChessPieceRole? = null,
     val legalDestinations: Set<String> = emptySet(),
     val pendingPromotion: PendingPromotion? = null,
+    val premove: Premove? = null,
+    val premoveMoves: List<LegalMoveModel> = emptyList(),
+    val premovesEnabled: Boolean = true,
     val isComputerThinking: Boolean = false,
     val errorMessage: String? = null,
     val practiceFeedback: String? = null,
@@ -63,6 +70,17 @@ data class GameUiState(
     val canInteract: Boolean
         get() = game?.status == GameStatus.ONGOING && (!isComputerGame || isPlayerTurn) && !isComputerThinking
 
+    val canPremove: Boolean
+        get() = isComputerGame &&
+            premovesEnabled &&
+            game?.status == GameStatus.ONGOING &&
+            !isPlayerTurn &&
+            game?.variant != ChessVariant.DUCK_CHESS &&
+            game?.variant != ChessVariant.FOG_OF_WAR
+
+    val premoveSquares: Set<String>
+        get() = premove?.let { setOf(it.fromSquare, it.toSquare) } ?: emptySet()
+
     val canTakeback: Boolean
         get() = !isComputerGame || session.casual
 
@@ -79,6 +97,7 @@ class GameViewModel(
 
     private val soundPlayer = MoveSoundPlayer()
     private var computerMoveInFlight = false
+    private var premoveQueryId = 0
 
     private suspend fun <T> safeEngineCall(block: suspend () -> Result<T>): Result<T> =
         try {
@@ -99,6 +118,12 @@ class GameViewModel(
                     val gameChanged = game?.gameId != current.game?.gameId
                     val plyChanged = game?.currentPly != current.game?.currentPly
                     val resetSelection = gameChanged || plyChanged
+                    val gameEnded = game == null || game.status != GameStatus.ONGOING
+                    val premoveAllowed = !gameEnded &&
+                        current.isComputerGame &&
+                        current.premovesEnabled &&
+                        game?.variant != ChessVariant.DUCK_CHESS &&
+                        game?.variant != ChessVariant.FOG_OF_WAR
                     val duckTargets = if (game?.status == GameStatus.ONGOING &&
                         game.position.duckPlacementRequired
                     ) {
@@ -116,12 +141,41 @@ class GameViewModel(
                             resetSelection -> emptySet()
                             else -> current.legalDestinations
                         },
+                        premove = when {
+                            gameChanged || gameEnded || !premoveAllowed -> null
+                            else -> current.premove
+                        },
+                        premoveMoves = if (resetSelection || gameChanged || gameEnded) {
+                            emptyList()
+                        } else {
+                            current.premoveMoves
+                        },
                     )
+                }
+                if (game != null &&
+                    game.status == GameStatus.ONGOING &&
+                    game.position.turn == _state.value.playerSide &&
+                    _state.value.premove != null
+                ) {
+                    executePremove(game)
                 }
             }
         }
         viewModelScope.launch {
             engine.clockFlow.collect { clock -> _state.update { it.copy(clock = clock) } }
+        }
+        viewModelScope.launch {
+            preferences.state.collect { prefs ->
+                _state.update { current ->
+                    current.copy(
+                        premovesEnabled = prefs.premoves,
+                        premove = if (prefs.premoves) current.premove else null,
+                        premoveMoves = if (prefs.premoves) current.premoveMoves else emptyList(),
+                        selectedSquare = if (prefs.premoves) current.selectedSquare else null,
+                        legalDestinations = if (prefs.premoves) current.legalDestinations else emptySet(),
+                    )
+                }
+            }
         }
         viewModelScope.launch {
             sessionRepository.session.collect { session ->
@@ -136,6 +190,12 @@ class GameViewModel(
                         flipped = session.mode == PlayMode.VS_COMPUTER && session.playerSide == ChessSide.BLACK,
                         practiceFeedback = if (session.practiceMode) it.practiceFeedback else null,
                         hintMove = if (session.casual) it.hintMove else null,
+                        premove = if (session.mode == PlayMode.VS_COMPUTER) it.premove else null,
+                        premoveMoves = if (session.mode == PlayMode.VS_COMPUTER) {
+                            it.premoveMoves
+                        } else {
+                            emptyList()
+                        },
                     )
                 }
             }
@@ -186,7 +246,16 @@ class GameViewModel(
     fun onSquareClick(square: String) {
         val current = _state.value
         val game = current.game ?: return
-        if (!current.canInteract || current.pendingPromotion != null) return
+        if (current.pendingPromotion != null) return
+        if (current.premove != null && current.isPlayerTurn) {
+            executePremove(game)
+            return
+        }
+        if (current.canPremove) {
+            handlePremoveClick(square)
+            return
+        }
+        if (!current.canInteract) return
 
         if (game.position.duckPlacementRequired) {
             if (engine.legalDuckMoves().any { it.toSquare == square }) {
@@ -234,11 +303,16 @@ class GameViewModel(
 
     fun choosePromotion(role: ChessPieceRole) {
         val pending = _state.value.pendingPromotion ?: return
-        submitMove(pending.fromSquare, pending.toSquare, role)
+        if (pending.isPremove) {
+            setPremove(Premove(pending.fromSquare, pending.toSquare, role))
+        } else {
+            submitMove(pending.fromSquare, pending.toSquare, role)
+        }
     }
 
     fun cancelPromotion() {
-        _state.update { it.copy(pendingPromotion = null, selectedSquare = null, legalDestinations = emptySet()) }
+        clearSelection()
+        _state.update { it.copy(pendingPromotion = null) }
     }
 
     fun showImportDialog() = _state.update { it.copy(showImportDialog = true, importErrorMessage = null) }
@@ -262,6 +336,7 @@ class GameViewModel(
         viewModelScope.launch {
             engine.importPgn(pgn, _state.value.session.clockConfig)
                 .onSuccess { imported ->
+                    clearPremove()
                     if (imported.variant.isCustomRulesVariant ||
                         _state.value.session.variant.isCustomRulesVariant
                     ) {
@@ -293,6 +368,7 @@ class GameViewModel(
                 variant = session.variant,
                 difficulty = session.difficulty,
             ).onSuccess {
+                clearPremove()
                 _state.update {
                     it.copy(showImportDialog = false, importErrorMessage = null, errorMessage = null)
                 }
@@ -307,6 +383,7 @@ class GameViewModel(
             showError(IllegalStateException("Takebacks are only available in casual games"))
             return
         }
+        clearPremove()
         viewModelScope.launch {
             var result = safeEngineCall { engine.undo() }
             if (result.isSuccess && _state.value.isComputerGame) {
@@ -333,6 +410,7 @@ class GameViewModel(
             showError(IllegalStateException("Redo is only available in casual games"))
             return
         }
+        clearPremove()
         viewModelScope.launch {
             safeEngineCall { engine.redo() }.onSuccess {
                 clearSelection()
@@ -372,6 +450,7 @@ class GameViewModel(
     }
 
     fun resign(side: ChessSide) {
+        clearPremove()
         viewModelScope.launch {
             safeEngineCall { engine.resign(side) }.onFailure(::showError)
         }
@@ -398,11 +477,13 @@ class GameViewModel(
     }
 
     fun toggleFlip() {
+        clearPremove()
         val next = if (_state.value.bottomSide == ChessSide.WHITE) ChessSide.BLACK else ChessSide.WHITE
         setManualOrientation(next)
     }
 
     fun setOrientationMode(mode: BoardOrientationMode) {
+        clearPremove()
         viewModelScope.launch {
             val current = engine.getSettings()
             engine.saveSettings(current.copy(boardOrientationMode = mode))
@@ -411,6 +492,7 @@ class GameViewModel(
     }
 
     fun setManualOrientation(side: ChessSide) {
+        clearPremove()
         viewModelScope.launch {
             val current = engine.getSettings()
             engine.saveSettings(
@@ -437,6 +519,7 @@ class GameViewModel(
     }
 
     fun startNewGame() {
+        clearPremove()
         viewModelScope.launch { createGameForSession() }
     }
 
@@ -453,6 +536,136 @@ class GameViewModel(
 
     fun dismissError() {
         _state.update { it.copy(errorMessage = null) }
+    }
+
+    private fun handlePremoveClick(square: String) {
+        val current = _state.value
+        val game = current.game ?: return
+        val selected = current.selectedSquare
+        val normalized = square.trim().lowercase()
+
+        if (selected == null) {
+            val queued = current.premove
+            if (PremoveRules.isCancelTap(queued, normalized)) {
+                clearPremove()
+                clearSelection()
+                return
+            }
+            val piece = BoardGeometry.pieceAt(game.position.pieces, normalized)
+            if (piece?.side == current.playerSide) {
+                clearPremove()
+                selectPremoveOrigin(normalized)
+            } else {
+                clearPremove()
+                clearSelection()
+            }
+            return
+        }
+
+        if (normalized == selected) {
+            clearSelection()
+            return
+        }
+        val moves = current.premoveMoves
+        if (moves.any { it.toSquare == normalized }) {
+            val promotions = BoardGeometry.promotionOptions(selected, normalized, moves)
+            if (promotions.isNotEmpty()) {
+                _state.update {
+                    it.copy(
+                        pendingPromotion = PendingPromotion(
+                            fromSquare = selected,
+                            toSquare = normalized,
+                            options = promotions,
+                            isPremove = true,
+                        ),
+                    )
+                }
+            } else {
+                setPremove(Premove(selected, normalized))
+            }
+            return
+        }
+        val piece = BoardGeometry.pieceAt(game.position.pieces, normalized)
+        if (piece?.side == current.playerSide) {
+            selectPremoveOrigin(normalized)
+        } else {
+            clearSelection()
+        }
+    }
+
+    private fun selectPremoveOrigin(square: String) {
+        val game = _state.value.game ?: return
+        val requestId = ++premoveQueryId
+        _state.update {
+            it.copy(
+                selectedSquare = square,
+                selectedPocketRole = null,
+                legalDestinations = emptySet(),
+                premoveMoves = emptyList(),
+                pendingPromotion = null,
+            )
+        }
+        viewModelScope.launch {
+            safeEngineCall { engine.premoveMoves(square) }
+                .onSuccess { moves ->
+                    if (requestId != premoveQueryId) return@onSuccess
+                    val latest = _state.value
+                    if (latest.game?.gameId != game.gameId ||
+                        latest.game?.currentPly != game.currentPly ||
+                        !latest.canPremove
+                    ) {
+                        return@onSuccess
+                    }
+                    _state.update {
+                        it.copy(
+                            legalDestinations = PremoveRules.targets(moves),
+                            premoveMoves = moves,
+                        )
+                    }
+                }
+                .onFailure {
+                    if (requestId == premoveQueryId) clearSelection()
+                }
+        }
+    }
+
+    private fun setPremove(premove: Premove) {
+        _state.update {
+            it.copy(
+                premove = premove,
+                pendingPromotion = null,
+                selectedSquare = null,
+                selectedPocketRole = null,
+                legalDestinations = emptySet(),
+                premoveMoves = emptyList(),
+            )
+        }
+    }
+
+    private fun executePremove(game: ChessGameState) {
+        val premove = _state.value.premove ?: return
+        if (!_state.value.premovesEnabled ||
+            game.status != GameStatus.ONGOING ||
+            game.position.turn != _state.value.playerSide
+        ) {
+            clearPremove()
+            return
+        }
+        val playable = PremoveRules.isPlayable(premove, game.position)
+        clearPremove()
+        if (playable) {
+            submitMove(premove.fromSquare, premove.toSquare, premove.promotion)
+        }
+    }
+
+    private fun clearPremove() {
+        premoveQueryId++
+        _state.update {
+            it.copy(
+                premove = null,
+                premoveMoves = emptyList(),
+            )
+        }
     }
 
     private fun selectIfOwnPiece(square: String) {
@@ -472,11 +685,13 @@ class GameViewModel(
     }
 
     private fun clearSelection() {
+        premoveQueryId++
         _state.update {
             it.copy(
                 selectedSquare = null,
                 selectedPocketRole = null,
                 legalDestinations = emptySet(),
+                premoveMoves = emptyList(),
             )
         }
     }
@@ -604,6 +819,9 @@ class GameViewModel(
                     }
                 }
             }
+            if (result.isSuccess) {
+                maybePlayComputerMove()
+            }
         }
     }
 
@@ -615,6 +833,7 @@ class GameViewModel(
     }
 
     private suspend fun createGameForSession() {
+        clearPremove()
         val session = sessionRepository.session.value
         val game = _state.value.game
         val opponent = session.difficulty.displayName
@@ -662,6 +881,7 @@ class GameViewModel(
     }
 
     override fun onCleared() {
+        premoveQueryId++
         soundPlayer.release()
         super.onCleared()
     }

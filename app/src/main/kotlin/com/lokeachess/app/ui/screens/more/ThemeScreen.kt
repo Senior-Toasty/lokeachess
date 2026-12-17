@@ -72,6 +72,7 @@ fun ThemeScreen(
     onSelectPalette: (String) -> Unit,
     onShowCoordinates: (Boolean) -> Unit,
     onHighlightLegalMoves: (Boolean) -> Unit,
+    onPremoves: (Boolean) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
@@ -240,6 +241,7 @@ fun ThemeScreen(
                 tints = tints,
                 onShowCoordinates = onShowCoordinates,
                 onHighlightLegalMoves = onHighlightLegalMoves,
+                onPremoves = onPremoves,
                 onMoveSounds = onMoveSounds,
                 onSetOrientation = onSetOrientation,
                 onSymmetricPieces = onSymmetricPieces,
@@ -270,6 +272,7 @@ private fun ThemeSettingsSheet(
     tints: LokeTints,
     onShowCoordinates: (Boolean) -> Unit,
     onHighlightLegalMoves: (Boolean) -> Unit,
+    onPremoves: (Boolean) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
@@ -374,6 +377,11 @@ private fun ThemeSettingsSheet(
                     label = "Highlight legal moves",
                     checked = state.preferences.highlightLegalMoves,
                     onCheckedChange = onHighlightLegalMoves,
+                )
+                LokeToggleRow(
+                    label = "Premoves",
+                    checked = state.preferences.premoves,
+                    onCheckedChange = onPremoves,
                 )
                 LokeToggleRow(
                     label = "Soft move sounds",

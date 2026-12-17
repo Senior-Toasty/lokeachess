@@ -55,6 +55,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.data.PlayMode
 import com.lokeachess.app.data.formatClock
+import com.lokeachess.app.ui.components.BoardArrow
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.CheckBadge
 import com.lokeachess.app.ui.components.ConfirmationDialog
@@ -187,7 +188,12 @@ fun GameScreen(
                     modifier = boardModifier,
                     flipped = bottomSide == ChessSide.BLACK,
                     selectedSquare = state.selectedSquare,
-                    legalDestinations = if (state.canInteract) state.legalDestinations else emptySet(),
+                    legalDestinations = if (state.canInteract || state.canPremove) {
+                        state.legalDestinations
+                    } else {
+                        emptySet()
+                    },
+                    premoveSquares = state.premoveSquares,
                     lastMoveSquares = lastMoveSquares(game).let { squares ->
                         if (fogOfWar) squares intersect visibleSquares else squares
                     },
@@ -203,7 +209,18 @@ fun GameScreen(
                     highlightLegalMoves = preferences.highlightLegalMoves,
                     hintSquare = state.hintMove?.first,
                     hintTargetSquare = state.hintMove?.second,
-                    enabled = state.canInteract,
+                    enabled = state.canInteract || state.canPremove,
+                    arrows = state.premove?.let { premove ->
+                        listOf(
+                            BoardArrow(
+                                from = premove.fromSquare,
+                                to = premove.toSquare,
+                                color = MaterialTheme.colorScheme.primary,
+                                scale = 0.85f,
+                                alpha = 0.6f,
+                            ),
+                        )
+                    }.orEmpty(),
                     animatePieces = !fogOfWar,
                     explosionSquares = if (fogOfWar) emptySet() else atomicEffectSquares,
                     captureSquares = if (fogOfWar) {
@@ -343,6 +360,13 @@ fun GameScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                    state.premove?.let { premove ->
+                        Text(
+                            text = "Premove queued: ${premove.fromSquare}${premove.toSquare}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                     GameStatusArea(game = game, onStartNewGame = onStartNewGame)
                     MoveListCard(game = game)

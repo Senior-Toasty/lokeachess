@@ -65,6 +65,7 @@ fun ChessBoard(
     flipped: Boolean = false,
     selectedSquare: String? = null,
     legalDestinations: Set<String> = emptySet(),
+    premoveSquares: Set<String> = emptySet(),
     lastMoveSquares: Set<String> = emptySet(),
     hintSquare: String? = null,
     hintTargetSquare: String? = null,
@@ -138,6 +139,7 @@ fun ChessBoard(
                         val isSelected = square == selectedSquare
                         val isDestination = square in legalDestinations
                         val isFogged = fogOfWar && square !in visibleSquares
+                        val isPremove = square in premoveSquares && !isFogged
                         val isLastMove = square in lastMoveSquares && !isFogged
                         val isHint = (square == hintSquare || square == hintTargetSquare) && !isFogged
                         val isCheck = square == checkSquare && !isFogged
@@ -179,6 +181,7 @@ fun ChessBoard(
                                         }
                                         if (isSelected) append(", selected")
                                         if (isDestination) append(", legal destination")
+                                        if (isPremove) append(", premove")
                                         if (isHint) append(", hint")
                                         if (isCheck) append(", in check")
                                         if (isFogged) append(", fog of war")
@@ -190,6 +193,18 @@ fun ChessBoard(
                                     }
                                 },
                         ) {
+                        if (isPremove) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                                    .border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                        RoundedCornerShape(2.dp),
+                                    ),
+                            )
+                        }
                         if (isCheck) {
                             Box(
                                 modifier = Modifier

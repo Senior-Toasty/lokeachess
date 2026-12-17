@@ -21,6 +21,7 @@ data class AppPreferences(
     val themeId: String = "mint_club",
     val showCoordinates: Boolean = true,
     val highlightLegalMoves: Boolean = true,
+    val premoves: Boolean = true,
     val moveSounds: Boolean = true,
 ) {
     val boardPaletteId: String get() = themeId
@@ -51,6 +52,8 @@ class ThemePreferencesRepository(context: Context) {
 
     fun setHighlightLegalMoves(enabled: Boolean) = update { it.copy(highlightLegalMoves = enabled) }
 
+    fun setPremoves(enabled: Boolean) = update { it.copy(premoves = enabled) }
+
     fun setMoveSounds(enabled: Boolean) = update { it.copy(moveSounds = enabled) }
 
     fun reset() {
@@ -64,6 +67,7 @@ class ThemePreferencesRepository(context: Context) {
             .putString(KEY_THEME, next.themeId)
             .putBoolean(KEY_COORDINATES, next.showCoordinates)
             .putBoolean(KEY_LEGAL_MOVES, next.highlightLegalMoves)
+            .putBoolean(KEY_PREMOVES, next.premoves)
             .putBoolean(KEY_SOUNDS, next.moveSounds)
             .apply()
         _state.value = next
@@ -78,6 +82,7 @@ class ThemePreferencesRepository(context: Context) {
         ),
         showCoordinates = prefs.getBoolean(KEY_COORDINATES, true),
         highlightLegalMoves = prefs.getBoolean(KEY_LEGAL_MOVES, true),
+        premoves = prefs.getBoolean(KEY_PREMOVES, true),
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),
     )
 
@@ -89,6 +94,7 @@ class ThemePreferencesRepository(context: Context) {
         const val KEY_PIECE_STYLE = "piece_style"
         const val KEY_COORDINATES = "show_coordinates"
         const val KEY_LEGAL_MOVES = "highlight_legal_moves"
+        const val KEY_PREMOVES = "premoves"
         const val KEY_SOUNDS = "move_sounds"
     }
 }

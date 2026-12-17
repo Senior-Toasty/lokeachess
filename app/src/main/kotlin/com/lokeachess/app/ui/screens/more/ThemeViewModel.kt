@@ -83,6 +83,8 @@ class ThemeViewModel(
 
     fun setHighlightLegalMoves(enabled: Boolean) = preferencesRepository.setHighlightLegalMoves(enabled)
 
+    fun setPremoves(enabled: Boolean) = preferencesRepository.setPremoves(enabled)
+
     fun setMoveSounds(enabled: Boolean) = preferencesRepository.setMoveSounds(enabled)
 
     fun setBoardOrientationMode(mode: BoardOrientationMode) {

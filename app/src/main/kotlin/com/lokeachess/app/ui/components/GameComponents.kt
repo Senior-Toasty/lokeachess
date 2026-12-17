@@ -540,4 +540,5 @@ data class PendingPromotion(
     val fromSquare: String,
     val toSquare: String,
     val options: List<ChessPieceRole>,
+    val isPremove: Boolean = false,
 )
