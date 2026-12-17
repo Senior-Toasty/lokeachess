@@ -129,23 +129,13 @@ impl CustomPosition {
         self.piece_moves()
     }
 
+    /// Duck squares the mover may pick: every empty square except the one the duck
+    /// already occupies. Duck Chess has no check, so a placement is never rejected for
+    /// exposing the king.
     pub(crate) fn legal_duck_moves(&self) -> Vec<Square> {
         if !self.duck_placement_required {
             return Vec::new();
         }
-        let mover = self.turn;
-        self.legal_duck_moves_unfiltered()
-            .into_iter()
-            .filter(|to| {
-                let mut next = self.clone();
-                next.duck = Some(*to);
-                next.duck_placement_required = false;
-                !next.is_king_attacked(mover)
-            })
-            .collect()
-    }
-
-    fn legal_duck_moves_unfiltered(&self) -> Vec<Square> {
         let mut squares = Vec::new();
         for sq in !self.occupied() {
             if Some(sq) != self.duck {
@@ -176,17 +166,17 @@ impl CustomPosition {
                 if self.duck_placement_required {
                     if self.legal_duck_moves().is_empty() {
                         GameOutcome::VariantWin {
-                            winner: ChessColor::from_shakmaty(self.turn).opposite(),
+                            winner: ChessColor::from_shakmaty(self.turn),
                         }
                     } else {
                         GameOutcome::Ongoing
                     }
                 } else if self.piece_moves().is_empty() {
-                    let winner = ChessColor::from_shakmaty(self.turn).opposite();
-                    if self.is_duck_variant() && self.is_king_attacked(self.turn) {
-                        GameOutcome::Checkmate { winner }
-                    } else {
-                        GameOutcome::VariantWin { winner }
+                    // Duck Chess "fowling": the player without a move wins, which is what
+                    // Fairy-Stockfish does (its duck variant scores a stalemate as a win
+                    // for the side to move).
+                    GameOutcome::VariantWin {
+                        winner: ChessColor::from_shakmaty(self.turn),
                     }
                 } else {
                     GameOutcome::Ongoing
@@ -200,33 +190,17 @@ impl CustomPosition {
             Ok(next) => next,
             Err(_) => return false,
         };
-        !next.legal_duck_moves().is_empty()
-    }
-
-    fn is_king_attacked(&self, color: Color) -> bool {
-        self.king_square(color)
-            .is_some_and(|king| self.is_square_attacked(king, color.other()))
-    }
-
-    fn is_square_attacked(&self, square: Square, by: Color) -> bool {
-        let occupied = self.occupied();
-        self.board.by_color(by).into_iter().any(|from| {
-            let piece = self
-                .board
-                .piece_at(from)
-                .expect("bitboard iteration only yields occupied squares");
-            let targets = if piece.role == Role::Pawn {
-                attacks::pawn_attacks(by, from)
-            } else {
-                attacks::attacks(from, piece, occupied)
-            };
-            targets.contains(square)
-        })
+        if next.king_square(self.turn.other()).is_none() {
+            // Capturing the king ends the game, so there is no duck step left to place.
+            return true;
+        }
+        next.duck_placement_required && !next.legal_duck_moves().is_empty()
     }
 
     fn piece_moves(&self) -> Vec<Move> {
         let mut moves = self.piece_moves_unfiltered();
         if self.is_duck_variant() {
+            // Only moves that leave at least one duck square keep the turn playable.
             moves.retain(|mv| self.duck_turn_is_legal(mv));
         }
         moves
@@ -370,30 +344,17 @@ impl CustomPosition {
         } else {
             (Square::H8, Square::A8)
         };
-        let (king_path, queen_path, queen_travel) = if us == Color::White {
-            (
-                [Square::F1, Square::G1],
-                [Square::B1, Square::C1, Square::D1],
-                [Square::D1, Square::C1],
-            )
+        let (king_path, queen_path) = if us == Color::White {
+            ([Square::F1, Square::G1], [Square::B1, Square::C1, Square::D1])
         } else {
-            (
-                [Square::F8, Square::G8],
-                [Square::B8, Square::C8, Square::D8],
-                [Square::D8, Square::C8],
-            )
+            ([Square::F8, Square::G8], [Square::B8, Square::C8, Square::D8])
         };
-        let king_safe = |path: &[Square]| {
-            !self.is_duck_variant()
-                || (!self.is_king_attacked(us)
-                    && !path
-                        .iter()
-                        .any(|sq| self.is_square_attacked(*sq, us.other())))
-        };
+        // Duck Chess has no check, so castling keeps only the movement rules: the king
+        // and rook must still be at home with their rights, and every square between
+        // them (the duck included) must be empty.
         if self.castling_rights.contains(king_rook)
             && self.rook_present(king_rook, us)
             && king_path.iter().all(|sq| !occupied.contains(*sq))
-            && king_safe(&king_path)
         {
             moves.push(Move::Castle {
                 king,
@@ -403,7 +364,6 @@ impl CustomPosition {
         if self.castling_rights.contains(queen_rook)
             && self.rook_present(queen_rook, us)
             && queen_path.iter().all(|sq| !occupied.contains(*sq))
-            && king_safe(&queen_travel)
         {
             moves.push(Move::Castle {
                 king,
@@ -625,14 +585,6 @@ impl CustomPosition {
         }
     }
 
-}
-
-fn rook_to(king: Square, rook: Square) -> Square {
-    if rook.file() > king.file() {
-        Square::from_coords(File::F, king.rank())
-    } else {
-        Square::from_coords(File::D, king.rank())
-    }
 }
 
 fn move_uci(mv: &Move) -> String {
@@ -971,13 +923,9 @@ pub(crate) fn build_snapshot(pos: &CustomPosition, repetition_count_current: u32
         });
     }
 
-    let is_check = pos.is_duck_variant() && pos.is_king_attacked(pos.turn);
-    let is_checkmate = pos.is_duck_variant()
-        && !pos.duck_placement_required
-        && matches!(effective_outcome, GameOutcome::Checkmate { .. });
-    let is_stalemate = pos.is_duck_variant()
-        && !pos.duck_placement_required
-        && matches!(effective_outcome, GameOutcome::VariantWin { .. });
+    let is_check = false;
+    let is_checkmate = false;
+    let is_stalemate = false;
     let legal_moves = if matches!(effective_outcome, GameOutcome::Ongoing) {
         if pos.duck_placement_required {
             pos.legal_duck_moves()
@@ -1483,41 +1431,78 @@ mod tests {
     }
 
     #[test]
-    fn duck_king_cannot_move_into_knight_attack() {
+    fn duck_king_may_move_into_an_attack() {
         let pos = parse_custom_fen(
             ChessVariant::DuckChess,
             "4k3/8/8/8/8/4n3/8/4K3 w - - 0 1",
         )
         .unwrap();
         let moves = pos.legal_moves();
-        assert!(!moves.iter().any(|mv| move_uci(mv) == "e1f1"));
+        assert!(moves.iter().any(|mv| move_uci(mv) == "e1f1"));
         assert!(moves.iter().any(|mv| move_uci(mv) == "e1f2"));
     }
 
     #[test]
-    fn duck_piece_move_that_cannot_answer_adjacent_check_is_rejected() {
+    fn duck_piece_move_may_ignore_an_attack_on_its_king() {
         let pos = parse_custom_fen(
             ChessVariant::DuckChess,
             "4k3/8/8/8/8/8/4rP2/4K3 w - - 0 1",
         )
         .unwrap();
         let moves = pos.legal_moves();
-        assert!(!moves.iter().any(|mv| move_uci(mv) == "f2f3"));
+        assert!(moves.iter().any(|mv| move_uci(mv) == "f2f3"));
         assert!(moves.iter().any(|mv| move_uci(mv) == "e1e2"));
+
+        // The opponent may then capture the king, which ends the game.
+        let exposed = pos
+            .apply_piece_move(
+                &moves
+                    .into_iter()
+                    .find(|mv| move_uci(mv) == "f2f3")
+                    .expect("f2f3 should be legal"),
+            )
+            .and_then(|next| next.apply_duck_move(Square::H5))
+            .expect("duck placement should be legal");
+        let capture = exposed
+            .legal_moves()
+            .into_iter()
+            .find(|mv| move_uci(mv) == "e2e1")
+            .expect("capturing the king should be legal");
+        // Capturing the king ends the turn: no duck step follows.
+        let after = exposed
+            .apply_piece_move(&capture)
+            .expect("capturing the king should be legal");
+        assert_eq!(
+            after.outcome(),
+            GameOutcome::VariantWin {
+                winner: ChessColor::Black
+            }
+        );
     }
 
     #[test]
-    fn duck_castling_through_check_is_rejected() {
+    fn duck_castling_ignores_attacks_on_the_king_path() {
         let pos = parse_custom_fen(
             ChessVariant::DuckChess,
-            "4kr2/8/8/8/8/8/8/4K2R w K - 0 1",
+            "k4r2/8/8/8/8/8/8/4K2R w K - 0 1",
         )
         .unwrap();
-        assert!(!pos.legal_moves().iter().any(|mv| move_uci(mv) == "e1g1"));
+        assert!(pos.legal_moves().iter().any(|mv| move_uci(mv) == "e1g1"));
     }
 
     #[test]
-    fn duck_placement_cannot_expose_its_own_king() {
+    fn duck_castling_is_blocked_by_the_duck() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "k7/8/8/8/8/8/8/R*2K2R w KQ - 0 1",
+        )
+        .unwrap();
+        assert!(pos.legal_moves().iter().any(|mv| move_uci(mv) == "e1g1"));
+        assert!(!pos.legal_moves().iter().any(|mv| move_uci(mv) == "e1c1"));
+    }
+
+    #[test]
+    fn duck_placement_may_expose_its_own_king() {
         let pos = parse_custom_fen(
             ChessVariant::DuckChess,
             "k3r3/8/8/8/4*3/8/P7/4K3 w - - 0 1",
