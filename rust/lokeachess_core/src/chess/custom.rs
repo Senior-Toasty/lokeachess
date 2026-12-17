@@ -982,11 +982,18 @@ pub(crate) fn apply_custom_uci_move(
     }
     let mut counts = HashMap::new();
     counts.insert(pos.repetition_key(), 1);
-    let parts = uci
-        .split(',')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
+    let parts = match crate::chess::duck_engine::parse_engine_move(uci) {
+        Some(engine_move) => vec![
+            engine_move.piece_uci,
+            format!("D@{}", engine_move.duck_square),
+        ],
+        None => uci
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(str::to_string)
+            .collect::<Vec<_>>(),
+    };
     if parts.is_empty() || parts.len() > 2 {
         return Err(LokeachessCoreError::IllegalMove {
             detail: format!("Invalid move token '{uci}'"),
@@ -995,6 +1002,7 @@ pub(crate) fn apply_custom_uci_move(
     let mut current = pos;
     let mut last_result = None;
     for part in parts {
+        let part = part.as_str();
         let result = if let Some(square) = parse_duck_uci(part) {
             let (next, applied) = apply_custom_duck_move(&current, square, &mut counts)?;
             current = next;
