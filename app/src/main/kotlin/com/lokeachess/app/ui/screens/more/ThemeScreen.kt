@@ -454,7 +454,7 @@ private fun ThemeSettingsSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     LokeBadge(
-                        text = "v${BuildConfig.VERSION_NAME}",
+                        text = BuildConfig.VERSION_NAME,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     )
