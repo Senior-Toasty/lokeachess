@@ -1523,23 +1523,168 @@ mod tests {
             .expect("pawn move should be legal");
         let next = pos.apply_piece_move(&mv).unwrap();
         let duck_moves = next.legal_duck_moves();
+        assert_eq!(duck_moves.len(), 63 - 4);
         assert!(duck_moves.contains(&Square::E3));
-        assert!(!duck_moves.contains(&Square::D4));
+        assert!(duck_moves.contains(&Square::D4));
+        assert!(!duck_moves.contains(&Square::E4));
     }
 
     #[test]
-    fn duck_smothered_mate_is_checkmate() {
+    fn duck_player_without_moves_wins_the_game() {
         let pos = parse_custom_fen(
             ChessVariant::DuckChess,
-            "6rk/5Npp/8/8/8/8/8/4K3 b - - 0 1",
+            "7k/8/8/8/p1p5/PpPp4/*P1P4/KN6 w - - 0 1",
         )
         .unwrap();
         assert!(pos.legal_moves().is_empty());
         assert_eq!(
             pos.outcome(),
-            GameOutcome::Checkmate {
+            GameOutcome::VariantWin {
                 winner: ChessColor::White
             }
+        );
+    }
+
+    #[test]
+    fn duck_king_capture_wins_the_game() {
+        let pos = parse_custom_fen(
+            ChessVariant::DuckChess,
+            "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1",
+        )
+        .unwrap();
+        let mv = pos
+            .legal_moves()
+            .into_iter()
+            .find(|mv| move_uci(mv) == "e2e8")
+            .expect("capturing the king should be legal");
+        let next = pos
+            .apply_piece_move(&mv)
+            .expect("capturing the king should be legal");
+        assert_eq!(
+            next.outcome(),
+            GameOutcome::VariantWin {
+                winner: ChessColor::White
+            }
+        );
+        assert_eq!(build_snapshot(&next, 1).outcome, next.outcome());
+    }
+
+    fn engine_pair_moves(pos: &CustomPosition) -> Vec<String> {
+        use crate::chess::duck_engine::format_engine_move;
+        let mut pairs = Vec::new();
+        for mv in pos.legal_moves() {
+            let piece_uci = move_uci(&mv);
+            let next = pos
+                .apply_piece_move(&mv)
+                .expect("legal move must apply cleanly");
+            let duck_squares = if next.duck_placement_required {
+                next.legal_duck_moves()
+            } else {
+                // Capturing the king ends the game, but the engine still enumerates a
+                // duck placement for that turn, so mirror it here.
+                (!next.occupied())
+                    .into_iter()
+                    .filter(|sq| Some(*sq) != next.duck)
+                    .collect()
+            };
+            for sq in duck_squares {
+                pairs.push(format_engine_move(&piece_uci, &sq.to_string()));
+            }
+        }
+        pairs.sort();
+        pairs
+    }
+
+    fn duck_perft(pos: &CustomPosition, depth: u32) -> u64 {
+        if depth == 0 {
+            return 1;
+        }
+        if pos.duck_placement_required {
+            return pos
+                .legal_duck_moves()
+                .into_iter()
+                .map(|sq| {
+                    let next = pos
+                        .apply_duck_move(sq)
+                        .expect("listed duck placement must apply");
+                    duck_perft(&next, depth - 1)
+                })
+                .sum();
+        }
+        let mut total = 0;
+        for mv in pos.legal_moves() {
+            let next = pos
+                .apply_piece_move(&mv)
+                .expect("listed move must apply cleanly");
+            if next.duck_placement_required {
+                total += duck_perft(&next, depth);
+            } else if depth == 1 {
+                // The king was captured, so the game ends without a duck step.
+                total += 1;
+            }
+        }
+        total
+    }
+
+    #[test]
+    fn duck_perft_matches_fairy_stockfish() {
+        // Counts recorded with `go perft` in Fairy-Stockfish's duck variant.
+        let cases = [
+            (STANDARD_START_FEN, 2u32, 379_440u64),
+            ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 2, 1_940_435),
+            ("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", 2, 143_316),
+        ];
+        for (fen, depth, expected) in cases {
+            let pos = parse_custom_fen(ChessVariant::DuckChess, fen).unwrap();
+            assert_eq!(duck_perft(&pos, depth), expected, "perft {depth} for {fen}");
+        }
+    }
+
+    #[test]
+    fn duck_move_lists_match_fairy_stockfish() {
+        let fixture = include_str!("../../tests/fixtures/duck_engine_moves.txt");
+        let mut checked = 0;
+        for line in fixture.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (fen, moves) = line.split_once(" ||| ").expect("fixture line shape");
+            let pos = parse_custom_fen(ChessVariant::DuckChess, fen)
+                .unwrap_or_else(|err| panic!("engine FEN '{fen}' must parse: {err:?}"));
+            let mut expected: Vec<String> = moves.split(' ').map(str::to_string).collect();
+            expected.sort();
+            let actual = engine_pair_moves(&pos);
+            assert_eq!(actual, expected, "move list mismatch for {fen}");
+            checked += 1;
+        }
+        assert!(checked >= 20, "expected a meaningful fixture, saw {checked}");
+    }
+
+    #[test]
+    fn engine_move_tokens_apply_as_one_full_turn() {
+        let result =
+            apply_custom_uci_move(ChessVariant::DuckChess, STANDARD_START_FEN, "e2e4,e4e5")
+                .expect("engine token should apply as a whole turn");
+        assert_eq!(result.position_after.duck_square.as_deref(), Some("e5"));
+        assert_eq!(result.position_after.turn, ChessColor::Black);
+        assert!(!result.position_after.duck_placement_required);
+        assert_eq!(result.position_after.duck_square.as_deref(), Some("e5"));
+    }
+
+    #[test]
+    fn app_steps_still_apply_one_at_a_time() {
+        let piece = apply_custom_uci_move(ChessVariant::DuckChess, STANDARD_START_FEN, "e2e4")
+            .expect("piece step should apply");
+        assert!(piece.position_after.duck_placement_required);
+        let duck = apply_custom_uci_move(ChessVariant::DuckChess, &piece.fen_after, "D@e5")
+            .expect("duck step should apply");
+        assert_eq!(duck.position_after.turn, ChessColor::Black);
+        assert_eq!(duck.position_after.duck_square.as_deref(), Some("e5"));
+        assert!(!duck.position_after.duck_placement_required);
+        assert_eq!(
+            duck.fen_after,
+            "rnbqkbnr/pppppppp/8/4*3/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
         );
     }
 
