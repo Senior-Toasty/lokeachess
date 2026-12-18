@@ -103,5 +103,8 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - May provide research and design reviews only.
 - Must not push repository changes.
 
+## Current state (nested borders)
+`LokeControlDefaults` owns the hairline rule: a control inside a bordered container drops its border and takes a tonal fill instead. Screens must use the shared containers (`LokeSurfaceCard`, `LokeClickableCard`, `LokeBorderedSurface`, `LokeClickableSurface`, `LokeSegmentedPills`, `LokeFloatingNavBar`) and must never pass `border =` to a `Surface`; `NestedBorderGuardTest` fails the build if they do. Verified in light and dark on the emulator, but the palette contrast of some dark-oriented palettes (white text on light surfaces) is a token issue in `ThemePreferences.toLokeTheme`, not a border issue, and is still open.
+
 ## Instructions for the next agent
 Read `rulestofollow.md` first. The current UI task is build-verified but not runtime-verified; run the app on an emulator/device and check Home, Play, Game, Clock, Puzzles, Openings, Analysis, and Theme screens in portrait, landscape, and dark theme before declaring the redesign complete. Do not recreate the Stitch UI or replace the design system. Preserve the existing backend, persistence, navigation, and preference wiring. Record honest test/build/device evidence in `PROGRESS.md`. Work directly on the checked-out branch; do not create branches or PRs unless the owner asks.
