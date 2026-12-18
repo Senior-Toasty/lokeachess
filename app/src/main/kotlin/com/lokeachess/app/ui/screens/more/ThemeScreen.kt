@@ -50,7 +50,8 @@ import com.lokeachess.app.BuildConfig
 import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.toBoardColors
 import com.lokeachess.app.ui.components.MiniBoard
-import com.lokeachess.app.update.UpdateDiagnostics
+import com.lokeachess.updater.UpdateDiagnostics
+import com.lokeachess.updater.ui.UpdateCard
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.PremoveMode

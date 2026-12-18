@@ -7,8 +7,8 @@ import com.lokeachess.app.data.BoardPalette
 import com.lokeachess.app.data.BoardPalettes
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.PaletteAssetLoader
-import com.lokeachess.app.update.UpdateRepository
-import com.lokeachess.app.update.UpdateUiState
+import com.lokeachess.updater.UpdateRepository
+import com.lokeachess.updater.UpdateUiState
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.PremoveMode
 import com.lokeachess.core.chess.game.ChessGameEngine

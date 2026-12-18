@@ -32,7 +32,7 @@
         </activity>
 
         <receiver
-            android:name=".update.UpdateInstallReceiver"
+            android:name="com.lokeachess.updater.UpdateInstallReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -40,7 +40,7 @@
         </receiver>
 
         <service
-            android:name=".update.UpdateDownloadService"
+            android:name="com.lokeachess.updater.UpdateDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

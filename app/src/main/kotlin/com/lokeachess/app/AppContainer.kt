@@ -6,7 +6,7 @@ import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.PuzzleProgressStore
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.TimeControlPreferences
-import com.lokeachess.app.update.UpdateRepository
+import com.lokeachess.updater.UpdateRepository
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.PuzzleCatalog
 import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource

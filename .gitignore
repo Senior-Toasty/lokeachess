@@ -27,3 +27,6 @@ third_party/fairy-stockfish/src/stockfish
 
 __pycache__/
 *.pyc
+
+# Uploaded updater reference archive (not part of the build)
+lokeachess-android-updater*.zip
