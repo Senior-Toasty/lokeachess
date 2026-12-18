@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +26,8 @@ import com.lokeachess.app.data.toLokeTheme
 import com.lokeachess.app.navigation.LokeachessNavHost
 import com.lokeachess.app.ui.components.UpdateWhatsNewDialog
 import com.lokeachess.core.designsystem.theme.LokeachessTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val updateRepository
@@ -44,7 +47,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val preferences by appContainer.themePreferences.state.collectAsStateWithLifecycle()
-            val updateState by appContainer.updateRepository.state.collectAsStateWithLifecycle()
             var palettes by remember { mutableStateOf(BoardPalettes.builtIn) }
             val notificationPermission = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
@@ -65,9 +67,15 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                val loaded = appContainer.paletteLoader.load()
+                // Decoding and mapping ~300 palettes is real work; keep it off the main thread
+                // so the first frame is not delayed by it.
+                val loaded = withContext(Dispatchers.Default) {
+                    appContainer.paletteLoader.load().let { entries ->
+                        if (entries.isEmpty()) emptyList() else BoardPalettes.fromThemePalettes(entries)
+                    }
+                }
                 if (loaded.isNotEmpty()) {
-                    palettes = BoardPalettes.builtIn + BoardPalettes.fromThemePalettes(loaded)
+                    palettes = BoardPalettes.builtIn + loaded
                 }
             }
 
@@ -80,14 +88,22 @@ class MainActivity : ComponentActivity() {
                     LocalBoardPalettes provides palettes,
                 ) {
                     LokeachessNavHost(appContainer = appContainer)
-                    updateState.whatsNew?.let { whatsNew ->
-                        UpdateWhatsNewDialog(
-                            whatsNew = whatsNew,
-                            onDismiss = appContainer.updateRepository::dismissWhatsNew,
-                        )
-                    }
                 }
             }
+            // Read the updater state in its own scope: download progress ticks every few
+            // hundred milliseconds and must not invalidate the whole app tree.
+            UpdateWhatsNewHost(updateRepository = appContainer.updateRepository)
         }
+    }
+}
+
+@Composable
+private fun UpdateWhatsNewHost(updateRepository: com.lokeachess.updater.UpdateRepository) {
+    val whatsNew by updateRepository.whatsNew.collectAsStateWithLifecycle()
+    whatsNew?.let { entry ->
+        UpdateWhatsNewDialog(
+            whatsNew = entry,
+            onDismiss = updateRepository::dismissWhatsNew,
+        )
     }
 }

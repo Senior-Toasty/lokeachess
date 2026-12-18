@@ -9,6 +9,8 @@ import com.lokeachess.core.designsystem.theme.lokeThemeFromTokens
 import com.lokeachess.core.designsystem.theme.withPremoveColors
 import com.lokeachess.core.designsystem.theme.withThemedPieces
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -198,6 +200,8 @@ object BoardPalettes {
         ),
     )
 
+    private val NON_ALPHANUMERIC = Regex("[^a-z0-9]+")
+
     fun resolve(paletteId: String, available: List<BoardPalette>): BoardPalette =
         available.firstOrNull { it.id == paletteId } ?: builtIn.first()
 
@@ -251,18 +255,32 @@ object BoardPalettes {
         if (channel <= 0.03928f) channel / 12.92f else Math.pow(((channel + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
 
     private fun slug(name: String): String =
-        name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "palette" }
+        name.lowercase().replace(NON_ALPHANUMERIC, "_").trim('_').ifBlank { "palette" }
 }
 
 class PaletteAssetLoader(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val mutex = Mutex()
+    private var cached: List<ThemePalette>? = null
 
-    suspend fun load(): List<ThemePalette> = withContext(Dispatchers.IO) {
-        runCatching {
-            context.applicationContext.assets.open("themes/palettes.json").bufferedReader().use { reader ->
-                json.decodeFromString<List<ThemePalette>>(reader.readText())
+    /**
+     * Parses the bundled palette catalogue once per process. Every caller (activity
+     * recreation, the theme screen, tests) shares the same list instead of paying for
+     * another JSON decode of ~300 palettes.
+     */
+    suspend fun load(): List<ThemePalette> {
+        cached?.let { return it }
+        return mutex.withLock {
+            cached ?: withContext(Dispatchers.IO) {
+                runCatching {
+                    context.applicationContext.assets.open("themes/palettes.json").bufferedReader().use { reader ->
+                        json.decodeFromString<List<ThemePalette>>(reader.readText())
+                    }
+                }.getOrElse { emptyList() }
+            }.also { loaded ->
+                if (loaded.isNotEmpty()) cached = loaded
             }
-        }.getOrElse { emptyList() }
+        }
     }
 }
 

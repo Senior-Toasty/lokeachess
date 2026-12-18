@@ -60,13 +60,6 @@ class AppContainer(
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    init {
-        chessGameEngine.startClockTicker(applicationScope)
-        // Engine startup is slow on cold process start; warm it in the
-        // background so the first computer move does not wait for the handshake.
-        applicationScope.launch { stockfishEngine.initialize(EngineConfiguration.CASUAL) }
-    }
-
     val themePreferences: ThemePreferencesRepository = ThemePreferencesRepository(applicationContext)
 
     val paletteLoader: PaletteAssetLoader = PaletteAssetLoader(applicationContext)
@@ -79,5 +72,16 @@ class AppContainer(
 
     val updateRepository: UpdateRepository by lazy {
         UpdateRepository(applicationContext, applicationScope)
+    }
+
+    // Runs last so every property it touches is already initialised.
+    init {
+        chessGameEngine.startClockTicker(applicationScope)
+        // Engine startup is slow on cold process start; warm it in the
+        // background so the first computer move does not wait for the handshake.
+        applicationScope.launch { stockfishEngine.initialize(EngineConfiguration.CASUAL) }
+        // The palette catalogue is a ~300 entry JSON asset; parse it while the activity is
+        // still being created so the first frame already has the user's palette.
+        applicationScope.launch { paletteLoader.load() }
     }
 }

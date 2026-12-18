@@ -12,6 +12,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,6 +74,15 @@ class UpdateRepository(
         ),
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
+
+    /**
+     * Just the "what's new" entry, so the screen that shows it is not invalidated by every
+     * download progress tick.
+     */
+    val whatsNew: StateFlow<WhatsNew?> = _state
+        .map { it.whatsNew }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, _state.value.whatsNew)
 
     private val checkInFlight = AtomicBoolean(false)
     private val verificationMutex = Mutex()
