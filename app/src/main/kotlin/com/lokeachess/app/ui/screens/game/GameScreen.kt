@@ -55,7 +55,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.lokeachess.app.data.LocalAppPreferences
 import com.lokeachess.app.data.PlayMode
 import com.lokeachess.app.data.formatClock
-import com.lokeachess.app.ui.components.BoardArrow
 import com.lokeachess.app.ui.components.ChessBoard
 import com.lokeachess.app.ui.components.CheckBadge
 import com.lokeachess.app.ui.components.ConfirmationDialog
@@ -206,17 +205,6 @@ fun GameScreen(
                     hintSquare = state.hintMove?.first,
                     hintTargetSquare = state.hintMove?.second,
                     enabled = state.canInteract || state.canPremove,
-                    arrows = state.premove?.let { premove ->
-                        listOf(
-                            BoardArrow(
-                                from = premove.fromSquare,
-                                to = premove.toSquare,
-                                color = MaterialTheme.colorScheme.primary,
-                                scale = 0.85f,
-                                alpha = 0.6f,
-                            ),
-                        )
-                    }.orEmpty(),
                     animatePieces = true,
                     explosionSquares = atomicEffectSquares,
                     captureSquares = captureEffectSquares,
