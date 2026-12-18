@@ -103,8 +103,38 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 - May provide research and design reviews only.
 - Must not push repository changes.
 
+## Current state (release 1.9.9)
+Release **1.9.9** (`versionCode 10909`) is published from commit `e75202b` on
+`feature/complete-implementation`: not a draft, not a prerelease, with `lokeachess-release.apk`
+(215,341,402 bytes, sha256 `b9f8b255b88257a60bd4a481003099bd1012f004d4a199b8d9b83b30c0a0ccd5`) and
+`lokeachess-release.apk.sha256`. It is signed with the same certificate as 1.9.8 (SHA-256
+`f9b258533180690e9b4d01f84f0b82d4ab3326826fc5c70f6d2fce3046c93ab7`).
+
+The release job used to fail in `testReleaseUnitTest`: Robolectric downloaded
+`org.robolectric:android-all-instrumented:15-robolectric-12650502-i7` from Maven Central while the
+tests ran, and Maven Central rate limits shared egress IPs (HTTP 429, `Retry-After: 85494`). That
+is the `IOException at HttpURLConnection.java:2059` in the failed run `50202477235`; line 2059 is
+the branch for any status >= 400 that is not 404/410. The debug job downloads the same two jars
+and passed only because it won the race.
+
+Robolectric jars are now pre-fetched instead of downloaded during tests:
+- `gradle/robolectric-sdks.txt` is the single place listing the API level to jar version mapping
+  (34 -> `14-robolectric-10818077-i7`, 35 -> `15-robolectric-12650502-i7`).
+- `scripts/fetch_robolectric_sdks.sh <dir>` downloads them with mirror fallback
+  (`repo1.maven.org`, then Google's Maven Central mirror) and a sha512 check, and fails when a
+  test asks for an API level that is missing from the list.
+- `.github/workflows/android-release.yml` caches that directory (keyed on
+  `gradle/libs.versions.toml` and the manifest) and passes
+  `-Plokeachess.robolectricDependencyDir`, which the root `build.gradle.kts` turns into
+  `robolectric.offline=true` and `robolectric.dependency.dir` for every `Test` task.
+- The debug workflow was deliberately left unchanged; it still downloads at test time and has the
+  same latent flake. Applying the two new steps there is the obvious follow-up.
+
 ## Current state (nested borders)
 `LokeControlDefaults` owns the hairline rule: a control inside a bordered container drops its border and takes a tonal fill instead. Screens must use the shared containers (`LokeSurfaceCard`, `LokeClickableCard`, `LokeBorderedSurface`, `LokeClickableSurface`, `LokeSegmentedPills`, `LokeFloatingNavBar`) and must never pass `border =` to a `Surface`; `NestedBorderGuardTest` fails the build if they do. Verified in light and dark on the emulator, but the palette contrast of some dark-oriented palettes (white text on light surfaces) is a token issue in `ThemePreferences.toLokeTheme`, not a border issue, and is still open.
 
 ## Instructions for the next agent
-Read `rulestofollow.md` first. The current UI task is build-verified but not runtime-verified; run the app on an emulator/device and check Home, Play, Game, Clock, Puzzles, Openings, Analysis, and Theme screens in portrait, landscape, and dark theme before declaring the redesign complete. Do not recreate the Stitch UI or replace the design system. Preserve the existing backend, persistence, navigation, and preference wiring. Record honest test/build/device evidence in `PROGRESS.md`. Work directly on the checked-out branch; do not create branches or PRs unless the owner asks.
+Read `rulestofollow.md` first. Release 1.9.9 is out; bump to 1.9.10 (versionCode 10910) for the
+next release with the same `workflow_dispatch` release job. If a unit test ever asks for a new
+Robolectric API level, add it to `gradle/robolectric-sdks.txt` or the release job fails on
+purpose with a message naming the missing level. The current UI task is build-verified but not runtime-verified; run the app on an emulator/device and check Home, Play, Game, Clock, Puzzles, Openings, Analysis, and Theme screens in portrait, landscape, and dark theme before declaring the redesign complete. Do not recreate the Stitch UI or replace the design system. Preserve the existing backend, persistence, navigation, and preference wiring. Record honest test/build/device evidence in `PROGRESS.md`. Work directly on the checked-out branch; do not create branches or PRs unless the owner asks.
