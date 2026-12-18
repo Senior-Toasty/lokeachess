@@ -19,14 +19,15 @@ object BoardGeometry {
         return "${('a' + file)}${rank + 1}"
     }
 
+    /**
+     * `e4` as the board spells it. Squares tapped on the board already arrive in that form, so
+     * the common case allocates nothing; anything else is trimmed and lowercased as before.
+     */
+    fun normalizeSquare(square: String): String =
+        if (square.length == 2 && isNormalisedSquare(square)) square else square.trim().lowercase()
+
     fun parseSquare(square: String): Pair<Int, Int>? {
-        if (square.length == 2) {
-            // Fast path: board squares arrive already normalised as `e4`.
-            val file = square[0] - 'a'
-            val rank = square[1] - '1'
-            if (file in 0 until BOARD_SIDE && rank in 0 until BOARD_SIDE) return file to rank
-        }
-        val normalized = square.trim().lowercase()
+        val normalized = normalizeSquare(square)
         if (normalized.length != 2) return null
         val file = normalized[0] - 'a'
         val rank = normalized[1] - '1'
@@ -52,10 +53,7 @@ object BoardGeometry {
     }
 
     fun pieceAt(pieces: List<BoardPieceModel>, square: String): ChessPieceModel? {
-        if (square.length == 2 && isNormalisedSquare(square)) {
-            return pieces.firstOrNull { it.square == square }?.piece
-        }
-        val normalized = square.trim().lowercase()
+        val normalized = normalizeSquare(square)
         return pieces.firstOrNull { it.square == normalized }?.piece
     }
 

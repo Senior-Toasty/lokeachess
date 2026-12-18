@@ -149,6 +149,16 @@ composition. Catalog queries keep their user-visible order; `getRandomPuzzle` us
 offset because it is a random pick, not an ordering. `PerformanceBenchmarksTest` compares the old
 and new implementations in one JVM and asserts behaviour only, so it cannot flake on a slow runner.
 
+## Current state (premove pass)
+The premove path was optimised without changing its design: `PremoveQueue.origins`/`destinations` are built once per queue, `GameViewModel` memoises the core's target squares for a
+`(gameId, ply, variant, fen, origin, queue)` and cancels the previous query, and
+`BoardGeometry.normalizeSquare` is the one no-allocation square normaliser used by `parseSquare`,
+`pieceAt` and the premove tap path. Keep these rules: any new premove state that the board reads per
+frame must be cached per queue or per state copy, never rebuilt in a getter; anything cached from the
+core must be keyed on the position (fen/ply), not just the game id; and a query that is superseded
+must be cancelled as well as ignored. `docs/PERFORMANCE_REPORT.md` has the numbers and the known
+gaps (no device run; the `playPremoves` double-entry race is recorded and deliberately unchanged).
+
 ## Instructions for the next agent
 Read `rulestofollow.md` first. Release 1.9.9 is out; bump to 1.9.10 (versionCode 10910) for the
 next release with the same `workflow_dispatch` release job. If a unit test ever asks for a new

@@ -38,12 +38,21 @@ data class PremoveQueue(val moves: List<Premove> = emptyList()) {
 
     val size: Int get() = moves.size
 
-    /** Squares a queued premove starts from. */
-    val origins: Set<String> get() = moves.mapTo(mutableSetOf()) { it.fromSquare }
+    /**
+     * Squares a queued premove starts from. The board reads this for all 64 squares on every
+     * recomposition, so it is built once per queue instead of once per read. Treat it as
+     * read-only: every queue instance hands out the same set.
+     */
+    val origins: Set<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        moves.mapTo(HashSet(moves.size * 2)) { it.fromSquare }
+    }
 
-    /** Destination square to its one-based place in the queue. */
-    val destinations: Map<String, Int>
-        get() = moves.withIndex().associate { (index, premove) -> premove.toSquare to index + 1 }
+    /** Destination square to its one-based place in the queue. Built once per queue. */
+    val destinations: Map<String, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val map = LinkedHashMap<String, Int>(moves.size * 2)
+        moves.forEachIndexed { index, premove -> map[premove.toSquare] = index + 1 }
+        map
+    }
 
     /**
      * Adds [premove] when [mode] allows it. In [PremoveMode.ONE] a new premove replaces the queued

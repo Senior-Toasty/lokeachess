@@ -29,12 +29,14 @@ import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.stockfish.EngineSearchLimits
 import com.lokeachess.core.stockfish.StockfishError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.LinkedHashMap
 
 data class GameUiState(
     val game: ChessGameState? = null,
@@ -103,6 +105,21 @@ data class GameUiState(
             isPlayerTurn && !isComputerThinking
 }
 
+/**
+ * What the core's answer for a premove origin depends on. Two equal keys always produce the same
+ * target squares, so a hit needs no FFI call.
+ */
+private data class PremoveTargetQuery(
+    val gameId: String,
+    val ply: Int,
+    val variant: ChessVariant,
+    val fen: String,
+    val fromSquare: String,
+    val assumed: List<Premove>,
+)
+
+private const val PREMOVE_TARGET_CACHE_SIZE = 16
+
 class GameViewModel(
     private val engine: ChessGameEngine,
     private val sessionRepository: PlaySessionRepository,
@@ -112,6 +129,19 @@ class GameViewModel(
     private val soundPlayer = MoveSoundPlayer()
     private var computerMoveInFlight = false
     private var premoveQueryId = 0
+    private var premoveQueryJob: Job? = null
+
+    /**
+     * Answers from the core for a (position, square, queue) the player already asked about. While
+     * the opponent thinks the position does not change, so re-selecting a piece, or tapping a
+     * piece again after a cancel, costs no FFI round trip. Touched from the main thread only.
+     */
+    private val premoveTargetCache =
+        object : LinkedHashMap<PremoveTargetQuery, List<PremoveTarget>>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<PremoveTargetQuery, List<PremoveTarget>>,
+            ): Boolean = size > PREMOVE_TARGET_CACHE_SIZE
+        }
 
     private suspend fun <T> safeEngineCall(block: suspend () -> Result<T>): Result<T> =
         try {
@@ -572,7 +602,7 @@ class GameViewModel(
         val current = _state.value
         val game = current.game ?: return
         val selected = current.selectedSquare
-        val normalized = square.trim().lowercase()
+        val normalized = BoardGeometry.normalizeSquare(square)
 
         if (selected == null) {
             if (PremoveRules.isCancelTap(current.premoves, normalized)) {
@@ -625,6 +655,7 @@ class GameViewModel(
     private fun selectPremoveOrigin(square: String) {
         val game = _state.value.game ?: return
         val requestId = ++premoveQueryId
+        premoveQueryJob?.cancel()
         _state.update {
             it.copy(
                 selectedSquare = square,
@@ -635,27 +666,49 @@ class GameViewModel(
             )
         }
         val assumed = _state.value.premoves.moves
-        viewModelScope.launch {
+        val query = PremoveTargetQuery(
+            gameId = game.gameId,
+            ply = game.currentPly,
+            variant = game.variant,
+            fen = game.position.fen,
+            fromSquare = square,
+            assumed = assumed,
+        )
+        premoveTargetCache[query]?.let { cached ->
+            applyPremoveTargets(game, requestId, cached)
+            return
+        }
+        premoveQueryJob = viewModelScope.launch {
             safeEngineCall { engine.premoveTargets(square, assumed) }
                 .onSuccess { targets ->
                     if (requestId != premoveQueryId) return@onSuccess
-                    val latest = _state.value
-                    if (latest.game?.gameId != game.gameId ||
-                        latest.game?.currentPly != game.currentPly ||
-                        !latest.canPremove
-                    ) {
-                        return@onSuccess
-                    }
-                    _state.update {
-                        it.copy(
-                            legalDestinations = PremoveRules.targets(targets),
-                            premoveTargets = targets,
-                        )
-                    }
+                    premoveTargetCache[query] = targets
+                    applyPremoveTargets(game, requestId, targets)
                 }
                 .onFailure {
                     if (requestId == premoveQueryId) clearSelection()
                 }
+        }
+    }
+
+    private fun applyPremoveTargets(
+        game: ChessGameState,
+        requestId: Int,
+        targets: List<PremoveTarget>,
+    ) {
+        if (requestId != premoveQueryId) return
+        val latest = _state.value
+        if (latest.game?.gameId != game.gameId ||
+            latest.game?.currentPly != game.currentPly ||
+            !latest.canPremove
+        ) {
+            return
+        }
+        _state.update {
+            it.copy(
+                legalDestinations = PremoveRules.targets(targets),
+                premoveTargets = targets,
+            )
         }
     }
 
@@ -700,8 +753,14 @@ class GameViewModel(
         }
     }
 
-    private fun clearPremoves() {
+    private fun cancelPremoveQuery() {
         premoveQueryId++
+        premoveQueryJob?.cancel()
+        premoveQueryJob = null
+    }
+
+    private fun clearPremoves() {
+        cancelPremoveQuery()
         _state.update {
             it.copy(
                 premoves = PremoveQueue(),
@@ -728,7 +787,7 @@ class GameViewModel(
     }
 
     private fun clearSelection() {
-        premoveQueryId++
+        cancelPremoveQuery()
         _state.update {
             it.copy(
                 selectedSquare = null,
@@ -939,7 +998,7 @@ class GameViewModel(
     }
 
     override fun onCleared() {
-        premoveQueryId++
+        cancelPremoveQuery()
         soundPlayer.release()
         super.onCleared()
     }

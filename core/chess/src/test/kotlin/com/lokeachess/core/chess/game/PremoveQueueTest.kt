@@ -34,6 +34,23 @@ class PremoveQueueTest {
     }
 
     @Test
+    fun theDerivedViewsFollowTheQueue() {
+        val one = PremoveQueue().enqueue(Premove("e2", "e4"), PremoveMode.MULTIPLE)
+        assertEquals(setOf("e2"), one.origins)
+        assertEquals(mapOf("e4" to 1), one.destinations)
+        assertEquals(one.origins, one.origins)
+        assertEquals(one.destinations, one.destinations)
+
+        val two = one.enqueue(Premove("g1", "f3"), PremoveMode.MULTIPLE)
+        assertEquals(setOf("e2", "g1"), two.origins)
+        assertEquals(mapOf("e4" to 1, "f3" to 2), two.destinations)
+
+        val dropped = two.dropFirst()
+        assertEquals(setOf("g1"), dropped.origins)
+        assertEquals(mapOf("f3" to 1), dropped.destinations)
+    }
+
+    @Test
     fun theSamePieceCannotBeQueuedTwiceInARow() {
         val queue = PremoveQueue()
             .enqueue(Premove("e2", "e4"), PremoveMode.MULTIPLE)

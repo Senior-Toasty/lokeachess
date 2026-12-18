@@ -79,6 +79,85 @@ desktop SQLite numbers, so a phone will be slower in absolute terms but the rati
   ever asks with a theme or a rating window, never both, which are the two cases that got the most
   from it. `findPuzzles` keeps its `ORDER BY rating` because the order is user-visible there.
 
+## Premove pass
+
+Task: make the existing premove interaction faster and smoother without touching its design. The
+architecture is unchanged: the core still owns the target squares and the legality of a queued
+premove, the queue is still a `PremoveQueue` of `Premove`s, and `PremoveRules` still decides
+whether the head can be played.
+
+### What one premove interaction costs
+
+A tap while the opponent thinks runs on the main thread: `onSquareClick` -> `canPremove` ->
+`handlePremoveClick` (square normalisation, cancel-tap check, piece lookup) -> `selectPremoveOrigin`
+(one state copy for the selection, one core query for the target squares, one state copy for the
+dots), and the destination tap adds one more state copy. When the opponent's move arrives,
+`playPremoves` resolves the head against the new position and submits it.
+
+| Work | Before | After | Notes |
+| --- | --- | --- | --- |
+| `premove_targets` in the Rust core (release build, x86_64) | 0.7-0.9 us | unchanged | Measured with a throwaway `cargo test --release` probe on the standard start position (knight, rook, pawn origins). The core is not the bottleneck; the cost of a query is the FFI round trip and the dispatcher hop. |
+| Derived queue views read by the board (10 queued, `origins` + `destinations`) | 1,083 ns/read | 8 ns/read | Cold round 504 -> 45. A fresh `HashSet` and `LinkedHashMap` were built on every read, and the board reads them on every recomposition. |
+| Same, 1 queued | 279 ns/read | 28 ns/read | Cold round 1,019 -> 117. |
+| Square normalisation per tap (`e4`, already normalised) | 8 ns | 2 ns | `trim().lowercase()` allocated two strings per tap; `BoardGeometry.normalizeSquare` returns the input unchanged when it is already `e4`. |
+| `BoardGeometry.pieceAt` per tap (32 pieces) | 470 ns | 101 ns | `parseSquare` and `pieceAt` now share the same no-allocation path instead of each carrying their own copy of it. |
+| `PremoveRules.resolve` (10 queued, 40 legal moves) | 417 ns/call | unchanged | Measured for the record: the head is matched against the legal move list once, so resolution is not worth changing. |
+| Core queries for select -> deselect -> select the same piece | 2 | 1 | The answer is cached for the position, so the second selection needs no FFI call. |
+
+The numbers come from `PremoveBenchmarksTest` (same JVM, legacy implementation inline next to the
+current one, warm round quoted, assertions on behaviour only) and from the throwaway Rust probe
+noted above. The first round of each case is JIT-cold and is quoted as well where it differs a lot.
+
+### Changes
+
+- `core/chess/.../game/Premove.kt`: `PremoveQueue.origins` and `PremoveQueue.destinations` are built
+  once per queue (`by lazy(PUBLICATION)`) instead of once per read. Both are still plain immutable
+  views of the same queue, and `copy`/`enqueue`/`dropFirst` still produce a fresh queue with fresh
+  views, so nothing can go stale.
+- `GameViewModel`: the target squares the core returned for a (game, ply, variant, fen, origin,
+  queue) are memoised in a 16-entry access-ordered map, so re-selecting a piece, tapping it again
+  after a cancel, or tapping A -> B -> A costs no FFI round trip. The key contains the position, so
+  an undo, a redo, a new game or the opponent's move can never hit a stale answer.
+- `GameViewModel`: the in-flight target query is cancelled when a new selection starts or the
+  selection is cleared, instead of only having its result ignored; rapid taps no longer leave
+  queries running and their answers are still dropped by the request id.
+- `GameViewModel`: the tap path normalises the square with `BoardGeometry.normalizeSquare`, so a tap
+  on an already-normalised square allocates nothing.
+- `GameScreen`: the "Premove queued: e2e4" line is remembered on the queue instead of being rebuilt
+  on every recomposition of the panel.
+
+### Verification
+
+- `./gradlew test lintDebug assembleDebug assembleRelease` - BUILD SUCCESSFUL. 734 unit tests across
+  the debug and release variants, 0 failures, 0 skipped (app 253 per variant, core/chess 61,
+  core/stockfish 22, core/designsystem 17, core/database 10, core/rust 3, core/navigation 1).
+- `:app:lintDebug` - 0 errors, 52 warnings, all pre-existing.
+- Debug APK 37,320,685 bytes, release APK 20,200,102 bytes.
+- New tests: `PremoveBenchmarksTest` (queue views, square normalisation, piece lookup, resolution),
+  `PremoveQueueTest.theDerivedViewsFollowTheQueue` (the cached views follow `enqueue`/`dropFirst`),
+  and in `GamePremoveTest`: `reselectingAPieceReusesTheCoresAnswer`,
+  `rapidOriginTapsKeepOnlyTheLastSelection`, `aLateAnswerForAnAbandonedSelectionIsIgnored`,
+  `aNewGameDropsQueuedPremoves`, `aCapturePremoveIsPlayedWhenTheCaptureIsLegal`,
+  `aPromotionPremoveIsPlayedWithTheChosenRole`. The existing premove tests (queueing, replacement,
+  illegal drop, multiple order, cancel tap, clock charge, flip, setting off, duck chess, takeback)
+  still pass unchanged.
+
+### Known gaps, stated plainly
+
+- **No device run.** No emulator or phone was available in this container for this pass (the API 35
+  emulator used earlier dies with `DeadSystemException`), so input-to-dot latency and frame timings
+  were not measured on a device. What is measured is the CPU work above; the remaining latency of a
+  *first* selection is one FFI round trip plus a dispatcher hop, which is estimated at a frame, not
+  measured.
+- The interaction still emits two state copies for a selection (selection, then dots) and one for
+  the destination. That is the minimum the current architecture needs, because the dots come from
+  the core asynchronously; no copy was removed by this pass.
+- A pre-existing race was found and deliberately not changed: `playPremoves` can be entered from
+  both the game collector and a board tap while the first premove submit is still in flight, which
+  with several queued premoves could resolve the next head against the position before the previous
+  move was applied. Fixing it means adding an in-flight guard that changes what a tap does during
+  that window, so it is left as it was and recorded here.
+
 ## Verification
 
 - `./gradlew test lintDebug assembleDebug assembleRelease` - BUILD SUCCESSFUL. 712 unit tests across

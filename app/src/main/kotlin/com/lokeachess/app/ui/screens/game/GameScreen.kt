@@ -342,8 +342,9 @@ fun GameScreen(
                         }
                     }
                     if (!state.premoves.isEmpty) {
+                        val premoveText = remember(state.premoves) { premoveSummary(state.premoves) }
                         Text(
-                            text = premoveSummary(state.premoves),
+                            text = premoveText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )

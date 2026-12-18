@@ -25,13 +25,15 @@ import com.lokeachess.core.rust.CoreError
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.stockfish.DifficultyLevel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -368,6 +370,148 @@ class GamePremoveTest {
         )
     }
 
+    @Test
+    fun reselectingAPieceReusesTheCoresAnswer() = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val viewModel = viewModel(context, ThemePreferencesRepository(context))
+        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        runCurrent()
+
+        viewModel.onSquareClick("e2")
+        runCurrent()
+        viewModel.onSquareClick("e2")
+        runCurrent()
+        viewModel.onSquareClick("e2")
+        runCurrent()
+
+        assertEquals(listOf("e2"), engine.premoveTargetQueries)
+        assertEquals("e2", viewModel.state.value.selectedSquare)
+        assertEquals(setOf("e4"), viewModel.state.value.legalDestinations)
+        assertEquals(listOf("e4"), viewModel.state.value.premoveTargets.map { it.square })
+    }
+
+    @Test
+    fun rapidOriginTapsKeepOnlyTheLastSelection() = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val viewModel = viewModel(context, ThemePreferencesRepository(context))
+        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        runCurrent()
+
+        viewModel.onSquareClick("e2")
+        viewModel.onSquareClick("d2")
+        runCurrent()
+
+        assertEquals("d2", viewModel.state.value.selectedSquare)
+        assertEquals(setOf("d4"), viewModel.state.value.legalDestinations)
+        assertEquals(listOf("d4"), viewModel.state.value.premoveTargets.map { it.square })
+    }
+
+    @Test
+    fun aLateAnswerForAnAbandonedSelectionIsIgnored() = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val viewModel = viewModel(context, ThemePreferencesRepository(context))
+        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        runCurrent()
+
+        engine.slowSquare = "e2"
+        viewModel.onSquareClick("e2")
+        runCurrent()
+        viewModel.onSquareClick("d2")
+        runCurrent()
+        advanceTimeBy(100)
+        runCurrent()
+
+        assertEquals("d2", viewModel.state.value.selectedSquare)
+        assertEquals(setOf("d4"), viewModel.state.value.legalDestinations)
+    }
+
+    @Test
+    fun aNewGameDropsQueuedPremoves() = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val viewModel = viewModel(context, ThemePreferencesRepository(context))
+        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        runCurrent()
+        viewModel.onSquareClick("e2")
+        runCurrent()
+        viewModel.onSquareClick("e4")
+        runCurrent()
+        assertEquals(1, viewModel.state.value.premoves.size)
+
+        viewModel.startNewGame()
+        runCurrent()
+
+        assertTrue(viewModel.state.value.premoves.isEmpty)
+        assertEquals(emptySet<String>(), viewModel.state.value.premoveOriginSquares)
+    }
+
+    @Test
+    fun aCapturePremoveIsPlayedWhenTheCaptureIsLegal() = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val viewModel = viewModel(context, ThemePreferencesRepository(context))
+        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        runCurrent()
+        viewModel.onSquareClick("d2")
+        runCurrent()
+        viewModel.onSquareClick("d4")
+        runCurrent()
+
+        engine.activeGame.value = game(
+            turn = ChessSide.WHITE,
+            ply = 1,
+            legalMoves = listOf(
+                LegalMoveModel(
+                    uci = "d2d4",
+                    san = "dxd4",
+                    fromSquare = "d2",
+                    toSquare = "d4",
+                    promotion = null,
+                    isCapture = true,
+                    isCastling = false,
+                    isEnPassant = false,
+                ),
+            ),
+        )
+        runCurrent()
+
+        assertEquals(listOf("d2d4"), engine.submittedMoves)
+        assertTrue(viewModel.state.value.premoves.isEmpty)
+    }
+
+    @Test
+    fun aPromotionPremoveIsPlayedWithTheChosenRole() = runTest(dispatcher) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val viewModel = viewModel(context, ThemePreferencesRepository(context))
+        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        runCurrent()
+        viewModel.onSquareClick("e7")
+        runCurrent()
+        viewModel.onSquareClick("e8")
+        runCurrent()
+        viewModel.choosePromotion(ChessPieceRole.KNIGHT)
+        runCurrent()
+
+        engine.activeGame.value = game(
+            turn = ChessSide.WHITE,
+            ply = 1,
+            legalMoves = listOf(
+                LegalMoveModel(
+                    uci = "e7e8n",
+                    san = "e8=N",
+                    fromSquare = "e7",
+                    toSquare = "e8",
+                    promotion = ChessPieceRole.KNIGHT,
+                    isCapture = false,
+                    isCastling = false,
+                    isEnPassant = false,
+                ),
+            ),
+        )
+        runCurrent()
+
+        assertEquals(listOf("e7e8"), engine.submittedMoves)
+        assertEquals(listOf<ChessPieceRole?>(ChessPieceRole.KNIGHT), engine.submittedPromotions)
+    }
+
     private fun viewModel(context: Context, preferences: ThemePreferencesRepository): GameViewModel {
         val sessions = PlaySessionRepository(context)
         sessions.startComputerGame(
@@ -394,6 +538,12 @@ class GamePremoveTest {
         turn: ChessSide,
         legalMoves: List<LegalMoveModel> = emptyList(),
         variant: ChessVariant = ChessVariant.STANDARD,
+        ply: Int = 0,
+        pieces: List<BoardPieceModel> = listOf(
+            BoardPieceModel("e2", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
+            BoardPieceModel("d2", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
+            BoardPieceModel("e7", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
+        ),
     ): ChessGameState = ChessGameState(
         gameId = "premove-test",
         whitePlayerName = "You",
@@ -416,25 +566,12 @@ class GamePremoveTest {
             fullmoveNumber = 1,
             castlingRights = "KQkq",
             enPassantSquare = null,
-            pieces = listOf(
-                BoardPieceModel(
-                    square = "e2",
-                    piece = ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN),
-                ),
-                BoardPieceModel(
-                    square = "d2",
-                    piece = ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN),
-                ),
-                BoardPieceModel(
-                    square = "e7",
-                    piece = ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN),
-                ),
-            ),
+            pieces = pieces,
             legalMoves = legalMoves,
             outcome = ChessOutcome.Ongoing,
         ),
         moves = emptyList(),
-        currentPly = 0,
+        currentPly = ply,
         status = GameStatus.ONGOING,
         winner = null,
         drawReason = null,
@@ -453,7 +590,10 @@ class GamePremoveTest {
 
     private class PremoveEngine : ChessGameEngine {
         val submittedMoves = mutableListOf<String>()
+        val submittedPromotions = mutableListOf<ChessPieceRole?>()
         val chargedSides = mutableListOf<ChessSide>()
+        val premoveTargetQueries = mutableListOf<String>()
+        var slowSquare: String? = null
         override val activeGame = MutableStateFlow(gameForEngine(ChessSide.WHITE))
         override val clockFlow: StateFlow<ClockSnapshot> = MutableStateFlow(
             ClockSnapshot(ChessClockConfig.UNTIMED, 0, 0, null, false, null),
@@ -479,6 +619,7 @@ class GamePremoveTest {
             promotion: ChessPieceRole?,
         ): Result<ChessGameState> {
             submittedMoves += "$fromSquare$toSquare"
+            submittedPromotions += promotion
             return Result.success(gameForEngine(ChessSide.WHITE))
         }
 
@@ -489,14 +630,18 @@ class GamePremoveTest {
         override suspend fun premoveTargets(
             fromSquare: String,
             assumed: List<Premove>,
-        ): Result<List<PremoveTarget>> = Result.success(
-            when (fromSquare) {
-                "e2" -> listOf(PremoveTarget("e4", promotes = false))
-                "d2" -> listOf(PremoveTarget("d4", promotes = false))
-                "e7" -> listOf(PremoveTarget("e8", promotes = true))
-                else -> emptyList()
-            },
-        )
+        ): Result<List<PremoveTarget>> {
+            premoveTargetQueries += fromSquare
+            if (fromSquare == slowSquare) delay(50)
+            return Result.success(
+                when (fromSquare) {
+                    "e2" -> listOf(PremoveTarget("e4", promotes = false))
+                    "d2" -> listOf(PremoveTarget("d4", promotes = false))
+                    "e7" -> listOf(PremoveTarget("e8", promotes = true))
+                    else -> emptyList()
+                },
+            )
+        }
 
         override suspend fun chargePremoveCost(side: ChessSide): Result<ClockSnapshot> {
             chargedSides += side
