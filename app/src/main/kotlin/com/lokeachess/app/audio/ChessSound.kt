@@ -8,7 +8,7 @@ import com.lokeachess.core.chess.game.MoveRecord
 import com.lokeachess.core.rust.ChessVariant
 
 /**
- * The sounds the board can make. Each one is an original 16 kHz mono recording synthesised by
+ * The sounds the board can make. Each one is an original 16 kHz mono sample synthesised by
  * `scripts/generate_chess_sounds.py`; the mapping is the only place that names assets.
  *
  * A sound may carry several samples: the player rotates through them so repeated events do not

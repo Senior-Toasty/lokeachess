@@ -165,7 +165,7 @@ built the same way the board effect is: the same event, one audio layer.
 
 `ChessSoundPlayer` (`app/.../audio/ChessSoundPlayer.kt`) wraps a `SoundPool`:
 
-* every sample is loaded once at construction (`maxStreams = 4`,
+* every sample is loaded once at construction (`maxStreams = 3`,
   `USAGE_GAME`/`CONTENT_TYPE_SONIFICATION`) so a move never waits for a file read; a sample that has
   not finished decoding is skipped instead of queued late;
 * the same sound cannot start twice inside its own repeat window (30 ms, 120 ms for explosions),
