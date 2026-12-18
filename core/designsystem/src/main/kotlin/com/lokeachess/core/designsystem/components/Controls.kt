@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -21,9 +22,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.lokeachess.core.designsystem.theme.LokeTouchTargets
@@ -79,7 +82,9 @@ fun LokeSwitch(
                 .size(width = 44.dp, height = 24.dp)
                 .clip(PillShape)
                 .background(trackColor)
-                .border(LokeControlDefaults.border(), PillShape),
+                .then(
+                    LokeControlDefaults.border()?.let { Modifier.border(it, PillShape) } ?: Modifier,
+                ),
         ) {
             Box(
                 modifier = Modifier
@@ -119,7 +124,9 @@ fun LokeToggleRow(
 }
 
 /**
- * Segmented control rendered as pills inside a tonal container.
+ * Segmented control rendered as pills inside a tonal container. The container owns the
+ * single hairline; the segments are borderless and show selection with the primary fill,
+ * so no chip sits inside another border.
  */
 @Composable
 fun LokeSegmentedPills(
@@ -131,41 +138,53 @@ fun LokeSegmentedPills(
     Surface(
         modifier = modifier,
         shape = PillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // Inside a bordered card the group loses its hairline, so the track steps one
+        // tonal level up to stay distinguishable from the card behind it.
+        color = if (LokeControlDefaults.isInsideBorderedContainer()) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
         border = LokeControlDefaults.border(),
     ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            options.forEachIndexed { index, option ->
-                val selected = index == selectedIndex
-                Surface(
-                    onClick = { onSelect(index) },
-                    shape = PillShape,
-                    border = LokeControlDefaults.border(selected),
-                    modifier = Modifier
-                        .heightIn(min = LokeTouchTargets.MinHeight)
-                        .widthIn(min = LokeTouchTargets.MinWidth),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        androidx.compose.ui.graphics.Color.Transparent
-                    },
-                    contentColor = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                ) {
-                    Text(
-                        text = option,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                    )
+        LokeControlDefaults.BorderedContent {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                options.forEachIndexed { index, option ->
+                    val selected = index == selectedIndex
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val emphasized = LokeControlDefaults.isEmphasized(interactionSource)
+                    Surface(
+                        onClick = { onSelect(index) },
+                        shape = PillShape,
+                        border = LokeControlDefaults.border(selected),
+                        interactionSource = interactionSource,
+                        modifier = Modifier
+                            .heightIn(min = LokeTouchTargets.MinHeight)
+                            .widthIn(min = LokeTouchTargets.MinWidth),
+                        color = LokeControlDefaults.controlFill(
+                            resting = Color.Transparent,
+                            selected = selected,
+                            emphasized = emphasized,
+                            nestedResting = Color.Transparent,
+                        ),
+                        contentColor = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    ) {
+                        Text(
+                            text = option,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        )
+                    }
                 }
             }
         }
