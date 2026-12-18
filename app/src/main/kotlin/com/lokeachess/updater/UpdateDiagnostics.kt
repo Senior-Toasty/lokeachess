@@ -141,7 +141,7 @@ object UpdateDiagnostics {
         val report = writeReport(context, phase)
         val uri = FileProvider.getUriForFile(
             context,
-            "${BuildConfig.APPLICATION_ID}.fileprovider",
+            UpdaterConfig.forApplication(context.packageName).fileProviderAuthority,
             report,
         )
         val share = Intent(Intent.ACTION_SEND).apply {

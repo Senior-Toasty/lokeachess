@@ -159,19 +159,41 @@ object VersionCodes {
 }
 
 object ReleaseAssets {
-    fun selectApk(assets: List<UpdateAsset>): UpdateAsset? {
+    fun selectApk(
+        assets: List<UpdateAsset>,
+        preferredName: String = UpdaterConfig.DEFAULT_APK_ASSET,
+    ): UpdateAsset? {
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
-        return apks.firstOrNull { it.name.equals("lokeachess-release.apk", ignoreCase = true) }
+        return apks.firstOrNull { it.name.equals(preferredName, ignoreCase = true) }
             ?: apks.firstOrNull { !it.name.contains("debug", ignoreCase = true) }
     }
 
-    fun selectChecksum(assets: List<UpdateAsset>, apk: UpdateAsset): UpdateAsset? =
-        assets.firstOrNull { it.name.equals("${apk.name}.sha256", ignoreCase = true) }
+    fun selectChecksum(
+        assets: List<UpdateAsset>,
+        apk: UpdateAsset,
+        preferredName: String = "${apk.name}.sha256",
+    ): UpdateAsset? =
+        assets.firstOrNull { it.name.equals(preferredName, ignoreCase = true) }
+            ?: assets.firstOrNull { it.name.equals("${apk.name}.sha256", ignoreCase = true) }
             ?: assets.firstOrNull { it.name.equals("${apk.name}.sha256.txt", ignoreCase = true) }
             ?: assets.firstOrNull { it.name.endsWith(".apk.sha256", ignoreCase = true) }
 
-    fun parseChecksum(text: String): String? =
-        Regex("(?i)\\b[0-9a-f]{64}\\b").find(text.trim())?.value?.lowercase()
+    /**
+     * Reads the 64-hex digest out of a `.sha256` file. When the file lists more than one
+     * file, the line naming [expectedAssetName] wins, so a release with several checksums
+     * can never verify the APK against another asset's digest.
+     */
+    fun parseChecksum(text: String, expectedAssetName: String? = null): String? {
+        val lines = text.replace("\r\n", "\n").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return null
+        val line = expectedAssetName
+            ?.let { name -> lines.firstOrNull { it.contains(name, ignoreCase = true) } }
+            ?: lines.first()
+        return HexDigest.find(line)?.value?.lowercase()
+            ?: lines.firstNotNullOfOrNull { HexDigest.find(it)?.value?.lowercase() }
+    }
+
+    private val HexDigest = Regex("(?i)\\b[0-9a-f]{64}\\b")
 }
 
 fun GitHubRelease.latestVersion(): ParsedVersion? =
@@ -185,10 +207,12 @@ fun GitHubRelease.latestVersion(): ParsedVersion? =
 fun GitHubRelease.evaluateUpdate(
     installedVersionName: String,
     installedVersionCode: Int,
+    config: UpdaterConfig = UpdaterConfig.Default,
 ): UpdateDecision {
     val latest = latestVersion() ?: return UpdateDecision.InvalidVersion(tagName.ifBlank { name })
     if (isDraft || isPrerelease) return UpdateDecision.Ignored(latest)
-    val apk = ReleaseAssets.selectApk(assets) ?: return UpdateDecision.MissingApk(latest)
+    val apk = ReleaseAssets.selectApk(assets, config.apkAssetName)
+        ?: return UpdateDecision.MissingApk(latest)
     val installed = VersionCodes.parse(installedVersionName)
     val newer = if (installedVersionCode > 0) {
         latest.code > installedVersionCode
@@ -203,7 +227,7 @@ fun GitHubRelease.evaluateUpdate(
             notes = notes.trim(),
             releaseUrl = htmlUrl,
             apkAsset = apk,
-            checksumAsset = ReleaseAssets.selectChecksum(assets, apk),
+            checksumAsset = ReleaseAssets.selectChecksum(assets, apk, config.sha256AssetName),
         ),
         latest = latest,
     )

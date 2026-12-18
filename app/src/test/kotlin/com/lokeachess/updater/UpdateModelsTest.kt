@@ -144,4 +144,46 @@ class UpdateModelsTest {
         assertEquals(digest, ReleaseAssets.parseChecksum("$digest  lokeachess-release.apk"))
         assertNull(ReleaseAssets.parseChecksum("not-a-checksum"))
     }
+
+    @Test
+    fun theChecksumLineNamingTheApkWins() {
+        val other = "a".repeat(64)
+        val wanted = "b".repeat(64)
+        val text = "$other  other.apk\n$wanted  lokeachess-release.apk\n"
+        assertEquals(wanted, ReleaseAssets.parseChecksum(text, "lokeachess-release.apk"))
+        assertEquals(other, ReleaseAssets.parseChecksum(text))
+    }
+
+    @Test
+    fun checksumFilesWithoutAUsableDigestReturnNull() {
+        val digest = "c".repeat(64)
+        assertEquals(
+            digest,
+            ReleaseAssets.parseChecksum("SHA256 (lokeachess-release.apk) = $digest"),
+        )
+        assertNull(ReleaseAssets.parseChecksum(""))
+        assertNull(ReleaseAssets.parseChecksum("no digest here"))
+    }
+
+    @Test
+    fun theConfiguredAssetNameIsPreferredOverAnyOtherApk() {
+        val other = UpdateAsset("app-other.apk", "https://example.test/other")
+        val preferred = UpdateAsset("custom.apk", "https://example.test/custom")
+        val config = UpdaterConfig.Default.copy(apkAssetName = "custom.apk")
+        assertEquals(
+            preferred,
+            ReleaseAssets.selectApk(listOf(other, preferred), config.apkAssetName),
+        )
+        assertEquals(
+            UpdateAsset("custom.apk.sha256", "https://example.test/sha"),
+            ReleaseAssets.selectChecksum(
+                listOf(
+                    UpdateAsset("app-other.apk.sha256", "https://example.test/other-sha"),
+                    UpdateAsset("custom.apk.sha256", "https://example.test/sha"),
+                ),
+                preferred,
+                config.sha256AssetName,
+            ),
+        )
+    }
 }

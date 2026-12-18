@@ -466,7 +466,11 @@ object UpdateInstaller {
         openSystemInstaller(context, file)
 
     private fun openSystemInstaller(context: Context, file: File): InstallOutcome = runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val uri = FileProvider.getUriForFile(
+            context,
+            UpdaterConfig.forApplication(context.packageName).fileProviderAuthority,
+            file,
+        )
         context.startActivity(
             Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")

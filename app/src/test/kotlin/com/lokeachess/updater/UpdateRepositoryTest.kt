@@ -56,7 +56,7 @@ class UpdateRepositoryTest {
         assets = listOf(update.apkAsset, update.checksumAsset!!),
     )
 
-    private class FakeClient(private val result: Result<GitHubRelease>) : ReleaseClient {
+    private class FakeClient(private val result: ReleaseLookup) : ReleaseClient {
         override suspend fun latestRelease() = result
     }
 
@@ -93,7 +93,7 @@ class UpdateRepositoryTest {
     }
 
     private fun repository(
-        client: ReleaseClient = FakeClient(Result.success(release)),
+        client: ReleaseClient = FakeClient(ReleaseLookup.Found(release)),
         downloader: UpdateDownloader = object : UpdateDownloader {
             override suspend fun download(
                 url: String,
@@ -192,14 +192,14 @@ class UpdateRepositoryTest {
 
     @Test
     fun backgroundFailureDoesNotDiscardAReadyDownload() = runBlocking {
-        var result = Result.success(release)
+        var result: ReleaseLookup = ReleaseLookup.Found(release)
         val client = object : ReleaseClient {
             override suspend fun latestRelease() = result
         }
         val repository = repository(client = client)
         repository.check(manual = true)
         repository.download()
-        result = Result.failure(IOException("offline"))
+        result = ReleaseLookup.Failed("offline", "github_offline")
         repository.runBackgroundCheck()
         assertEquals(UpdatePhase.READY, repository.state.value.phase)
         assertTrue(repository.state.value.downloadedApk?.exists() == true)
@@ -208,7 +208,7 @@ class UpdateRepositoryTest {
     @Test
     fun checkOnTheLatestReleaseIsQuietlyUpToDate() {
         val oldRelease = release.copy(tagName = "v1.8", name = "Lokeachess 1.8")
-        val repository = repository(client = FakeClient(Result.success(oldRelease)))
+        val repository = repository(client = FakeClient(ReleaseLookup.Found(oldRelease)))
         repository.check(manual = true)
         assertEquals(UpdatePhase.UP_TO_DATE, repository.state.value.phase)
         assertNull(repository.state.value.available)
@@ -216,8 +216,19 @@ class UpdateRepositoryTest {
     }
 
     @Test
+    fun aRepositoryWithoutAReleaseIsUpToDateInsteadOfFailed() {
+        val repository = repository(
+            client = FakeClient(ReleaseLookup.NoRelease("No release has been published on GitHub yet.")),
+        )
+        repository.check(manual = true)
+        assertEquals(UpdatePhase.UP_TO_DATE, repository.state.value.phase)
+        assertEquals("No release has been published on GitHub yet.", repository.state.value.message)
+        assertNull(repository.state.value.failedReason)
+    }
+
+    @Test
     fun offlineCheckFailsWithoutThrowing() {
-        val repository = repository(client = FakeClient(Result.failure(IOException("offline"))))
+        val repository = repository(client = FakeClient(ReleaseLookup.Failed("offline", "github_offline")))
         repository.check(manual = true)
         assertEquals(UpdatePhase.FAILED, repository.state.value.phase)
         assertNotNull(repository.state.value.message)

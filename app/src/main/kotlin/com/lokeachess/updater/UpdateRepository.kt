@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class UpdateRepository(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val client: ReleaseClient = GitHubReleaseClient(),
+    private val config: UpdaterConfig = UpdaterConfig.forApplication(context.packageName),
+    private val client: ReleaseClient = GitHubReleaseClient(config),
     private val downloader: UpdateDownloader = HttpUpdateDownloader(),
     private val preferences: UpdatePreferences = UpdatePreferences(context),
     private val metadataReader: ApkMetadataReader = AndroidApkMetadataReader(context),
@@ -119,12 +120,23 @@ class UpdateRepository(
                     installPermissionRequired = false,
                 )
             }
-            val result = client.latestRelease()
+            val lookup = client.latestRelease()
             preferences.lastCheckMillis = clock()
-            result.onSuccess { release -> handleCheckResult(release, manual, background) }
-                .onFailure { error ->
-                    Log.w(TAG, "Update check failed", error)
-                    val reason = error.message ?: "GitHub could not be reached."
+            when (lookup) {
+                is ReleaseLookup.Found -> handleCheckResult(lookup.release, manual, background)
+                is ReleaseLookup.NoRelease -> _state.update {
+                    it.copy(
+                        phase = UpdatePhase.UP_TO_DATE,
+                        latestVersionName = null,
+                        latestVersionCode = null,
+                        available = null,
+                        failedReason = null,
+                        message = if (manual) lookup.message else null,
+                    )
+                }
+                is ReleaseLookup.Failed -> {
+                    Log.w(TAG, "Update check failed (${lookup.fingerprint})")
+                    val reason = lookup.message
                     _state.update {
                         val preserve = background && (
                             previousHadDownload ||
@@ -150,13 +162,14 @@ class UpdateRepository(
                         )
                     }
                 }
+            }
         } finally {
             checkInFlight.set(false)
         }
     }
 
     private fun handleCheckResult(release: GitHubRelease, manual: Boolean, background: Boolean) {
-        when (val decision = release.evaluateUpdate(installedVersionName, installedVersionCode)) {
+        when (val decision = release.evaluateUpdate(installedVersionName, installedVersionCode, config)) {
             is UpdateDecision.Available -> {
                 val skipped = preferences.skippedVersionCode == decision.update.versionCode
                 val currentlyReady = _state.value.available?.versionCode == decision.update.versionCode &&
@@ -385,7 +398,7 @@ class UpdateRepository(
                     }
                     return@withLock false
                 }
-                ReleaseAssets.parseChecksum(checksumText)
+                ReleaseAssets.parseChecksum(checksumText, update.apkAsset.name)
             }
             val actual = withContext(ioDispatcher) { Checksums.sha256(file) }
             val verification = UpdateVerifier.verify(
