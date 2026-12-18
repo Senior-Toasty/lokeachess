@@ -141,7 +141,9 @@ leaves the device except the release request itself.
 Local, in this container (JDK 17, Android SDK 35, Gradle wrapper):
 
 * `:app:testDebugUnitTest` — 226 tests, 0 failures (updater package: 125).
-* `:app:assembleDebug` and `:app:lintDebug` — see `PROGRESS.md` for the exact runs.
+* `:app:assembleDebug` — BUILD SUCCESSFUL, native libraries for arm64-v8a, armeabi-v7a and x86_64 inside the APK.
+* `:app:lintDebug` — 0 errors, 52 warnings.
+* Android Debug CI run `50316525499` on `fffe65e` — success, all steps green.
 
 Not done: no Android device or emulator is attached to this container, so an update from one
 published release to the next was **not** installed on hardware. The device steps to run are
