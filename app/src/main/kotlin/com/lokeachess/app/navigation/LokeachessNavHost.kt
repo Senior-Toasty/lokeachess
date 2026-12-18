@@ -312,7 +312,9 @@ fun LokeachessNavHost(
                     },
                 )
                 val state by vm.state.collectAsStateWithLifecycle()
-                val clock by vm.clock.collectAsStateWithLifecycle()
+                val clock by vm.clock.collectAsStateWithLifecycle(
+                    initialValue = vm.clockInitialValue,
+                )
                 ClockScreen(
                     state = state,
                     clock = clock,

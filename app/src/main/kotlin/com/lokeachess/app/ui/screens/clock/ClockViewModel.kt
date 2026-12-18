@@ -11,9 +11,12 @@ import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.clock.ChessClockController
 import com.lokeachess.core.chess.clock.ClockSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.app.data.ClockDisplayKey
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 
 data class ClockUiState(
@@ -44,7 +47,12 @@ class ClockViewModel(
     )
     val state: StateFlow<ClockUiState> = _state.asStateFlow()
 
-    val clock: StateFlow<ClockSnapshot> = controller.clockFlow
+    // The clock face only draws whole seconds and the running state, so collapse the
+    // 100 ms engine ticks down to the changes that are visible.
+    val clock: Flow<ClockSnapshot> = controller.clockFlow
+        .distinctUntilChangedBy(ClockDisplayKey::of)
+
+    val clockInitialValue: ClockSnapshot get() = controller.clockFlow.value
 
     init {
         controller.reset(_state.value.timeConfig, startImmediately = false)

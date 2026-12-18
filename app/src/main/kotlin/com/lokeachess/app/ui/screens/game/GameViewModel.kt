@@ -2,6 +2,7 @@ package com.lokeachess.app.ui.screens.game
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lokeachess.app.data.ClockDisplayKey
 import com.lokeachess.app.data.MoveSoundPlayer
 import com.lokeachess.app.data.PlayMode
 import com.lokeachess.app.data.PlaySession
@@ -31,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -178,7 +180,11 @@ class GameViewModel(
             }
         }
         viewModelScope.launch {
-            engine.clockFlow.collect { clock -> _state.update { it.copy(clock = clock) } }
+            // The engine ticks at 100 ms for flag-fall precision; only whole-second changes
+            // and low-time/active-side flips are worth a state copy and a recomposition.
+            engine.clockFlow
+                .distinctUntilChangedBy(ClockDisplayKey::of)
+                .collect { clock -> _state.update { it.copy(clock = clock) } }
         }
         viewModelScope.launch {
             preferences.state.collect { prefs ->

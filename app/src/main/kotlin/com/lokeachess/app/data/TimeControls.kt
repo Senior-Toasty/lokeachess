@@ -135,6 +135,9 @@ class TimeControlPreferences(context: Context) {
 
 /**
  * Formats a clock value as `mm:ss`, or `h:mm:ss` past one hour.
+ *
+ * Runs on every clock tick, so it builds the string directly instead of going through
+ * `String.format`, which costs a `Formatter` allocation and locale lookup per call.
  */
 fun formatClock(millis: Long): String {
     val safe = millis.coerceAtLeast(0L)
@@ -143,8 +146,33 @@ fun formatClock(millis: Long): String {
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return if (hours > 0L) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
+        buildString(8 + digits(hours)) {
+            append(hours)
+            append(':')
+            appendPadded(minutes)
+            append(':')
+            appendPadded(seconds)
+        }
     } else {
-        "%02d:%02d".format(minutes, seconds)
+        buildString(5) {
+            appendPadded(minutes)
+            append(':')
+            appendPadded(seconds)
+        }
     }
+}
+
+private fun digits(value: Long): Int {
+    var remaining = value
+    var count = 1
+    while (remaining >= 10L) {
+        remaining /= 10L
+        count++
+    }
+    return count
+}
+
+private fun StringBuilder.appendPadded(value: Long) {
+    if (value < 10L) append('0')
+    append(value)
 }
