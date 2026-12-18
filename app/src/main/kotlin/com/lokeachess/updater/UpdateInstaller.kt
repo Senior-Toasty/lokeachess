@@ -250,6 +250,7 @@ object UpdateInstaller {
         Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
 
     fun openInstallSettings(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
             context.startActivity(
                 Intent(
