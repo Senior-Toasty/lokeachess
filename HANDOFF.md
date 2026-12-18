@@ -139,6 +139,16 @@ Robolectric jars are now pre-fetched instead of downloaded during tests:
 ## Current state (nested borders)
 `LokeControlDefaults` owns the hairline rule: a control inside a bordered container drops its border and takes a tonal fill instead. Screens must use the shared containers (`LokeSurfaceCard`, `LokeClickableCard`, `LokeBorderedSurface`, `LokeClickableSurface`, `LokeSegmentedPills`, `LokeFloatingNavBar`) and must never pass `border =` to a `Surface`; `NestedBorderGuardTest` fails the build if they do. Verified in light and dark on the emulator, but the palette contrast of some dark-oriented palettes (white text on light surfaces) is a token issue in `ThemePreferences.toLokeTheme`, not a border issue, and is still open.
 
+## Current state (performance pass)
+`docs/PERFORMANCE_REPORT.md` holds the measurements and the reasoning. Three rules came out of it
+and later work should keep them: clock text goes through `formatClock` (never `String.format`), the
+clock widgets read a `ClockSnapshot` that was filtered by `ClockDisplayKey`, and a board reads its
+pieces from `BoardGeometry.piecesBySquare` instead of scanning the piece list per square. Animation
+progress must be read in placement/draw (`Modifier.offset { }`, `graphicsLayer { }`), not in the
+composition. Catalog queries keep their user-visible order; `getRandomPuzzle` uses COUNT plus an
+offset because it is a random pick, not an ordering. `PerformanceBenchmarksTest` compares the old
+and new implementations in one JVM and asserts behaviour only, so it cannot flake on a slow runner.
+
 ## Instructions for the next agent
 Read `rulestofollow.md` first. Release 1.9.9 is out; bump to 1.9.10 (versionCode 10910) for the
 next release with the same `workflow_dispatch` release job. If a unit test ever asks for a new
