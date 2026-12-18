@@ -17,5 +17,13 @@ The relevant adapted source files in that project include:
 - app/src/main/java/com/orion/store/platform/SessionInstall.kt
 - app/src/main/java/com/orion/store/ui/ApkInstall.kt
 
+Chess sounds
+------------
+The eight chess sounds in app/src/main/res/raw are not taken from any sound library.
+They are synthesised from sine partials and shaped noise by
+scripts/generate_chess_sounds.py and dedicated to the public domain under CC0-1.0.
+Run `python3 scripts/generate_chess_sounds.py` to rebuild them; the checked-in files
+are byte-for-byte reproducible with `--check`.
+
 Lokeachess is also distributed under the GNU General Public License, version 3.
 See LICENSE for the full license text.
