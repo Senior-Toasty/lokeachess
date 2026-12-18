@@ -184,7 +184,18 @@ data class BoardColors(
     val whitePieceHighlight: Color = lerp(whitePieceFill, Color.White, 0.65f),
     val blackPieceShade: Color = lerp(blackPieceFill, Color.Black, 0.40f),
     val blackPieceHighlight: Color = lerp(blackPieceFill, whitePieceFill, 0.38f),
-)
+) {
+    /**
+     * Solid tones the board adapts per square, derived from [legalDestination] and
+     * [selection] so a `copy()` that restyles the board keeps them in step.
+     */
+    val indicators: BoardIndicators
+        get() = BoardIndicators(
+            legal = legalDestination.copy(alpha = 1f),
+            capture = legalDestination.copy(alpha = 1f),
+            selection = selection.copy(alpha = 1f),
+        )
+}
 
 /**
  * Theme-derived Staunty piece colours. White pieces use a pale tint of the

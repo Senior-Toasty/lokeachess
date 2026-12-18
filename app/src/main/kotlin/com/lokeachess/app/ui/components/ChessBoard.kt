@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
@@ -127,6 +128,7 @@ fun ChessBoard(
             .semantics { contentDescription = "Chessboard, $orientation at the bottom" },
     ) {
         val boardSide = if (maxWidth < maxHeight) maxWidth else maxHeight
+        val indicators = boardColors.indicators
         val cell = boardSide / BoardGeometry.BOARD_SIDE
         Column(modifier = Modifier.fillMaxSize()) {
             repeat(BoardGeometry.BOARD_SIDE) { row ->
@@ -158,6 +160,9 @@ fun ChessBoard(
                             animationSpec = tween(durationMillis = 100),
                             label = "square-overlay",
                         )
+                        // Indicators are chosen against what the user actually sees, so a
+                        // highlight under a dot cannot swallow it.
+                        val indicatorBackground = overlayColor.compositeOver(squareColor)
 
                         Box(
                             modifier = Modifier
@@ -246,7 +251,7 @@ fun ChessBoard(
                                     .fillMaxSize()
                                     .border(
                                         2.dp,
-                                        boardColors.selection.copy(alpha = 1f),
+                                        indicators.selectionOn(indicatorBackground),
                                         RoundedCornerShape(2.dp),
                                     ),
                             )
@@ -285,7 +290,7 @@ fun ChessBoard(
                                         .fillMaxSize(0.82f)
                                         .border(
                                             3.dp,
-                                            boardColors.legalDestination.copy(alpha = 0.9f),
+                                            indicators.captureOn(indicatorBackground),
                                             CircleShape,
                                         ),
                                 )
@@ -295,7 +300,7 @@ fun ChessBoard(
                                         .align(Alignment.Center)
                                         .fillMaxSize(0.28f)
                                         .clip(CircleShape)
-                                        .background(boardColors.legalDestination),
+                                        .background(indicators.legalOn(indicatorBackground)),
                                 )
                             }
                         }
