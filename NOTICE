@@ -19,11 +19,23 @@ The relevant adapted source files in that project include:
 
 Chess sounds
 ------------
-The eight chess sounds in app/src/main/res/raw are not taken from any sound library.
-They are synthesised from sine partials and shaped noise by
-scripts/generate_chess_sounds.py and dedicated to the public domain under CC0-1.0.
-Run `python3 scripts/generate_chess_sounds.py` to rebuild them; the checked-in files
-are byte-for-byte reproducible with `--check`.
+The eleven chess sounds in app/src/main/res/raw (eight board events plus three
+explosion variations) are not taken from any sound library. They are synthesised
+from sine partials and shaped noise by scripts/generate_chess_sounds.py and
+dedicated to the public domain under CC0-1.0. Run
+`python3 scripts/generate_chess_sounds.py` to rebuild them; `--check` re-synthesises
+every sound and reports the measured signal-to-noise ratio of the lossy ones.
+
+XZ for Java
+-----------
+core/database depends on org.tukaani:xz 1.9 to decompress the shipped
+assets/data/*.db.xz catalogs. XZ for Java is released into the public domain.
+Source: https://tukaani.org/xz/java.html
+
+Chess catalogs
+--------------
+The puzzle and opening databases are derived from the Lichess open data
+(https://database.lichess.org), which is dedicated to the public domain under CC0.
 
 Lokeachess is also distributed under the GNU General Public License, version 3.
 See LICENSE for the full license text.

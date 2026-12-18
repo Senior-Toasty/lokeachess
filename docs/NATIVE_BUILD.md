@@ -17,7 +17,7 @@ Lokeachess bridges Kotlin (`:core:rust`) to Rust (`rust/lokeachess_core`) using 
 
 1. **Host inspection (`cdylib`)**: `scripts/build_rust_android.sh` compiles `lokeachess_core` for the host OS (`liblokeachess_core.so` / `.dylib`).
 2. **UniFFI Kotlin codegen**: The workspace-pinned `uniffi-bindgen` crate (`rust/uniffi-bindgen`) inspects the host library and `rust/lokeachess_core/uniffi.toml` to emit `com/lokeachess/rust/uniffi/lokeachess_core.kt` into `core/rust/build/generated/uniffi/kotlin`.
-3. **Android ABI cross-compilation**: `cargo ndk` compiles `arm64-v8a`, `armeabi-v7a`, and `x86_64` shared libraries (targeting API 24) into `core/rust/src/main/jniLibs/`.
+3. **Android ABI cross-compilation**: `cargo ndk` compiles `arm64-v8a`, `armeabi-v7a`, and `x86_64` shared libraries (targeting API 24) into `core/rust/src/main/jniLibs/`, stripped with `-C strip=symbols`. The strip applies to this step only: the host library from step 1 is read by `uniffi-bindgen`, which locates the `UNIFFI_META_*` statics through the symbol table and cannot read a stripped library.
 4. **Kotlin facade**: `core/rust` exposes `ChessCoreGateway` (`UniFFiChessCoreGateway`) and typed `CoreError` models, keeping generated UniFFI types isolated from UI modules.
 
 ## Local Build & Verification Commands

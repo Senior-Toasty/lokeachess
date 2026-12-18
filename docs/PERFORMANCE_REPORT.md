@@ -13,8 +13,8 @@ assertions in that test check behaviour (the new formatter must produce the iden
 piece index must agree with the linear lookup on all 64 squares, the palette mapping must produce
 an equal list), never the timings, so the test cannot become flaky on a slow CI runner.
 
-The catalog numbers come from the real shipped databases (`assets/data/chess_openings.db`,
-`assets/data/puzzles.db`) queried with Python's `sqlite3` and `EXPLAIN QUERY PLAN`; they are
+The catalog numbers come from the real shipped databases (now the sources in `catalogs/`, shipped
+as `assets/data/*.db.xz`) queried with Python's `sqlite3` and `EXPLAIN QUERY PLAN`; they are
 desktop SQLite numbers, so a phone will be slower in absolute terms but the ratio is the point.
 
 ## Measurements
