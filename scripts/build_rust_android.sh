@@ -74,12 +74,15 @@ mkdir -p "$UNIFFI_OUT_DIR"
 )
 
 # 3. Cross-compile Android native shared libraries via cargo-ndk (minSdk 24).
+#    The symbol tables are stripped here, and only here: the host library built in step 1 is
+#    handed to uniffi-bindgen, which finds the UNIFFI_META_* statics through the symbol table
+#    and cannot read a stripped library.
 rm -rf "$JNI_LIBS_DIR"
 mkdir -p "$JNI_LIBS_DIR"
 
 (
   cd "$RUST_DIR"
-  cargo ndk \
+  RUSTFLAGS="-C strip=symbols" cargo ndk \
     -t arm64-v8a \
     -t armeabi-v7a \
     -t x86_64 \
@@ -89,5 +92,9 @@ mkdir -p "$JNI_LIBS_DIR"
     -p lokeachess_core \
     --release
 )
+
+for lib in "$JNI_LIBS_DIR"/*/liblokeachess_core.so; do
+  echo "  ${lib#"$ROOT_DIR"/}: $(wc -c < "$lib") bytes"
+done
 
 echo "Rust Android build and UniFFI Kotlin binding generation complete."

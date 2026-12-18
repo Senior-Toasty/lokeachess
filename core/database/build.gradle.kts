@@ -41,6 +41,9 @@ ksp {
 dependencies {
     api(project(":core:chess"))
 
+    // Decompresses the xz-compressed catalog assets; public domain, no transitive deps.
+    implementation(libs.xz)
+
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)

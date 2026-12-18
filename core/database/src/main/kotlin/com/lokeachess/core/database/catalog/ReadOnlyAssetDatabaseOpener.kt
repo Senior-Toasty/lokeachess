@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.tukaani.xz.XZInputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileNotFoundException
@@ -16,8 +17,11 @@ import java.io.InputStream
 /**
  * Opens a pre-packaged or file-backed SQLite database strictly in read-only mode off the main thread.
  * When reading from APK assets, copies once atomically to [Context.getNoBackupFilesDir]. The
- * databases are deflated inside the APK, so the extracted copy is keyed by the install stamp
- * instead of the asset size: an app update extracts the new file and drops the old one.
+ * catalogs ship xz-compressed (`data/puzzles.db.xz`), which stores 13.6 MB of SQLite in 3.0 MB,
+ * so the copy is also a decompression: it runs once per install, is keyed by the install stamp,
+ * and is verified by the XZ stream's own checksum before the file is renamed into place. An
+ * uncompressed asset with the plain name is still accepted, which keeps the opener usable for
+ * small fixtures.
  */
 internal class ReadOnlyAssetDatabaseOpener(
     private val context: Context? = null,
@@ -108,12 +112,7 @@ internal class ReadOnlyAssetDatabaseOpener(
 
         val tempFile = File(catalogDir, "$fileName.tmp.${System.nanoTime()}")
         try {
-            (openAsset?.invoke(path) ?: ctx.assets.open(path)).use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
-                    output.flush()
-                }
-            }
+            extractAsset(ctx, path, tempFile)
             if (tempFile.length() <= 0L) {
                 throw IllegalStateException("Asset $path extracted to an empty file")
             }
@@ -130,6 +129,36 @@ internal class ReadOnlyAssetDatabaseOpener(
         return destination
     }
 
+    /**
+     * Copies the asset to [target], decompressing it when the catalog ships as `$path.xz`.
+     * The XZ stream carries a checksum over the whole payload, so a truncated or corrupted
+     * asset fails here instead of producing a database that opens and returns wrong answers.
+     */
+    private fun extractAsset(ctx: Context, path: String, target: File) {
+        val compressedPath = "$path$COMPRESSED_ASSET_SUFFIX"
+        val compressed = openAssetOrNull(ctx, compressedPath)
+        target.outputStream().use { output ->
+            if (compressed != null) {
+                compressed.use { input ->
+                    XZInputStream(input, XZ_MEMORY_LIMIT_KIB).use { xz ->
+                        xz.copyTo(output, bufferSize = 64 * 1024)
+                    }
+                }
+            } else {
+                (openAsset?.invoke(path) ?: ctx.assets.open(path)).use { input ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+            output.flush()
+        }
+    }
+
+    private fun openAssetOrNull(ctx: Context, path: String): InputStream? = try {
+        openAsset?.invoke(path) ?: ctx.assets.open(path)
+    } catch (_: FileNotFoundException) {
+        null
+    }
+
     private fun resolveInstallStamp(ctx: Context): String {
         installStamp?.let { return it() }
         val apk = runCatching { File(ctx.applicationInfo.sourceDir) }.getOrNull()
@@ -144,6 +173,11 @@ internal class ReadOnlyAssetDatabaseOpener(
     }
 
     companion object {
+        private const val COMPRESSED_ASSET_SUFFIX = ".xz"
+        // The shipped catalogs use a 4 MiB dictionary; the cap only guards against an asset
+        // that asks for an unreasonable allocation.
+        private const val XZ_MEMORY_LIMIT_KIB = 64 * 1024
+
         fun escapeLikePattern(raw: String): String = buildString(raw.length) {
             for (ch in raw) {
                 when (ch) {

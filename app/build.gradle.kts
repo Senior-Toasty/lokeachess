@@ -106,6 +106,11 @@ android {
         }
     }
 
+    androidResources {
+        // The catalogs are already xz-compressed; deflating them again saves nothing.
+        noCompress += "xz"
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
