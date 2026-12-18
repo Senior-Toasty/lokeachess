@@ -36,6 +36,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,12 +84,12 @@ class GamePremoveTest {
         runCurrent()
         viewModel.onSquareClick("e4")
         runCurrent()
-        assertEquals(Premove("e2", "e4"), viewModel.state.value.premove)
+        assertEquals(listOf(Premove("e2", "e4")), viewModel.state.value.premoves.moves)
 
         viewModel.undo()
         runCurrent()
 
-        assertNull(viewModel.state.value.premove)
+        assertTrue(viewModel.state.value.premoves.isEmpty)
     }
 
     @Test
@@ -118,7 +119,7 @@ class GamePremoveTest {
         viewModel.onSquareClick("d4")
         runCurrent()
 
-        assertEquals(Premove("d2", "d4"), viewModel.state.value.premove)
+        assertEquals(listOf(Premove("d2", "d4")), viewModel.state.value.premoves.moves)
     }
 
     @Test
@@ -161,7 +162,7 @@ class GamePremoveTest {
         runCurrent()
 
         assertEquals(listOf("e2e4"), engine.submittedMoves)
-        assertNull(viewModel.state.value.premove)
+        assertTrue(viewModel.state.value.premoves.isEmpty)
     }
 
     @Test
@@ -190,7 +191,7 @@ class GamePremoveTest {
         runCurrent()
 
         assertEquals(emptyList<String>(), engine.submittedMoves)
-        assertNull(viewModel.state.value.premove)
+        assertTrue(viewModel.state.value.premoves.isEmpty)
         assertNull(viewModel.state.value.errorMessage)
     }
 

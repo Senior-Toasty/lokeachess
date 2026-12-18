@@ -20,6 +20,62 @@ data class PremoveTarget(
     val promotes: Boolean,
 )
 
+/** How many premoves the player may queue. */
+enum class PremoveMode {
+    OFF,
+    ONE,
+    MULTIPLE,
+}
+
+/**
+ * The premoves queued while the opponent is thinking, in the order they were made. Square names
+ * are the board's own, so the queue survives a board flip.
+ */
+data class PremoveQueue(val moves: List<Premove> = emptyList()) {
+
+    val isEmpty: Boolean get() = moves.isEmpty()
+
+    val size: Int get() = moves.size
+
+    /** Squares a queued premove starts from. */
+    val origins: Set<String> get() = moves.mapTo(mutableSetOf()) { it.fromSquare }
+
+    /** Destination square to its one-based place in the queue. */
+    val destinations: Map<String, Int>
+        get() = moves.withIndex().associate { (index, premove) -> premove.toSquare to index + 1 }
+
+    /**
+     * Adds [premove] when [mode] allows it. In [PremoveMode.ONE] a new premove replaces the queued
+     * one, and the same piece cannot be premoved twice in a row, because the second premove would
+     * start from a square the piece is about to leave.
+     */
+    fun enqueue(premove: Premove, mode: PremoveMode): PremoveQueue = when {
+        mode == PremoveMode.OFF -> this
+        moves.lastOrNull()?.fromSquare == premove.fromSquare && mode == PremoveMode.MULTIPLE -> this
+        mode == PremoveMode.ONE -> copy(moves = listOf(premove))
+        moves.size >= MAX_QUEUED -> this
+        else -> copy(moves = moves + premove)
+    }
+
+    fun dropFirst(): PremoveQueue = copy(moves = moves.drop(1))
+
+    companion object {
+        const val MAX_QUEUED = 10
+    }
+}
+
+/** What to do with the queue once the opponent has moved. */
+sealed interface PremoveResolution {
+    /** The first queued premove can be played now; the rest stays queued. */
+    data class Play(val premove: Premove, val remaining: PremoveQueue) : PremoveResolution
+
+    /** The first queued premove cannot be played, so the whole plan is dropped. */
+    data object DropAll : PremoveResolution
+
+    /** Nothing is queued. */
+    data object Idle : PremoveResolution
+}
+
 object PremoveRules {
     fun matches(move: LegalMoveModel, premove: Premove): Boolean =
         move.fromSquare == premove.fromSquare &&
@@ -36,13 +92,28 @@ object PremoveRules {
     fun promotionChoices(target: PremoveTarget?): List<ChessPieceRole> =
         if (target?.promotes == true) PROMOTION_CHOICES else emptyList()
 
+    /**
+     * Premoves are played one at a time: only the head of the queue is tried, because the squares
+     * of the premoves behind it were chosen against a position that does not exist yet. When the
+     * head cannot be played the whole queue is dropped, since the plan it was built for is gone.
+     */
+    fun resolve(queue: PremoveQueue, position: ChessPositionSnapshot): PremoveResolution {
+        val head = queue.moves.firstOrNull() ?: return PremoveResolution.Idle
+        return if (isPlayable(head, position)) {
+            PremoveResolution.Play(head, queue.dropFirst())
+        } else {
+            PremoveResolution.DropAll
+        }
+    }
+
+    /** True when [square] belongs to the queued premoves, so tapping it cancels them. */
+    fun isCancelTap(queue: PremoveQueue, square: String): Boolean =
+        queue.moves.any { it.fromSquare == square || it.toSquare == square }
+
     private val PROMOTION_CHOICES = listOf(
         ChessPieceRole.QUEEN,
         ChessPieceRole.ROOK,
         ChessPieceRole.BISHOP,
         ChessPieceRole.KNIGHT,
     )
-
-    fun isCancelTap(premove: Premove?, square: String): Boolean =
-        premove != null && (square == premove.fromSquare || square == premove.toSquare)
 }

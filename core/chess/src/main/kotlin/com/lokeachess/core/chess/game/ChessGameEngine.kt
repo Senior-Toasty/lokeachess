@@ -67,6 +67,13 @@ interface ChessGameEngine {
 
     suspend fun submitDuckMove(toSquare: String): Result<ChessGameState>
 
+    /**
+     * Charges the flat premove cost to [side]. Implementations without a clock report the current
+     * snapshot unchanged.
+     */
+    suspend fun chargePremoveCost(side: ChessSide): Result<ClockSnapshot> =
+        Result.success(clockFlow.value)
+
     fun legalMovesFrom(square: String): List<LegalMoveModel>
 
     fun legalDuckMoves(): List<LegalMoveModel>
@@ -597,6 +604,10 @@ class LocalChessGameEngine(
             movesUci = state.activeMoves.map { it.uci },
             resultOverride = resultTag,
         )
+    }
+
+    override suspend fun chargePremoveCost(side: ChessSide): Result<ClockSnapshot> = mutex.withLock {
+        Result.success(clockController.chargePremoveCost(side))
     }
 
     override suspend fun pauseClock(): Result<ChessGameState> = mutex.withLock {

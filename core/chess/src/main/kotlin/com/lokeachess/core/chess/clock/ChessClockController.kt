@@ -220,6 +220,30 @@ class ChessClockController(
         }
     }
 
+    /**
+     * Charges the flat premove cost to [side]. A premove is played instantly by the engine, so
+     * the side that premoved pays a small fixed amount instead of the time it would have taken to
+     * think. The charge leaves a millisecond behind, so a premove alone never ends the game: a
+     * side that is out of time loses when its clock actually runs out, which the ticker settles.
+     */
+    fun chargePremoveCost(side: ChessSide, costMs: Long = PREMOVE_COST_MS): ClockSnapshot {
+        val now = timeSource.elapsedRealtimeMs()
+        return synchronized(lock) {
+            if (config.isUntimed) {
+                return@synchronized emitLocked(now)
+            }
+            settleElapsedLocked(now)
+            if (timedOutSide != null) {
+                return@synchronized emitLocked(now)
+            }
+            when (side) {
+                ChessSide.WHITE -> whiteRemainingMs = (whiteRemainingMs - costMs).coerceAtLeast(1L)
+                ChessSide.BLACK -> blackRemainingMs = (blackRemainingMs - costMs).coerceAtLeast(1L)
+            }
+            emitLocked(now)
+        }
+    }
+
     private fun settleElapsedLocked(nowMonotonicMs: Long) {
         if (!isRunning || config.isUntimed || timedOutSide != null) {
             return
@@ -287,5 +311,10 @@ class ChessClockController(
         val snap = computeSnapshotLocked(nowMonotonicMs)
         _clockFlow.value = snap
         return snap
+    }
+
+    companion object {
+        /** Cost of one premove, as chess.com charges it. */
+        const val PREMOVE_COST_MS = 100L
     }
 }

@@ -46,6 +46,50 @@ class ChessClockControllerTest {
     }
 
     @Test
+    fun premoveCostIsFlatAndChargedToThePremovingSide() {
+        val timeSource = FakeMonotonicTimeSource(1_000L)
+        val clock = ChessClockController(
+            timeSource = timeSource,
+            initialConfig = ChessClockConfig(baseTimeMs = 180_000L, incrementMs = 0L),
+        )
+        clock.startOrResume(ChessSide.WHITE)
+
+        val charged = clock.chargePremoveCost(ChessSide.WHITE)
+
+        assertEquals(180_000L - ChessClockController.PREMOVE_COST_MS, charged.whiteRemainingMs)
+        assertEquals(180_000L, charged.blackRemainingMs)
+    }
+
+    @Test
+    fun premoveCostNeverFlagsThePremovingSide() {
+        val timeSource = FakeMonotonicTimeSource(1_000L)
+        val clock = ChessClockController(
+            timeSource = timeSource,
+            initialConfig = ChessClockConfig(baseTimeMs = 50L, incrementMs = 0L),
+        )
+        clock.startOrResume(ChessSide.WHITE)
+
+        val charged = clock.chargePremoveCost(ChessSide.WHITE)
+
+        assertEquals(1L, charged.whiteRemainingMs)
+        assertNull(charged.timedOutSide)
+    }
+
+    @Test
+    fun premoveCostIsIgnoredWhenTheClockIsUntimed() {
+        val timeSource = FakeMonotonicTimeSource(1_000L)
+        val clock = ChessClockController(
+            timeSource = timeSource,
+            initialConfig = ChessClockConfig.UNTIMED,
+        )
+
+        val charged = clock.chargePremoveCost(ChessSide.WHITE)
+
+        assertEquals(0L, charged.whiteRemainingMs)
+        assertFalse(charged.isRunning)
+    }
+
+    @Test
     fun pauseResumeAndBackgroundLifecyclePreserveExactRemainingTime() {
         val timeSource = FakeMonotonicTimeSource(5_000L)
         val clock = ChessClockController(

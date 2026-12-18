@@ -74,6 +74,7 @@ import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.chess.clock.ClockSnapshot
 import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
+import com.lokeachess.core.chess.game.PremoveQueue
 import com.lokeachess.core.rust.ChessDrawReason
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
@@ -340,9 +341,9 @@ fun GameScreen(
                             )
                         }
                     }
-                    state.premove?.let { premove ->
+                    if (!state.premoves.isEmpty) {
                         Text(
-                            text = "Premove queued: ${premove.fromSquare}${premove.toSquare}",
+                            text = premoveSummary(state.premoves),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1081,4 +1082,10 @@ private fun drawReasonLabel(reason: ChessDrawReason?): String = when (reason) {
     ChessDrawReason.AGREEMENT -> "Draw agreed by both players."
     ChessDrawReason.VARIANT_DRAW -> "The variant's draw condition was reached."
     null -> "The game ended in a draw."
+}
+
+/** One premove reads "e2e4", a queue reads "e2e4, g1f3". */
+private fun premoveSummary(queue: PremoveQueue): String {
+    val moves = queue.moves.joinToString(", ") { "${it.fromSquare}${it.toSquare}" }
+    return if (queue.size == 1) "Premove queued: $moves" else "Premoves queued: $moves"
 }

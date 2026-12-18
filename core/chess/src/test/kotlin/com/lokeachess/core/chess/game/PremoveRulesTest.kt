@@ -55,10 +55,11 @@ class PremoveRulesTest {
     fun tappingTheQueuedPremoveCancelsIt() {
         val premove = Premove("e2", "e4")
 
-        assertTrue(PremoveRules.isCancelTap(premove, "e2"))
-        assertTrue(PremoveRules.isCancelTap(premove, "e4"))
-        assertFalse(PremoveRules.isCancelTap(premove, "d4"))
-        assertFalse(PremoveRules.isCancelTap(null, "e2"))
+        val queue = PremoveQueue(listOf(premove))
+        assertTrue(PremoveRules.isCancelTap(queue, "e2"))
+        assertTrue(PremoveRules.isCancelTap(queue, "e4"))
+        assertFalse(PremoveRules.isCancelTap(queue, "d4"))
+        assertFalse(PremoveRules.isCancelTap(PremoveQueue(), "e2"))
     }
 
     @Test
