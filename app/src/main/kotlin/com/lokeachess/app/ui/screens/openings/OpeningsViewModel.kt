@@ -165,30 +165,32 @@ class OpeningsViewModel(
         lineUci: List<String>,
         position: ChessPositionSnapshot,
     ): List<OpeningContinuation> {
-        val candidates = if (lineUci.isEmpty()) {
-            listOf("e2e4", "d2d4", "g1f3", "c2c4")
+        val candidates: List<Pair<String, OpeningEntry>> = if (lineUci.isEmpty()) {
+            FIRST_MOVES.mapNotNull { next ->
+                catalog.findByUciPrefix(listOf(next), limit = 1)
+                    .getOrNull()
+                    ?.firstOrNull()
+                    ?.let { next to it }
+            }
         } else {
+            // One query covers every continuation: each candidate's opening is the entry
+            // whose move list is exactly one ply longer than the current line.
             catalog.findByUciPrefix(lineUci, limit = 200)
                 .getOrDefault(emptyList())
-                .mapNotNull { it.uciMoves.getOrNull(lineUci.size) }
-                .distinct()
+                .filter { it.uciMoves.size == lineUci.size + 1 }
+                .groupBy { it.uciMoves.last() }
+                .map { (move, entries) -> move to entries.first() }
         }
-        val seen = mutableSetOf<String>()
         val results = mutableListOf<OpeningContinuation>()
-        for (next in candidates) {
-            if (!seen.add(next)) continue
-            val entries = catalog.findByUciPrefix(lineUci + next, limit = 1)
-                .getOrNull()
-                .orEmpty()
-            val opening = entries.firstOrNull() ?: continue
-            val replay = chessCore.replayGameLine(initialFen = null, movesUci = lineUci + next)
-                .getOrNull() ?: continue
-            val san = replay.appliedMoves.lastOrNull()?.san ?: continue
-            val whiteToMove = position.turn == ChessSide.WHITE
+        val whiteToMove = position.turn == ChessSide.WHITE
+        for ((next, opening) in candidates) {
+            // Only the last ply is unknown, so apply it to the position on screen instead of
+            // replaying the whole line through the Rust core.
+            val applied = chessCore.applyUciMove(position.fen, next).getOrNull() ?: continue
             results += OpeningContinuation(
                 uci = next,
-                san = san,
-                label = formatSanLine(listOf(san), position.fullmoveNumber, whiteToMove),
+                san = applied.san,
+                label = formatSanLine(listOf(applied.san), position.fullmoveNumber, whiteToMove),
                 openingName = opening.name,
                 eco = opening.eco,
             )
@@ -204,5 +206,6 @@ class OpeningsViewModel(
 
     private companion object {
         const val TAG = "OpeningsViewModel"
+        val FIRST_MOVES = listOf("e2e4", "d2d4", "g1f3", "c2c4")
     }
 }

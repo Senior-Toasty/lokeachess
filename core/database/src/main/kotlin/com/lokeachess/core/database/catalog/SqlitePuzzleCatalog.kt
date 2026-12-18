@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.io.Closeable
 import java.io.File
+import kotlin.random.Random
 
 /**
  * Read-only accessor for `assets/data/puzzles.db` executed on [Dispatchers.IO].
@@ -130,9 +131,17 @@ class SqlitePuzzleCatalog private constructor(
             theme = theme,
             args = args,
         )
-        val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable} p$whereSql " +
-            "ORDER BY RANDOM() LIMIT 1"
-        db.rawQuery(sql, args.toTypedArray()).use { cursor ->
+        // `ORDER BY RANDOM()` sorts every matching row (50k rows on an unfiltered request).
+        // Counting and then reading one row at a random offset keeps the same uniform pick
+        // while letting the rating/theme indexes drive both statements.
+        val countSql = "SELECT COUNT(*) FROM ${schema.quotedTable} p$whereSql"
+        val total = db.rawQuery(countSql, args.toTypedArray()).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+        }
+        if (total <= 0L) return@withReadableDatabase null
+        val offset = Random.nextLong(total)
+        val sql = "SELECT ${selectColumns(schema)} FROM ${schema.quotedTable} p$whereSql LIMIT 1 OFFSET ?"
+        db.rawQuery(sql, (args + offset.toString()).toTypedArray()).use { cursor ->
             readEntries(cursor, schema).firstOrNull()
         }
     }
