@@ -32,6 +32,13 @@ android {
         targetSdk = 35
         versionCode = releaseVersionCode ?: 1
         versionName = releaseVersionName ?: "0.1.0"
+
+        // The Rust core and both Stockfish builds only exist for these ABIs, and every device
+        // that can run the app (minSdk 24) is 32-bit ARM or newer. Dropping the dead ABIs also
+        // removes the mips/armeabi/x86 copies of JNA's libjnidispatch.so that nothing can load.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     signingConfigs {
