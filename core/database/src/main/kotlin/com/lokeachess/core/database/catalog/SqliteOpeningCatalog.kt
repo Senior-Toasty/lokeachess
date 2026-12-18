@@ -10,7 +10,8 @@ import java.io.Closeable
 import java.io.File
 
 /**
- * Read-only accessor for `assets/data/chess_openings.db` using its existing schema:
+ * Read-only accessor for `assets/data/chess_openings.db`, shipped as `chess_openings.db.xz`,
+ * using its existing schema:
  * `openings(eco TEXT, name TEXT, pgn TEXT, uci TEXT, epd TEXT)`.
  */
 class SqliteOpeningCatalog private constructor(

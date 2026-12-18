@@ -12,7 +12,8 @@ import java.io.File
 import kotlin.random.Random
 
 /**
- * Read-only accessor for `assets/data/puzzles.db` executed on [Dispatchers.IO].
+ * Read-only accessor for `assets/data/puzzles.db`, shipped as `puzzles.db.xz` and executed on
+ * [Dispatchers.IO].
  * Inspects the existing SQLite schema via `sqlite_master` and `PRAGMA table_info`
  * without altering tables or requiring migrations, and fails cleanly when absent.
  */
