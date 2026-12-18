@@ -1,5 +1,6 @@
 package com.lokeachess.core.designsystem.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,15 +68,22 @@ fun LokeTonalButton(
     leadingIcon: ImageVector? = null,
     compact: Boolean = false,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val emphasized = LokeControlDefaults.isEmphasized(interactionSource)
+    val container = LokeControlDefaults.controlFill(
+        resting = MaterialTheme.colorScheme.surfaceContainerLow,
+        emphasized = emphasized,
+    )
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
         border = LokeControlDefaults.border(),
+        interactionSource = interactionSource,
         contentPadding = if (compact) PaddingValues(horizontal = 8.dp) else ButtonDefaults.ContentPadding,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = container,
             contentColor = MaterialTheme.colorScheme.onSurface,
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -112,14 +121,17 @@ fun LokeIconButton(
     size: Int = 56,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val emphasized = LokeControlDefaults.isEmphasized(interactionSource)
     Surface(
         onClick = onClick,
         modifier = modifier.size(size.coerceAtLeast(56).dp),
         enabled = enabled,
         shape = CircleShape,
-        color = containerColor,
+        color = LokeControlDefaults.controlFill(resting = containerColor, emphasized = emphasized),
         contentColor = contentColor,
         border = LokeControlDefaults.border(),
+        interactionSource = interactionSource,
     ) {
         Row(
             modifier = Modifier.padding(2.dp),
@@ -145,14 +157,17 @@ fun LokeActionPill(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val emphasized = LokeControlDefaults.isEmphasized(interactionSource)
     Surface(
         onClick = onClick,
         modifier = modifier.heightIn(min = LokeTouchTargets.MinHeight),
         enabled = enabled,
         shape = PillShape,
-        color = containerColor,
+        color = LokeControlDefaults.controlFill(resting = containerColor, emphasized = emphasized),
         contentColor = contentColor,
         border = LokeControlDefaults.border(),
+        interactionSource = interactionSource,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),

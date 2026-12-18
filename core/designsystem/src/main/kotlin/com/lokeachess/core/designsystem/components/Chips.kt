@@ -1,5 +1,6 @@
 package com.lokeachess.core.designsystem.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -11,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,11 +35,13 @@ fun LokePillChip(
     mono: Boolean = false,
     icon: ImageVector? = null,
 ) {
-    val container = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val emphasized = LokeControlDefaults.isEmphasized(interactionSource)
+    val container = LokeControlDefaults.controlFill(
+        resting = MaterialTheme.colorScheme.surfaceContainerLowest,
+        selected = selected,
+        emphasized = emphasized,
+    )
     val content = if (selected) {
         MaterialTheme.colorScheme.onPrimary
     } else {
@@ -52,6 +56,7 @@ fun LokePillChip(
         color = container,
         contentColor = content,
         border = LokeControlDefaults.border(selected),
+        interactionSource = interactionSource,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
