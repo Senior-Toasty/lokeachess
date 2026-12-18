@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,6 +38,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.lokeachess.app.AppContainer
+import com.lokeachess.app.audio.ChessSoundPlayer
 import com.lokeachess.app.ui.screens.analysis.AnalysisScreen
 import com.lokeachess.app.ui.screens.analysis.AnalysisViewModel
 import com.lokeachess.app.ui.screens.clock.ClockScreen
@@ -244,6 +246,7 @@ fun LokeachessNavHost(
                     onHighlightLegalMoves = vm::setHighlightLegalMoves,
                     onPremoveMode = vm::setPremoveMode,
                     onMoveSounds = vm::setMoveSounds,
+                    onSoundVolume = vm::setSoundVolume,
                     onSetOrientation = vm::setBoardOrientationMode,
                     onSymmetricPieces = vm::setSymmetricPieceOrientation,
                     onReset = vm::reset,
@@ -263,12 +266,14 @@ fun LokeachessNavHost(
             }
 
             composable<LokeachessDestination.Game> {
+                val context = LocalContext.current
                 val vm: GameViewModel = viewModel(
                     factory = viewModelFactory {
                         GameViewModel(
                             engine = appContainer.chessGameEngine,
                             sessionRepository = appContainer.playSessionRepository,
                             preferences = appContainer.themePreferences,
+                            soundPlayer = ChessSoundPlayer(context),
                         )
                     },
                 )
@@ -303,11 +308,13 @@ fun LokeachessNavHost(
             }
 
             composable<LokeachessDestination.ChessClock> {
+                val context = LocalContext.current
                 val vm: ClockViewModel = viewModel(
                     factory = viewModelFactory {
                         ClockViewModel(
                             preferences = appContainer.themePreferences,
                             timeControlPreferences = appContainer.timeControlPreferences,
+                            soundPlayer = ChessSoundPlayer(context),
                         )
                     },
                 )

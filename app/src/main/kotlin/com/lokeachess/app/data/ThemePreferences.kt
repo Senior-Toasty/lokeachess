@@ -1,6 +1,7 @@
 package com.lokeachess.app.data
 
 import android.content.Context
+import com.lokeachess.app.audio.ChessSoundPlayer
 import com.lokeachess.core.chess.game.PremoveMode
 import com.lokeachess.core.designsystem.theme.LokeTheme
 import com.lokeachess.core.designsystem.theme.LokeachessColors
@@ -27,6 +28,7 @@ data class AppPreferences(
     val highlightLegalMoves: Boolean = true,
     val premoveMode: PremoveMode = PremoveMode.ONE,
     val moveSounds: Boolean = true,
+    val soundVolume: Float = ChessSoundPlayer.DEFAULT_VOLUME,
 ) {
     val boardPaletteId: String get() = themeId
 
@@ -65,6 +67,8 @@ class ThemePreferencesRepository(context: Context) {
 
     fun setMoveSounds(enabled: Boolean) = update { it.copy(moveSounds = enabled) }
 
+    fun setSoundVolume(volume: Float) = update { it.copy(soundVolume = volume.coerceIn(0f, 1f)) }
+
     fun reset() {
         prefs.edit().clear().apply()
         _state.value = AppPreferences()
@@ -79,6 +83,7 @@ class ThemePreferencesRepository(context: Context) {
             .putBoolean(KEY_PREMOVES, next.premoves)
             .putString(KEY_PREMOVE_MODE, next.premoveMode.name)
             .putBoolean(KEY_SOUNDS, next.moveSounds)
+            .putFloat(KEY_SOUND_VOLUME, next.soundVolume)
             .apply()
         _state.value = next
     }
@@ -94,6 +99,8 @@ class ThemePreferencesRepository(context: Context) {
         highlightLegalMoves = prefs.getBoolean(KEY_LEGAL_MOVES, true),
         premoveMode = readPremoveMode(prefs),
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),
+        soundVolume = prefs.getFloat(KEY_SOUND_VOLUME, ChessSoundPlayer.DEFAULT_VOLUME)
+            .coerceIn(0f, 1f),
     )
 
     private fun readPremoveMode(prefs: android.content.SharedPreferences): PremoveMode {
@@ -115,6 +122,7 @@ class ThemePreferencesRepository(context: Context) {
         const val KEY_PREMOVES = "premoves"
         const val KEY_PREMOVE_MODE = "premove_mode"
         const val KEY_SOUNDS = "move_sounds"
+        const val KEY_SOUND_VOLUME = "sound_volume"
     }
 }
 

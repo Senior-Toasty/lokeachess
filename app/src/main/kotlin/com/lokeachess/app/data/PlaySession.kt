@@ -1,8 +1,6 @@
 package com.lokeachess.app.data
 
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
@@ -294,26 +292,4 @@ object DailyPuzzle {
     fun dayOfYearNow(): Int = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
 
     fun offsetForDayOfYear(dayOfYear: Int): Int = (dayOfYear - 1).coerceAtLeast(0)
-}
-
-/**
- * Lightweight move feedback. Uses a short system tone so no audio assets are
- * required; the theme picker toggle controls whether it plays.
- */
-class MoveSoundPlayer {
-    private var toneGenerator: ToneGenerator? = null
-
-    fun playMove() {
-        runCatching {
-            val generator = toneGenerator ?: ToneGenerator(AudioManager.STREAM_MUSIC, 35).also {
-                toneGenerator = it
-            }
-            generator.startTone(ToneGenerator.TONE_PROP_BEEP, 40)
-        }
-    }
-
-    fun release() {
-        runCatching { toneGenerator?.release() }
-        toneGenerator = null
-    }
 }

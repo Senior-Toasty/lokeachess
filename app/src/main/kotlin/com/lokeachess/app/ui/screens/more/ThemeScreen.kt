@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeTints
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +78,7 @@ fun ThemeScreen(
     onHighlightLegalMoves: (Boolean) -> Unit,
     onPremoveMode: (PremoveMode) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
+    onSoundVolume: (Float) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
     onReset: () -> Unit,
@@ -246,6 +249,7 @@ fun ThemeScreen(
                 onHighlightLegalMoves = onHighlightLegalMoves,
                 onPremoveMode = onPremoveMode,
                 onMoveSounds = onMoveSounds,
+                onSoundVolume = onSoundVolume,
                 onSetOrientation = onSetOrientation,
                 onSymmetricPieces = onSymmetricPieces,
                 onCheckForUpdates = onCheckForUpdates,
@@ -278,6 +282,7 @@ private fun ThemeSettingsSheet(
     onHighlightLegalMoves: (Boolean) -> Unit,
     onPremoveMode: (PremoveMode) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
+    onSoundVolume: (Float) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -404,9 +409,39 @@ private fun ThemeSettingsSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 LokeToggleRow(
-                    label = "Soft move sounds",
+                    label = "Chess sounds",
                     checked = state.preferences.moveSounds,
                     onCheckedChange = onMoveSounds,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Sound volume",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (state.preferences.moveSounds) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    Text(
+                        text = "${(state.preferences.soundVolume * 100).roundToInt()}%",
+                        style = LokeType.MonoSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = state.preferences.soundVolume,
+                    onValueChange = onSoundVolume,
+                    valueRange = 0f..1f,
+                    steps = 9,
+                    enabled = state.preferences.moveSounds,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
                 )
             }
         }

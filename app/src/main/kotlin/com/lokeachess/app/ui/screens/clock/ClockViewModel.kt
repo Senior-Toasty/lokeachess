@@ -2,7 +2,8 @@ package com.lokeachess.app.ui.screens.clock
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.lokeachess.app.data.MoveSoundPlayer
+import com.lokeachess.app.audio.ChessSound
+import com.lokeachess.app.audio.ChessSoundPlayer
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.TimeControlPreferences
 import com.lokeachess.app.data.TimeControls
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 data class ClockUiState(
     val timeConfig: ChessClockConfig = ChessClockConfig.BLITZ_3_2,
@@ -34,10 +36,10 @@ data class ClockUiState(
 class ClockViewModel(
     private val preferences: ThemePreferencesRepository,
     private val timeControlPreferences: TimeControlPreferences,
+    private val soundPlayer: ChessSoundPlayer? = null,
 ) : ViewModel() {
 
     private val controller = ChessClockController(timeSource = AndroidMonotonicTimeSource())
-    private val soundPlayer = MoveSoundPlayer()
 
     private val _state = MutableStateFlow(
         ClockUiState(
@@ -57,6 +59,11 @@ class ClockViewModel(
     init {
         controller.reset(_state.value.timeConfig, startImmediately = false)
         controller.startTicker(viewModelScope, tickIntervalMs = 100L)
+        viewModelScope.launch {
+            preferences.state.collect { prefs ->
+                soundPlayer?.configure(prefs.moveSounds, prefs.soundVolume)
+            }
+        }
     }
 
     fun selectTime(config: ChessClockConfig) {
@@ -94,7 +101,7 @@ class ClockViewModel(
         if (snapshot.activeSide != side) return
         controller.switchTurnAfterValidMove(side, keepRunning = true)
         _state.update { it.copy(moveCount = it.moveCount + 1) }
-        if (_state.value.soundEnabled) soundPlayer.playMove()
+        soundPlayer?.play(ChessSound.MOVE)
     }
 
     fun toggleSound() {
@@ -105,7 +112,7 @@ class ClockViewModel(
 
     override fun onCleared() {
         controller.stopTicker()
-        soundPlayer.release()
+        soundPlayer?.release()
         super.onCleared()
     }
 }

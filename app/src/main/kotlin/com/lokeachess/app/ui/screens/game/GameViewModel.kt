@@ -2,8 +2,10 @@ package com.lokeachess.app.ui.screens.game
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lokeachess.app.audio.ChessSound
+import com.lokeachess.app.audio.ChessSoundPlayer
+import com.lokeachess.app.audio.ChessSoundRules
 import com.lokeachess.app.data.ClockDisplayKey
-import com.lokeachess.app.data.MoveSoundPlayer
 import com.lokeachess.app.data.PlayMode
 import com.lokeachess.app.data.PlaySession
 import com.lokeachess.app.data.PlaySessionRepository
@@ -124,9 +126,10 @@ class GameViewModel(
     private val engine: ChessGameEngine,
     private val sessionRepository: PlaySessionRepository,
     private val preferences: ThemePreferencesRepository,
+    private val soundPlayer: ChessSoundPlayer? = null,
 ) : ViewModel() {
 
-    private val soundPlayer = MoveSoundPlayer()
+    private var hasSeenFirstGameEmission = false
     private var computerMoveInFlight = false
     private var premoveQueryId = 0
     private var premoveQueryJob: Job? = null
@@ -158,6 +161,7 @@ class GameViewModel(
     init {
         viewModelScope.launch {
             engine.activeGame.collect { game ->
+                val previous = _state.value.game
                 _state.update { current ->
                     val gameChanged = game?.gameId != current.game?.gameId
                     val plyChanged = game?.currentPly != current.game?.currentPly
@@ -200,6 +204,10 @@ class GameViewModel(
                         },
                     )
                 }
+                ChessSoundRules
+                    .forTransition(previous, game, firstEmission = !hasSeenFirstGameEmission)
+                    ?.let { soundPlayer?.play(it) }
+                hasSeenFirstGameEmission = true
                 if (game != null &&
                     game.status == GameStatus.ONGOING &&
                     game.position.turn == _state.value.playerSide &&
@@ -218,6 +226,7 @@ class GameViewModel(
         }
         viewModelScope.launch {
             preferences.state.collect { prefs ->
+                soundPlayer?.configure(enabled = prefs.moveSounds, volume = prefs.soundVolume)
                 _state.update { current ->
                     current.copy(
                         premoveMode = prefs.premoveMode,
@@ -324,6 +333,7 @@ class GameViewModel(
                 submitDuck(square)
             } else {
                 clearSelection()
+                soundPlayer?.play(ChessSound.INVALID)
                 _state.update { it.copy(duckHint = "The duck needs an empty square.") }
             }
             return
@@ -335,6 +345,7 @@ class GameViewModel(
                 submitDrop(pocketRole, square)
             } else {
                 clearSelection()
+                soundPlayer?.play(ChessSound.INVALID)
             }
             return
         }
@@ -584,10 +595,12 @@ class GameViewModel(
     }
 
     fun onAppBackgrounded() {
+        soundPlayer?.pause()
         viewModelScope.launch { safeEngineCall { engine.onAppBackgrounded() }.onFailure(::showError) }
     }
 
     fun onAppForegrounded() {
+        soundPlayer?.resume()
         viewModelScope.launch {
             safeEngineCall { engine.onAppForegrounded() }.onFailure(::showError)
             maybePlayComputerMove()
@@ -782,7 +795,11 @@ class GameViewModel(
                 )
             }
         } else {
+            // Tapping an enemy piece that cannot be taken is an attempt; tapping empty space is
+            // just a deselect and stays silent.
+            val refusedCapture = piece != null && _state.value.selectedSquare != null
             clearSelection()
+            if (refusedCapture) soundPlayer?.play(ChessSound.INVALID)
         }
     }
 
@@ -834,7 +851,6 @@ class GameViewModel(
             }
             safeEngineCall { engine.submitDuckMove(toSquare) }
                 .onSuccess {
-                    if (preferences.state.value.moveSounds) soundPlayer.playMove()
                     maybePlayComputerMove()
                 }
                 .onFailure(::showError)
@@ -853,7 +869,6 @@ class GameViewModel(
             }
             safeEngineCall { engine.submitUciMove("${role.name.first()}@$toSquare") }
                 .onSuccess {
-                    if (preferences.state.value.moveSounds) soundPlayer.playMove()
                     maybePlayComputerMove()
                 }
                 .onFailure(::showError)
@@ -897,7 +912,6 @@ class GameViewModel(
                 safeEngineCall { engine.chargePremoveCost(_state.value.playerSide) }
             }
             safeEngineCall { engine.submitMove(from, to, promotion) }.onSuccess { updated ->
-                if (preferences.state.value.moveSounds) soundPlayer.playMove()
                 val feedback = practiceFeedback(before, updated, bestMove?.bestMoveUci)
                 _state.update { it.copy(practiceFeedback = feedback, hintMove = null) }
                 maybePlayComputerMove()
@@ -999,7 +1013,7 @@ class GameViewModel(
 
     override fun onCleared() {
         cancelPremoveQuery()
-        soundPlayer.release()
+        soundPlayer?.release()
         super.onCleared()
     }
 }

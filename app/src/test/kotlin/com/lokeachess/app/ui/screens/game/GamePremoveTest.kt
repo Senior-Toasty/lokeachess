@@ -53,12 +53,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class GamePremoveTest {
     private val dispatcher = UnconfinedTestDispatcher()
-    private lateinit var engine: PremoveEngine
+    private lateinit var engine: FakeChessGameEngine
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        engine = PremoveEngine()
+        engine = FakeChessGameEngine()
     }
 
     @After
@@ -82,7 +82,7 @@ class GamePremoveTest {
             preferences = ThemePreferencesRepository(context),
         )
 
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e2")
@@ -112,7 +112,7 @@ class GamePremoveTest {
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
         )
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e2")
@@ -142,14 +142,14 @@ class GamePremoveTest {
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
         )
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
         viewModel.onSquareClick("e4")
         runCurrent()
 
-        engine.activeGame.value = game(
+        engine.activeGame.value = fakeGame(
             turn = ChessSide.WHITE,
             legalMoves = listOf(
                 LegalMoveModel(
@@ -185,14 +185,14 @@ class GamePremoveTest {
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
         )
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
         viewModel.onSquareClick("e4")
         runCurrent()
 
-        engine.activeGame.value = game(turn = ChessSide.WHITE)
+        engine.activeGame.value = fakeGame(turn = ChessSide.WHITE)
         runCurrent()
 
         assertEquals(emptyList<String>(), engine.submittedMoves)
@@ -207,7 +207,7 @@ class GamePremoveTest {
             setPremoveMode(PremoveMode.MULTIPLE)
         }
         val viewModel = viewModel(context, preferences)
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e2")
@@ -232,7 +232,7 @@ class GamePremoveTest {
             setPremoveMode(PremoveMode.MULTIPLE)
         }
         val viewModel = viewModel(context, preferences)
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
@@ -243,13 +243,13 @@ class GamePremoveTest {
         viewModel.onSquareClick("d4")
         runCurrent()
 
-        engine.activeGame.value = game(turn = ChessSide.WHITE, legalMoves = listOf(legal("e2", "e4")))
+        engine.activeGame.value = fakeGame(turn = ChessSide.WHITE, legalMoves = listOf(legal("e2", "e4")))
         runCurrent()
 
         assertEquals(listOf("e2e4"), engine.submittedMoves)
         assertEquals(listOf(Premove("d2", "d4")), viewModel.state.value.premoves.moves)
 
-        engine.activeGame.value = game(turn = ChessSide.WHITE, legalMoves = listOf(legal("d2", "d4")))
+        engine.activeGame.value = fakeGame(turn = ChessSide.WHITE, legalMoves = listOf(legal("d2", "d4")))
         runCurrent()
 
         assertEquals(listOf("e2e4", "d2d4"), engine.submittedMoves)
@@ -260,7 +260,7 @@ class GamePremoveTest {
     fun aPromotionPremoveAsksForThePieceBeforeQueueing() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e7")
@@ -289,7 +289,7 @@ class GamePremoveTest {
     fun tappingTheQueuedPremoveCancelsIt() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
@@ -306,7 +306,7 @@ class GamePremoveTest {
     fun flippingTheBoardKeepsTheQueue() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
@@ -323,14 +323,14 @@ class GamePremoveTest {
     fun theClockPaysForEveryPlayedPremove() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
         viewModel.onSquareClick("e4")
         runCurrent()
 
-        engine.activeGame.value = game(turn = ChessSide.WHITE, legalMoves = listOf(legal("e2", "e4")))
+        engine.activeGame.value = fakeGame(turn = ChessSide.WHITE, legalMoves = listOf(legal("e2", "e4")))
         runCurrent()
 
         assertEquals(listOf(ChessSide.WHITE), engine.chargedSides)
@@ -344,7 +344,7 @@ class GamePremoveTest {
             setPremoveMode(PremoveMode.OFF)
         }
         val viewModel = viewModel(context, preferences)
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e2")
@@ -360,7 +360,7 @@ class GamePremoveTest {
     fun duckChessHasNoPremoves() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK, variant = ChessVariant.DUCK_CHESS)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK, variant = ChessVariant.DUCK_CHESS)
         runCurrent()
 
         assertFalse(viewModel.state.value.canPremove)
@@ -374,7 +374,7 @@ class GamePremoveTest {
     fun reselectingAPieceReusesTheCoresAnswer() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e2")
@@ -394,7 +394,7 @@ class GamePremoveTest {
     fun rapidOriginTapsKeepOnlyTheLastSelection() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         viewModel.onSquareClick("e2")
@@ -410,7 +410,7 @@ class GamePremoveTest {
     fun aLateAnswerForAnAbandonedSelectionIsIgnored() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
 
         engine.slowSquare = "e2"
@@ -429,7 +429,7 @@ class GamePremoveTest {
     fun aNewGameDropsQueuedPremoves() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e2")
         runCurrent()
@@ -448,14 +448,14 @@ class GamePremoveTest {
     fun aCapturePremoveIsPlayedWhenTheCaptureIsLegal() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("d2")
         runCurrent()
         viewModel.onSquareClick("d4")
         runCurrent()
 
-        engine.activeGame.value = game(
+        engine.activeGame.value = fakeGame(
             turn = ChessSide.WHITE,
             ply = 1,
             legalMoves = listOf(
@@ -481,7 +481,7 @@ class GamePremoveTest {
     fun aPromotionPremoveIsPlayedWithTheChosenRole() = runTest(dispatcher) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val viewModel = viewModel(context, ThemePreferencesRepository(context))
-        engine.activeGame.value = game(turn = ChessSide.BLACK)
+        engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
         viewModel.onSquareClick("e7")
         runCurrent()
@@ -490,7 +490,7 @@ class GamePremoveTest {
         viewModel.choosePromotion(ChessPieceRole.KNIGHT)
         runCurrent()
 
-        engine.activeGame.value = game(
+        engine.activeGame.value = fakeGame(
             turn = ChessSide.WHITE,
             ply = 1,
             legalMoves = listOf(
@@ -533,221 +533,4 @@ class GamePremoveTest {
         isCastling = false,
         isEnPassant = false,
     )
-
-    private fun game(
-        turn: ChessSide,
-        legalMoves: List<LegalMoveModel> = emptyList(),
-        variant: ChessVariant = ChessVariant.STANDARD,
-        ply: Int = 0,
-        pieces: List<BoardPieceModel> = listOf(
-            BoardPieceModel("e2", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
-            BoardPieceModel("d2", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
-            BoardPieceModel("e7", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
-        ),
-    ): ChessGameState = ChessGameState(
-        gameId = "premove-test",
-        whitePlayerName = "You",
-        blackPlayerName = "Computer",
-        initialFen = "start",
-        variant = variant,
-        difficulty = DifficultyLevel.DEFAULT,
-        position = ChessPositionSnapshot(
-            fen = "start",
-            turn = turn,
-            isCheck = false,
-            isCheckmate = false,
-            isStalemate = false,
-            isInsufficientMaterial = false,
-            canClaimThreefoldRepetition = false,
-            isFivefoldRepetition = false,
-            canClaimFiftyMoveRule = false,
-            isSeventyFiveMoveRule = false,
-            halfmoveClock = 0,
-            fullmoveNumber = 1,
-            castlingRights = "KQkq",
-            enPassantSquare = null,
-            pieces = pieces,
-            legalMoves = legalMoves,
-            outcome = ChessOutcome.Ongoing,
-        ),
-        moves = emptyList(),
-        currentPly = ply,
-        status = GameStatus.ONGOING,
-        winner = null,
-        drawReason = null,
-        clockConfig = ChessClockConfig.UNTIMED,
-        clock = ClockSnapshot(
-            config = ChessClockConfig.UNTIMED,
-            whiteRemainingMs = 0,
-            blackRemainingMs = 0,
-            activeSide = null,
-            isRunning = false,
-            timedOutSide = null,
-        ),
-        createdAtEpochMs = 0,
-        updatedAtEpochMs = 0,
-    )
-
-    private class PremoveEngine : ChessGameEngine {
-        val submittedMoves = mutableListOf<String>()
-        val submittedPromotions = mutableListOf<ChessPieceRole?>()
-        val chargedSides = mutableListOf<ChessSide>()
-        val premoveTargetQueries = mutableListOf<String>()
-        var slowSquare: String? = null
-        override val activeGame = MutableStateFlow(gameForEngine(ChessSide.WHITE))
-        override val clockFlow: StateFlow<ClockSnapshot> = MutableStateFlow(
-            ClockSnapshot(ChessClockConfig.UNTIMED, 0, 0, null, false, null),
-        )
-
-        override suspend fun createNewGame(
-            whitePlayerName: String,
-            blackPlayerName: String,
-            clockConfig: ChessClockConfig,
-            initialFen: String?,
-            startClockImmediately: Boolean,
-            variant: ChessVariant,
-            difficulty: DifficultyLevel,
-        ): Result<ChessGameState> = unused()
-
-        override suspend fun loadGame(gameId: String): Result<ChessGameState> = unused()
-        override suspend fun restoreLatestOngoingGame(): Result<ChessGameState?> =
-            Result.success(activeGame.value)
-
-        override suspend fun submitMove(
-            fromSquare: String,
-            toSquare: String,
-            promotion: ChessPieceRole?,
-        ): Result<ChessGameState> {
-            submittedMoves += "$fromSquare$toSquare"
-            submittedPromotions += promotion
-            return Result.success(gameForEngine(ChessSide.WHITE))
-        }
-
-        override suspend fun submitUciMove(uci: String): Result<ChessGameState> = unused()
-        override suspend fun submitDuckMove(toSquare: String): Result<ChessGameState> = unused()
-        override fun legalMovesFrom(square: String): List<LegalMoveModel> = emptyList()
-        override fun legalDuckMoves(): List<LegalMoveModel> = emptyList()
-        override suspend fun premoveTargets(
-            fromSquare: String,
-            assumed: List<Premove>,
-        ): Result<List<PremoveTarget>> {
-            premoveTargetQueries += fromSquare
-            if (fromSquare == slowSquare) delay(50)
-            return Result.success(
-                when (fromSquare) {
-                    "e2" -> listOf(PremoveTarget("e4", promotes = false))
-                    "d2" -> listOf(PremoveTarget("d4", promotes = false))
-                    "e7" -> listOf(PremoveTarget("e8", promotes = true))
-                    else -> emptyList()
-                },
-            )
-        }
-
-        override suspend fun chargePremoveCost(side: ChessSide): Result<ClockSnapshot> {
-            chargedSides += side
-            return Result.success(clockFlow.value)
-        }
-
-        override suspend fun undo(): Result<ChessGameState> =
-            Result.success(gameForEngine(ChessSide.WHITE))
-
-        override suspend fun redo(): Result<ChessGameState> = unused()
-        override suspend fun importPgn(
-            pgn: String,
-            clockConfig: ChessClockConfig,
-        ): Result<ChessGameState> = unused()
-
-        override suspend fun exportPgn(gameId: String?): Result<String> = unused()
-        override suspend fun pauseClock(): Result<ChessGameState> = unused()
-        override suspend fun resumeClock(): Result<ChessGameState> = unused()
-        override suspend fun onTimeoutDetected(timedOutSide: ChessSide): Result<ChessGameState> = unused()
-        override suspend fun resign(side: ChessSide): Result<ChessGameState> = unused()
-        override suspend fun offerDraw(side: ChessSide): Result<ChessGameState> = unused()
-        override suspend fun declineDraw(side: ChessSide): Result<ChessGameState> = unused()
-        override suspend fun acceptDrawAgreement(): Result<ChessGameState> = unused()
-        override suspend fun claimThreefoldRepetition(): Result<ChessGameState> = unused()
-        override suspend fun claimFiftyMoveDraw(): Result<ChessGameState> = unused()
-        override suspend fun onAppBackgrounded(): Result<ChessGameState?> = unused()
-        override suspend fun onAppForegrounded(): Result<ChessGameState?> = unused()
-        override fun startClockTicker(scope: kotlinx.coroutines.CoroutineScope, tickIntervalMs: Long) = Unit
-        override fun stopClockTicker() = Unit
-        override fun observeSavedGames(): Flow<List<com.lokeachess.core.chess.game.GameSummary>> = emptyFlow()
-        override suspend fun deleteGame(gameId: String) = Unit
-        override suspend fun getSettings(): GameSettings = GameSettings()
-        override suspend fun saveSettings(settings: GameSettings) = Unit
-        override suspend fun rematch(): Result<ChessGameState> = unused()
-        override suspend fun requestComputerMove(
-            config: com.lokeachess.core.stockfish.EngineConfiguration,
-        ): Result<com.lokeachess.core.chess.game.EngineMoveOutcome> = unused()
-
-        override suspend fun requestComputerMove(
-            difficulty: DifficultyLevel,
-        ): Result<com.lokeachess.core.chess.game.EngineMoveOutcome> = unused()
-
-        override suspend fun analyzeCurrentPosition(
-            limits: com.lokeachess.core.stockfish.EngineSearchLimits,
-            config: com.lokeachess.core.stockfish.EngineConfiguration?,
-        ): Result<com.lokeachess.core.stockfish.EngineSearchResult> = unused()
-
-        override suspend fun cancelComputerSearch(): Result<Unit> = unused()
-        override suspend fun shutdownEngine() = Unit
-
-        private fun <T> unused(): Result<T> =
-            Result.failure(CoreError.UnsupportedCapability("not used by this test"))
-    }
-
-    private companion object {
-        fun gameForEngine(turn: ChessSide): ChessGameState = ChessGameState(
-            gameId = "premove-test",
-            whitePlayerName = "You",
-            blackPlayerName = "Computer",
-            initialFen = "start",
-            variant = ChessVariant.STANDARD,
-            difficulty = DifficultyLevel.DEFAULT,
-            position = ChessPositionSnapshot(
-                fen = "start",
-                turn = turn,
-                isCheck = false,
-                isCheckmate = false,
-                isStalemate = false,
-                isInsufficientMaterial = false,
-                canClaimThreefoldRepetition = false,
-                isFivefoldRepetition = false,
-                canClaimFiftyMoveRule = false,
-                isSeventyFiveMoveRule = false,
-                halfmoveClock = 0,
-                fullmoveNumber = 1,
-                castlingRights = "KQkq",
-                enPassantSquare = null,
-                pieces = listOf(
-                    BoardPieceModel(
-                        square = "e2",
-                        piece = ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN),
-                    ),
-                    BoardPieceModel(
-                        square = "d2",
-                        piece = ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN),
-                    ),
-                ),
-                legalMoves = emptyList(),
-                outcome = ChessOutcome.Ongoing,
-            ),
-            moves = emptyList(),
-            currentPly = 0,
-            status = GameStatus.ONGOING,
-            winner = null,
-            drawReason = null,
-            clockConfig = ChessClockConfig.UNTIMED,
-            clock = ClockSnapshot(
-                config = ChessClockConfig.UNTIMED,
-                whiteRemainingMs = 0,
-                blackRemainingMs = 0,
-                activeSide = null,
-                isRunning = false,
-                timedOutSide = null,
-            ),
-            createdAtEpochMs = 0,
-            updatedAtEpochMs = 0,
-        )
-    }
 }

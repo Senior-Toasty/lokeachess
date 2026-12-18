@@ -2,6 +2,7 @@ package com.lokeachess.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.lokeachess.app.audio.ChessSoundPlayer
 import com.lokeachess.core.chess.game.PremoveMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,6 +55,33 @@ class AppPreferencesTest {
         val repository = ThemePreferencesRepository(context)
 
         assertEquals(PremoveMode.OFF, repository.state.value.premoveMode)
+    }
+
+    @Test
+    fun theSoundVolumeStartsAtTheSubtleDefault() {
+        assertEquals(
+            ChessSoundPlayer.DEFAULT_VOLUME,
+            ThemePreferencesRepository(context).state.value.soundVolume,
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun theSoundVolumeSurvivesARestart() {
+        ThemePreferencesRepository(context).setSoundVolume(0.35f)
+
+        assertEquals(0.35f, ThemePreferencesRepository(context).state.value.soundVolume, 0.0001f)
+    }
+
+    @Test
+    fun theSoundVolumeIsKeptInsideThePlayableRange() {
+        val repository = ThemePreferencesRepository(context)
+
+        repository.setSoundVolume(1.8f)
+        assertEquals(1f, repository.state.value.soundVolume, 0.0001f)
+
+        repository.setSoundVolume(-0.4f)
+        assertEquals(0f, repository.state.value.soundVolume, 0.0001f)
     }
 
     @Test
