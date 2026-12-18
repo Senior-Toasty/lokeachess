@@ -143,6 +143,24 @@ pub struct LegalMoveInfo {
     pub is_duck_move: bool,
 }
 
+/// One queued premove as the UI holds it.
+///
+/// The core replays these on a copy of the position so a chained premove is generated from the
+/// squares the player's own pieces will stand on, not from the current ones.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PremoveStep {
+    pub from_square: String,
+    pub to_square: String,
+    pub promotion: Option<PieceRole>,
+}
+
+/// A square a piece can be premoved to, and whether that premove promotes.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PremoveTarget {
+    pub square: String,
+    pub promotes: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct PocketPiece {
     pub color: ChessColor,

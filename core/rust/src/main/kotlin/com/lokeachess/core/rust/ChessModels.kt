@@ -95,6 +95,19 @@ data class LegalMoveModel(
     val isDuckMove: Boolean = false,
 )
 
+/** One queued premove, handed to the core so a chained premove starts from the assumed squares. */
+data class PremoveStepModel(
+    val fromSquare: String,
+    val toSquare: String,
+    val promotion: ChessPieceRole? = null,
+)
+
+/** A square the core offers for a premove, and whether that premove promotes. */
+data class PremoveTargetModel(
+    val square: String,
+    val promotes: Boolean,
+)
+
 enum class ChessDrawReason {
     STALEMATE,
     INSUFFICIENT_MATERIAL,

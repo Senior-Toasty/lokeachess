@@ -5,7 +5,10 @@ use shakmaty::fen::Fen;
 use shakmaty::san::{San, SanPlus};
 use shakmaty::uci::UciMove;
 use shakmaty::variant::{Variant, VariantPosition};
-use shakmaty::{CastlingMode, Chess, EnPassantMode, Move, Position, Role};
+use shakmaty::{
+    Board, CastlingMode, Chess, Color, EnPassantMode, File, Move, Piece, Position, Rank, Role,
+    Square,
+};
 
 use crate::chess::custom::{
     apply_custom_move_squares, apply_custom_uci_move, build_snapshot as build_custom_snapshot,
@@ -14,7 +17,7 @@ use crate::chess::custom::{
 use crate::chess::types::{
     parse_square_name, AppliedMoveResult, BoardPiece, ChessColor, ChessPiece, ChessVariant,
     DrawReason, GameOutcome, GameReplayResult, LegalMoveInfo, ParsedPgnGame, PgnHeader,
-    PieceRole, PocketPiece, PositionSnapshot,
+    PieceRole, PocketPiece, PositionSnapshot, PremoveStep, PremoveTarget,
 };
 use crate::error::LokeachessCoreError;
 
@@ -326,19 +329,27 @@ fn apply_resolved_move(
     Ok((next_pos, result))
 }
 
-/// Returns the moves that the side not currently to move could queue as a
-/// premove from `from_square`. The position is evaluated with the turn
-/// swapped, so promotion choices and castling come from the same shakmaty
-/// rules used for real moves. Duck Chess does not support
-/// premoves.
-pub fn premove_moves(
+/// Squares a piece can be premoved to, from its type and square only.
+///
+/// A premove is not a legal move: it is played later, against a position that has not been
+/// reached yet, so the list cannot come from `legal_moves()`. Chess.com builds the same list from
+/// geometry: every square a bishop or rook could reach on an empty board, both pawn diagonals,
+/// the two-square pawn push from the starting rank, castling destinations for a king on its home
+/// square, and nothing else. That keeps the list honest for a piece that is pinned or blocked and
+/// makes it independent of the opponent's reply.
+///
+/// `assumed` holds the premoves already queued. They are replayed on a copy of the position so a
+/// chained premove starts from where the player's own pieces will be. Squares holding one of the
+/// player's own pieces are dropped, because tapping those selects another piece.
+pub fn premove_targets(
     variant: ChessVariant,
     fen: &str,
     from_square: &str,
-) -> Result<Vec<LegalMoveInfo>, LokeachessCoreError> {
+    assumed: Vec<PremoveStep>,
+) -> Result<Vec<PremoveTarget>, LokeachessCoreError> {
     if matches!(variant, ChessVariant::DuckChess) {
         return Err(LokeachessCoreError::UnsupportedCapability {
-            capability: "premove_moves is unavailable for custom-rule variants".to_string(),
+            capability: "premove_targets is unavailable for custom-rule variants".to_string(),
         });
     }
     let pos = parse_variant_fen(variant, fen)?;
@@ -346,21 +357,168 @@ pub fn premove_moves(
         return Ok(Vec::new());
     }
     let from = parse_square_name(from_square)?;
-    let Some(piece) = pos.board().piece_at(from) else {
+    let mut board = pos.board().clone();
+    for step in &assumed {
+        apply_assumed_premove(&mut board, step)?;
+    }
+    let Some(piece) = board.piece_at(from) else {
         return Ok(Vec::new());
     };
-    if piece.color == pos.turn() {
-        return Ok(Vec::new());
-    }
-    let swapped = pos.clone().swap_turn().map_err(|err| LokeachessCoreError::InvalidFen {
-        detail: format!("Cannot generate premoves from the current position: {err}"),
-    })?;
-    Ok(swapped
-        .legal_moves()
+    Ok(premove_geometry(piece, from)
         .into_iter()
-        .filter(|mv| mv.from() == Some(from) && !matches!(mv, Move::Put { .. }))
-        .map(|mv| build_legal_move_info(&swapped, &mv))
+        .filter(|(square, _)| {
+            board
+                .piece_at(*square)
+                .map(|occupant| occupant.color != piece.color)
+                .unwrap_or(true)
+        })
+        .map(|(square, promotes)| PremoveTarget {
+            square: square.to_string(),
+            promotes,
+        })
         .collect())
+}
+
+/// Replays a queued premove on a board copy: the piece moves, captures whatever stands there,
+/// promotes if asked, and takes its rook along when a king moves two files (castling).
+fn apply_assumed_premove(
+    board: &mut Board,
+    step: &PremoveStep,
+) -> Result<(), LokeachessCoreError> {
+    let from = parse_square_name(&step.from_square)?;
+    let to = parse_square_name(&step.to_square)?;
+    let Some(piece) = board.remove_piece_at(from) else {
+        return Ok(());
+    };
+    let (from_file, from_rank) = (square_file(from), square_rank(from));
+    let (to_file, _) = (square_file(to), square_rank(to));
+    if piece.role == Role::King && (to_file - from_file).abs() == 2 {
+        let rook_from = square_at(if to_file > from_file { 7 } else { 0 }, from_rank);
+        let rook_to = square_at(if to_file > from_file { 5 } else { 3 }, from_rank);
+        if let (Some(rook_from), Some(rook_to)) = (rook_from, rook_to) {
+            if let Some(rook) = board.remove_piece_at(rook_from) {
+                board.set_piece_at(rook_to, rook);
+            }
+        }
+    }
+    let placed = match step.promotion {
+        Some(role) if piece.role == Role::Pawn => Piece {
+            color: piece.color,
+            role: role.to_shakmaty(),
+        },
+        _ => piece,
+    };
+    board.set_piece_at(to, placed);
+    Ok(())
+}
+
+const KNIGHT_STEPS: [(i8, i8); 8] = [
+    (1, 2),
+    (2, 1),
+    (2, -1),
+    (1, -2),
+    (-1, -2),
+    (-2, -1),
+    (-2, 1),
+    (-1, 2),
+];
+
+const KING_STEPS: [(i8, i8); 8] = [
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+];
+
+const BISHOP_DIRECTIONS: [(i8, i8); 4] = [(1, 1), (1, -1), (-1, -1), (-1, 1)];
+const ROOK_DIRECTIONS: [(i8, i8); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+fn premove_geometry(piece: Piece, from: Square) -> Vec<(Square, bool)> {
+    let file = square_file(from);
+    let rank = square_rank(from);
+    let white = piece.color == Color::White;
+    let forward: i8 = if white { 1 } else { -1 };
+    let last_rank: i8 = if white { 7 } else { 0 };
+    let mut targets: Vec<(Square, bool)> = Vec::new();
+    let mut push = |file: i8, rank: i8| {
+        if let Some(square) = square_at(file, rank) {
+            targets.push((square, rank == last_rank));
+        }
+    };
+    match piece.role {
+        Role::Pawn => {
+            push(file, rank + forward);
+            let start_rank = if white { 1 } else { 6 };
+            if rank == start_rank {
+                push(file, rank + 2 * forward);
+            }
+            push(file - 1, rank + forward);
+            push(file + 1, rank + forward);
+        }
+        Role::Knight => {
+            for (df, dr) in KNIGHT_STEPS {
+                push(file + df, rank + dr);
+            }
+        }
+        Role::Bishop => {
+            for (df, dr) in BISHOP_DIRECTIONS {
+                push_ray(&mut push, file, rank, df, dr);
+            }
+        }
+        Role::Rook => {
+            for (df, dr) in ROOK_DIRECTIONS {
+                push_ray(&mut push, file, rank, df, dr);
+            }
+        }
+        Role::Queen => {
+            for (df, dr) in BISHOP_DIRECTIONS.iter().chain(ROOK_DIRECTIONS.iter()) {
+                push_ray(&mut push, file, rank, *df, *dr);
+            }
+        }
+        Role::King => {
+            for (df, dr) in KING_STEPS {
+                push(file + df, rank + dr);
+            }
+            // Castling is premoved by moving the king onto the square it would land on.
+            if rank == if white { 0 } else { 7 } && file == 4 {
+                push(6, rank);
+                push(2, rank);
+            }
+        }
+    }
+    targets
+}
+
+fn push_ray(push: &mut impl FnMut(i8, i8), file: i8, rank: i8, df: i8, dr: i8) {
+    let mut current_file = file + df;
+    let mut current_rank = rank + dr;
+    while let Some(_square) = square_at(current_file, current_rank) {
+        push(current_file, current_rank);
+        current_file += df;
+        current_rank += dr;
+    }
+}
+
+fn square_file(square: Square) -> i8 {
+    i32::from(square) as i8 % 8
+}
+
+fn square_rank(square: Square) -> i8 {
+    i32::from(square) as i8 / 8
+}
+
+fn square_at(file: i8, rank: i8) -> Option<Square> {
+    if !(0..8).contains(&file) || !(0..8).contains(&rank) {
+        return None;
+    }
+    Some(Square::from_coords(
+        File::new(file as u32),
+        Rank::new(rank as u32),
+    ))
 }
 
 pub fn apply_move_squares(

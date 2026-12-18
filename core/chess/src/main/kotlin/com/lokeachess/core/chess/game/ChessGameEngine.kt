@@ -14,6 +14,7 @@ import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.rust.CoreError
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.rust.PgnHeaderModel
+import com.lokeachess.core.rust.PremoveStepModel
 import com.lokeachess.core.stockfish.DifficultyLevel
 import com.lokeachess.core.stockfish.EngineConfiguration
 import com.lokeachess.core.stockfish.EngineLifecycleState
@@ -70,7 +71,14 @@ interface ChessGameEngine {
 
     fun legalDuckMoves(): List<LegalMoveModel>
 
-    suspend fun premoveMoves(fromSquare: String): Result<List<LegalMoveModel>>
+    /**
+     * Squares [fromSquare] can be premoved to, given the premoves already queued in [assumed].
+     * The list comes from the core and is never generated in the UI.
+     */
+    suspend fun premoveTargets(
+        fromSquare: String,
+        assumed: List<Premove> = emptyList(),
+    ): Result<List<PremoveTarget>>
 
     suspend fun undo(): Result<ChessGameState>
 
@@ -316,13 +324,23 @@ class LocalChessGameEngine(
         return current.position.legalMoves.filter { it.isDuckMove }
     }
 
-    override suspend fun premoveMoves(fromSquare: String): Result<List<LegalMoveModel>> {
+    override suspend fun premoveTargets(
+        fromSquare: String,
+        assumed: List<Premove>,
+    ): Result<List<PremoveTarget>> {
         val current = _activeGame.value
             ?: return Result.failure(CoreError.InvalidInput("No active game loaded"))
         if (current.status != GameStatus.ONGOING || current.variant.isCustomRulesVariant) {
             return Result.success(emptyList())
         }
-        return rustCore.premoveMoves(current.variant, current.position.fen, fromSquare)
+        return rustCore
+            .premoveTargets(
+                variant = current.variant,
+                fen = current.position.fen,
+                fromSquare = fromSquare,
+                assumed = assumed.map { PremoveStepModel(it.fromSquare, it.toSquare, it.promotion) },
+            )
+            .map { targets -> targets.map { PremoveTarget(it.square, it.promotes) } }
     }
 
     override suspend fun undo(): Result<ChessGameState> = mutex.withLock {

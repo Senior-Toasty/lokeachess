@@ -17,6 +17,8 @@ import com.lokeachess.rust.uniffi.ParsedPgnGame as UniffiParsedPgnGame
 import com.lokeachess.rust.uniffi.PgnHeader as UniffiPgnHeader
 import com.lokeachess.rust.uniffi.PieceRole as UniffiPieceRole
 import com.lokeachess.rust.uniffi.PocketPiece as UniffiPocketPiece
+import com.lokeachess.rust.uniffi.PremoveStep as UniffiPremoveStep
+import com.lokeachess.rust.uniffi.PremoveTarget as UniffiPremoveTarget
 import com.lokeachess.rust.uniffi.PositionSnapshot as UniffiPositionSnapshot
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -82,13 +84,25 @@ class UniFFiChessCoreGateway(
         }
     }
 
-    override suspend fun premoveMoves(
+    override suspend fun premoveTargets(
         variant: ChessVariant,
         fen: String,
         fromSquare: String,
-    ): Result<List<LegalMoveModel>> = withContext(ioDispatcher) {
+        assumed: List<PremoveStepModel>,
+    ): Result<List<PremoveTargetModel>> = withContext(ioDispatcher) {
         runBridgeCall { core ->
-            core.premoveMoves(variant.toUniffi(), fen, fromSquare).map { it.toDomain() }
+            core.premoveTargets(
+                variant.toUniffi(),
+                fen,
+                fromSquare,
+                assumed.map { step ->
+                    UniffiPremoveStep(
+                        step.fromSquare,
+                        step.toSquare,
+                        step.promotion?.toUniffi(),
+                    )
+                },
+            ).map { it.toDomain() }
         }
     }
 
@@ -330,6 +344,9 @@ internal fun UniffiLegalMoveInfo.toDomain(): LegalMoveModel = LegalMoveModel(
     isDuckMove = isDuckMove,
     capturedRole = capturedRole?.toDomain(),
 )
+
+internal fun UniffiPremoveTarget.toDomain(): PremoveTargetModel =
+    PremoveTargetModel(square = square, promotes = promotes)
 
 internal fun UniffiDrawReason.toDomain(): ChessDrawReason = when (this) {
     UniffiDrawReason.STALEMATE -> ChessDrawReason.STALEMATE

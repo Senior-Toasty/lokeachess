@@ -31,11 +31,16 @@ interface ChessCoreGateway {
             Result.failure(CoreError.UnsupportedCapability("Variant inspection requires the UniFFI core"))
         }
 
-    suspend fun premoveMoves(
+    /**
+     * Squares [fromSquare] can be premoved to. [assumed] is the premove queue already built, so a
+     * chained premove is generated from where the player's own pieces will stand.
+     */
+    suspend fun premoveTargets(
         variant: ChessVariant,
         fen: String,
         fromSquare: String,
-    ): Result<List<LegalMoveModel>> =
+        assumed: List<PremoveStepModel>,
+    ): Result<List<PremoveTargetModel>> =
         Result.failure(CoreError.UnsupportedCapability("Premove targets require the UniFFI core"))
 
     suspend fun applyMove(

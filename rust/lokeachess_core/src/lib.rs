@@ -6,13 +6,13 @@ pub use capabilities::{CoreCapability, CoreMetadata};
 pub use chess::engine::{
     apply_move_squares, apply_uci_move, apply_variant_move_squares, apply_variant_uci_move,
     export_pgn_game, export_variant_pgn_game, inspect_position, inspect_variant_position,
-    parse_pgn_game, parse_variant_pgn_game, premove_moves, replay_game_line,
+    parse_pgn_game, parse_variant_pgn_game, premove_targets, replay_game_line,
     replay_variant_game_line, variant_start_fen, STANDARD_START_FEN,
 };
 pub use chess::types::{
     AppliedMoveResult, BoardPiece, ChessColor, ChessPiece, ChessVariant, DrawReason, GameOutcome,
     GameReplayResult, LegalMoveInfo, ParsedPgnGame, PgnHeader, PieceRole, PocketPiece,
-    PositionSnapshot,
+    PositionSnapshot, PremoveStep, PremoveTarget,
 };
 pub use error::LokeachessCoreError;
 
@@ -99,13 +99,14 @@ impl LokeachessCore {
         inspect_variant_position(variant, &fen)
     }
 
-    pub fn premove_moves(
+    pub fn premove_targets(
         &self,
         variant: ChessVariant,
         fen: String,
         from_square: String,
-    ) -> Result<Vec<LegalMoveInfo>, LokeachessCoreError> {
-        premove_moves(variant, &fen, &from_square)
+        assumed: Vec<PremoveStep>,
+    ) -> Result<Vec<PremoveTarget>, LokeachessCoreError> {
+        premove_targets(variant, &fen, &from_square, assumed)
     }
 
     pub fn apply_move_squares(
@@ -904,55 +905,117 @@ mod tests {
     }
 
     #[test]
-    fn premove_moves_offer_promotion_choices() {
+    fn premove_targets_mark_promotion_squares() {
         let core = LokeachessCore::new();
-        let moves = core
-            .premove_moves(
+        let targets = core
+            .premove_targets(
                 ChessVariant::Standard,
                 "k7/4P3/8/8/8/8/8/4K3 b - - 0 1".to_string(),
                 "e7".to_string(),
+                Vec::new(),
             )
             .expect("white pawn can premove a promotion");
-        let promotions = moves
-            .iter()
-            .filter(|mv| mv.to_square == "e8")
-            .filter_map(|mv| mv.promotion)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            promotions,
-            vec![
-                PieceRole::Queen,
-                PieceRole::Rook,
-                PieceRole::Bishop,
-                PieceRole::Knight
-            ]
-        );
+        let squares: Vec<&str> = targets.iter().map(|target| target.square.as_str()).collect();
+        assert_eq!(squares.len(), 3, "straight and both diagonals from e7");
+        assert!(squares.contains(&"e8"));
+        assert!(squares.contains(&"d8"));
+        assert!(squares.contains(&"f8"));
+        assert!(targets.iter().all(|target| target.promotes));
     }
 
     #[test]
-    fn premove_moves_include_castling_and_captures() {
+    fn premove_targets_follow_piece_geometry() {
         let core = LokeachessCore::new();
-        let castle = core
-            .premove_moves(
+        // Rook on a1 with its own pawn on a2: the geometry still covers the whole file, the
+        // pawn square is dropped because tapping it selects a piece.
+        let targets = core
+            .premove_targets(
+                ChessVariant::Standard,
+                "4k3/8/8/8/8/8/P7/R3K3 b - - 0 1".to_string(),
+                "a1".to_string(),
+                Vec::new(),
+            )
+            .expect("rook targets");
+        let squares: Vec<&str> = targets.iter().map(|t| t.square.as_str()).collect();
+        assert!(squares.contains(&"a2") == false, "own pawn square is dropped");
+        assert!(squares.contains(&"a8"));
+        assert!(squares.contains(&"h1"));
+        assert!(!squares.contains(&"b2"), "a rook does not move diagonally");
+
+        let bishop = core
+            .premove_targets(
+                ChessVariant::Standard,
+                "4k3/8/8/8/8/8/P7/R3K3 b - - 0 1".to_string(),
+                "c1".to_string(),
+                Vec::new(),
+            )
+            .expect("no piece, no targets");
+        assert!(bishop.is_empty());
+    }
+
+    #[test]
+    fn premove_targets_include_castling_squares() {
+        let core = LokeachessCore::new();
+        let targets = core
+            .premove_targets(
                 ChessVariant::Standard,
                 "4k3/8/8/8/8/8/8/4K2R b K - 0 1".to_string(),
                 "e1".to_string(),
+                Vec::new(),
             )
-            .expect("white king can premove castling");
-        assert!(castle.iter().any(|mv| mv.is_castling && mv.to_square == "g1"));
-
-        let capture = core
-            .premove_moves(
-                ChessVariant::Standard,
-                "4k3/8/8/4p3/8/8/8/4R1K1 b - - 0 1".to_string(),
-                "e1".to_string(),
-            )
-            .expect("white rook can premove a capture");
-        assert!(capture.iter().any(|mv| mv.to_square == "e5" && mv.is_capture));
+            .expect("king targets");
+        let squares: Vec<&str> = targets.iter().map(|t| t.square.as_str()).collect();
+        assert!(squares.contains(&"g1"), "king side castling destination");
+        assert!(squares.contains(&"c1"), "queen side castling destination");
+        assert!(squares.contains(&"e2"), "king step");
     }
 
     #[test]
-    fn premove_moves_are_available_for_every_supported_variant() {
+    fn premove_targets_use_the_position_after_the_queued_premoves() {
+        let core = LokeachessCore::new();
+        let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string();
+        let assumed = vec![PremoveStep {
+            from_square: "e2".to_string(),
+            to_square: "e4".to_string(),
+            promotion: None,
+        }];
+
+        let moved_from = core
+            .premove_targets(ChessVariant::Standard, fen.clone(), "e2".to_string(), assumed.clone())
+            .expect("the pawn left e2");
+        assert!(moved_from.is_empty(), "the pawn is no longer on e2");
+
+        let landed = core
+            .premove_targets(ChessVariant::Standard, fen, "e4".to_string(), assumed)
+            .expect("the pawn stands on e4");
+        let squares: Vec<&str> = landed.iter().map(|t| t.square.as_str()).collect();
+        assert!(squares.contains(&"e5"));
+        assert!(!squares.contains(&"e6"), "only the first step from the start rank");
+        assert!(squares.contains(&"d5") && squares.contains(&"f5"), "pawn diagonals");
+    }
+
+    #[test]
+    fn premove_targets_move_the_rook_with_a_castling_premove() {
+        let core = LokeachessCore::new();
+        let assumed = vec![PremoveStep {
+            from_square: "e1".to_string(),
+            to_square: "g1".to_string(),
+            promotion: None,
+        }];
+        let targets = core
+            .premove_targets(
+                ChessVariant::Standard,
+                "4k3/8/8/8/8/8/8/4K2R w K - 0 1".to_string(),
+                "f1".to_string(),
+                assumed,
+            )
+            .expect("the rook stands on f1 after castling");
+        let squares: Vec<&str> = targets.iter().map(|t| t.square.as_str()).collect();
+        assert!(squares.contains(&"f8"));
+    }
+
+    #[test]
+    fn premove_targets_are_available_for_every_supported_variant() {
         let core = LokeachessCore::new();
         let variants = [
             ChessVariant::Standard,
@@ -975,37 +1038,40 @@ mod tests {
                 .iter()
                 .filter(|piece| piece.piece.color != snapshot.turn)
                 .find(|piece| {
-                    core.premove_moves(variant, fen.clone(), piece.square.clone())
-                        .map(|moves| !moves.is_empty())
-                        .unwrap_or(false)
+                    core.premove_targets(
+                        variant,
+                        fen.clone(),
+                        piece.square.clone(),
+                        Vec::new(),
+                    )
+                    .map(|targets| !targets.is_empty())
+                    .unwrap_or(false)
                 });
             assert!(premover.is_some(), "no premove targets for {variant:?}");
-            let from = premover.expect("checked").square.clone();
-            let moves = core
-                .premove_moves(variant, fen, from.clone())
-                .expect("premove query");
-            assert!(
-                moves.iter().all(|mv| mv.from_square == from),
-                "targets must originate from {from} for {variant:?}"
-            );
         }
 
         let from_position = core
-            .premove_moves(
+            .premove_targets(
                 ChessVariant::FromPosition,
                 STANDARD_START_FEN.to_string(),
                 "a7".to_string(),
+                Vec::new(),
             )
             .expect("from-position premove query");
         assert!(!from_position.is_empty());
     }
 
     #[test]
-    fn premove_moves_are_rejected_for_custom_rule_variants() {
+    fn premove_targets_are_rejected_for_custom_rule_variants() {
         let core = LokeachessCore::new();
         for variant in [ChessVariant::DuckChess] {
             let error = core
-                .premove_moves(variant, STANDARD_START_FEN.to_string(), "a7".to_string())
+                .premove_targets(
+                    variant,
+                    STANDARD_START_FEN.to_string(),
+                    "a7".to_string(),
+                    Vec::new(),
+                )
                 .expect_err("custom variants must reject premove queries");
             assert!(matches!(
                 error,

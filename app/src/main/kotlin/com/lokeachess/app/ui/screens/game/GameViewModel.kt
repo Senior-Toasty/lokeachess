@@ -16,6 +16,7 @@ import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.chess.game.Premove
 import com.lokeachess.core.chess.game.PremoveRules
+import com.lokeachess.core.chess.game.PremoveTarget
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
 import com.lokeachess.core.rust.ChessVariant
@@ -38,7 +39,7 @@ data class GameUiState(
     val legalDestinations: Set<String> = emptySet(),
     val pendingPromotion: PendingPromotion? = null,
     val premove: Premove? = null,
-    val premoveMoves: List<LegalMoveModel> = emptyList(),
+    val premoveTargets: List<PremoveTarget> = emptyList(),
     val premovesEnabled: Boolean = true,
     val isComputerThinking: Boolean = false,
     val errorMessage: String? = null,
@@ -79,11 +80,11 @@ data class GameUiState(
             game?.variant != ChessVariant.DUCK_CHESS
 
     /** Squares the queued premoves start from, drawn in the light premove red. */
-    val premoveOrigins: Set<String>
+    val premoveOriginSquares: Set<String>
         get() = premove?.let { setOf(it.fromSquare) } ?: emptySet()
 
     /** Destination square to its order in the queue, drawn in the solid premove red. */
-    val premoveTargets: Map<String, Int>
+    val premoveDestinationSquares: Map<String, Int>
         get() = premove?.let { mapOf(it.toSquare to 1) } ?: emptyMap()
 
     val canTakeback: Boolean
@@ -149,10 +150,10 @@ class GameViewModel(
                             gameChanged || gameEnded || !premoveAllowed -> null
                             else -> current.premove
                         },
-                        premoveMoves = if (resetSelection || gameChanged || gameEnded) {
+                        premoveTargets = if (resetSelection || gameChanged || gameEnded) {
                             emptyList()
                         } else {
-                            current.premoveMoves
+                            current.premoveTargets
                         },
                         pendingPromotion = if (gameEnded && current.pendingPromotion?.isPremove == true) {
                             null
@@ -179,7 +180,7 @@ class GameViewModel(
                     current.copy(
                         premovesEnabled = prefs.premoves,
                         premove = if (prefs.premoves) current.premove else null,
-                        premoveMoves = if (prefs.premoves) current.premoveMoves else emptyList(),
+                        premoveTargets = if (prefs.premoves) current.premoveTargets else emptyList(),
                         selectedSquare = if (prefs.premoves) current.selectedSquare else null,
                         legalDestinations = if (prefs.premoves) current.legalDestinations else emptySet(),
                         pendingPromotion = if (prefs.premoves) {
@@ -205,8 +206,8 @@ class GameViewModel(
                         practiceFeedback = if (session.practiceMode) it.practiceFeedback else null,
                         hintMove = if (session.casual) it.hintMove else null,
                         premove = if (session.mode == PlayMode.VS_COMPUTER) it.premove else null,
-                        premoveMoves = if (session.mode == PlayMode.VS_COMPUTER) {
-                            it.premoveMoves
+                        premoveTargets = if (session.mode == PlayMode.VS_COMPUTER) {
+                            it.premoveTargets
                         } else {
                             emptyList()
                         },
@@ -586,9 +587,9 @@ class GameViewModel(
             clearSelection()
             return
         }
-        val moves = current.premoveMoves
-        if (moves.any { it.toSquare == normalized }) {
-            val promotions = BoardGeometry.promotionOptions(selected, normalized, moves)
+        val target = current.premoveTargets.firstOrNull { it.square == normalized }
+        if (target != null) {
+            val promotions = PremoveRules.promotionChoices(target)
             if (promotions.isNotEmpty()) {
                 _state.update {
                     it.copy(
@@ -621,13 +622,13 @@ class GameViewModel(
                 selectedSquare = square,
                 selectedPocketRole = null,
                 legalDestinations = emptySet(),
-                premoveMoves = emptyList(),
+                premoveTargets = emptyList(),
                 pendingPromotion = null,
             )
         }
         viewModelScope.launch {
-            safeEngineCall { engine.premoveMoves(square) }
-                .onSuccess { moves ->
+            safeEngineCall { engine.premoveTargets(square, emptyList()) }
+                .onSuccess { targets ->
                     if (requestId != premoveQueryId) return@onSuccess
                     val latest = _state.value
                     if (latest.game?.gameId != game.gameId ||
@@ -638,8 +639,8 @@ class GameViewModel(
                     }
                     _state.update {
                         it.copy(
-                            legalDestinations = PremoveRules.targets(moves),
-                            premoveMoves = moves,
+                            legalDestinations = PremoveRules.targets(targets),
+                            premoveTargets = targets,
                         )
                     }
                 }
@@ -657,7 +658,7 @@ class GameViewModel(
                 selectedSquare = null,
                 selectedPocketRole = null,
                 legalDestinations = emptySet(),
-                premoveMoves = emptyList(),
+                premoveTargets = emptyList(),
             )
         }
     }
@@ -683,7 +684,7 @@ class GameViewModel(
         _state.update {
             it.copy(
                 premove = null,
-                premoveMoves = emptyList(),
+                premoveTargets = emptyList(),
                 pendingPromotion = it.pendingPromotion?.takeUnless { promotion -> promotion.isPremove },
             )
         }
@@ -712,7 +713,7 @@ class GameViewModel(
                 selectedSquare = null,
                 selectedPocketRole = null,
                 legalDestinations = emptySet(),
-                premoveMoves = emptyList(),
+                premoveTargets = emptyList(),
                 duckHint = null,
             )
         }

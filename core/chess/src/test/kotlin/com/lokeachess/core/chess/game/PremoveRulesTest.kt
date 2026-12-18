@@ -72,15 +72,29 @@ class PremoveRulesTest {
     }
 
     @Test
-    fun promotionTargetsAreDeduplicatedForTheBoard() {
-        val moves = listOf(
-            move("e7e8q", "e7", "e8", promotion = ChessPieceRole.QUEEN),
-            move("e7e8r", "e7", "e8", promotion = ChessPieceRole.ROOK),
-            move("e7e8b", "e7", "e8", promotion = ChessPieceRole.BISHOP),
-            move("e7e8n", "e7", "e8", promotion = ChessPieceRole.KNIGHT),
+    fun targetsAreTheSquaresTheCoreOffered() {
+        val targets = listOf(
+            PremoveTarget("e8", promotes = true),
+            PremoveTarget("d8", promotes = true),
+            PremoveTarget("e6", promotes = false),
         )
 
-        assertEquals(setOf("e8"), PremoveRules.targets(moves))
+        assertEquals(setOf("e8", "d8", "e6"), PremoveRules.targets(targets))
+    }
+
+    @Test
+    fun onlyPromotingTargetsOfferPromotionChoices() {
+        assertEquals(
+            listOf(
+                ChessPieceRole.QUEEN,
+                ChessPieceRole.ROOK,
+                ChessPieceRole.BISHOP,
+                ChessPieceRole.KNIGHT,
+            ),
+            PremoveRules.promotionChoices(PremoveTarget("e8", promotes = true)),
+        )
+        assertTrue(PremoveRules.promotionChoices(PremoveTarget("e6", promotes = false)).isEmpty())
+        assertTrue(PremoveRules.promotionChoices(null).isEmpty())
     }
 
     private fun position(vararg moves: LegalMoveModel): ChessPositionSnapshot =

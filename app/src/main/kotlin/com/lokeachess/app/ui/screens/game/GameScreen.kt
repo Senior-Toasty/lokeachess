@@ -190,8 +190,8 @@ fun GameScreen(
                     } else {
                         emptySet()
                     },
-                    premoveOrigins = state.premoveOrigins,
-                    premoveTargets = state.premoveTargets,
+                    premoveOrigins = state.premoveOriginSquares,
+                    premoveTargets = state.premoveDestinationSquares,
                     lastMoveSquares = lastMoveSquares(game),
                     checkSquare = if (game.position.isCheck) {
                         com.lokeachess.app.ui.components.BoardGeometry.kingSquare(

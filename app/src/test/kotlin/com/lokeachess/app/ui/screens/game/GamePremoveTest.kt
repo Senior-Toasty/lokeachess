@@ -11,6 +11,7 @@ import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameSettings
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.chess.game.Premove
+import com.lokeachess.core.chess.game.PremoveTarget
 import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessOutcome
 import com.lokeachess.core.rust.ChessPieceModel
@@ -283,36 +284,16 @@ class GamePremoveTest {
         override suspend fun submitDuckMove(toSquare: String): Result<ChessGameState> = unused()
         override fun legalMovesFrom(square: String): List<LegalMoveModel> = emptyList()
         override fun legalDuckMoves(): List<LegalMoveModel> = emptyList()
-        override suspend fun premoveMoves(fromSquare: String): Result<List<LegalMoveModel>> =
-            Result.success(
-                when (fromSquare) {
-                    "e2" -> listOf(
-                        LegalMoveModel(
-                            uci = "e2e4",
-                            san = "e4",
-                            fromSquare = "e2",
-                            toSquare = "e4",
-                            promotion = null,
-                            isCapture = false,
-                            isCastling = false,
-                            isEnPassant = false,
-                        ),
-                    )
-                    "d2" -> listOf(
-                        LegalMoveModel(
-                            uci = "d2d4",
-                            san = "d4",
-                            fromSquare = "d2",
-                            toSquare = "d4",
-                            promotion = null,
-                            isCapture = false,
-                            isCastling = false,
-                            isEnPassant = false,
-                        ),
-                    )
-                    else -> emptyList()
-                },
-            )
+        override suspend fun premoveTargets(
+            fromSquare: String,
+            assumed: List<Premove>,
+        ): Result<List<PremoveTarget>> = Result.success(
+            when (fromSquare) {
+                "e2" -> listOf(PremoveTarget("e4", promotes = false))
+                "d2" -> listOf(PremoveTarget("d4", promotes = false))
+                else -> emptyList()
+            },
+        )
 
         override suspend fun undo(): Result<ChessGameState> =
             Result.success(gameForEngine(ChessSide.WHITE))
