@@ -20,6 +20,12 @@ object BoardGeometry {
     }
 
     fun parseSquare(square: String): Pair<Int, Int>? {
+        if (square.length == 2) {
+            // Fast path: board squares arrive already normalised as `e4`.
+            val file = square[0] - 'a'
+            val rank = square[1] - '1'
+            if (file in 0 until BOARD_SIDE && rank in 0 until BOARD_SIDE) return file to rank
+        }
         val normalized = square.trim().lowercase()
         if (normalized.length != 2) return null
         val file = normalized[0] - 'a'
@@ -46,8 +52,30 @@ object BoardGeometry {
     }
 
     fun pieceAt(pieces: List<BoardPieceModel>, square: String): ChessPieceModel? {
+        if (square.length == 2 && isNormalisedSquare(square)) {
+            return pieces.firstOrNull { it.square == square }?.piece
+        }
         val normalized = square.trim().lowercase()
         return pieces.firstOrNull { it.square == normalized }?.piece
+    }
+
+    private fun isNormalisedSquare(square: String): Boolean {
+        val file = square[0] - 'a'
+        val rank = square[1] - '1'
+        return file in 0 until BOARD_SIDE && rank in 0 until BOARD_SIDE
+    }
+
+    /**
+     * Index of the board by square. The board resolves a piece for all 64 squares on every
+     * recomposition, so a map beats scanning the piece list 64 times.
+     */
+    fun piecesBySquare(pieces: List<BoardPieceModel>): Map<String, ChessPieceModel> {
+        if (pieces.isEmpty()) return emptyMap()
+        val map = HashMap<String, ChessPieceModel>(pieces.size * 2)
+        for (entry in pieces) {
+            map[entry.square] = entry.piece
+        }
+        return map
     }
 
     fun promotionOptions(fromSquare: String, toSquare: String, legalMoves: List<LegalMoveModel>): List<ChessPieceRole> =

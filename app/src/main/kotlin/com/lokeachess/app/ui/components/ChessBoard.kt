@@ -32,11 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
@@ -120,7 +121,19 @@ fun ChessBoard(
         fadingPieces = emptyList()
     }
 
-    val hiddenSquares = translations.map { it.toSquare }.toSet() + fadingPieces.map { it.square }.toSet()
+    val hiddenSquares = remember(translations, fadingPieces) {
+        if (translations.isEmpty() && fadingPieces.isEmpty()) {
+            emptySet()
+        } else {
+            translations.mapTo(HashSet()) { it.toSquare }.apply { fadingPieces.forEach { add(it.square) } }
+        }
+    }
+    val piecesBySquare = remember(pieces) { BoardGeometry.piecesBySquare(pieces) }
+    val hintOverlayColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
+    val hintBorderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.9f)
+    val coordinateStyle = MaterialTheme.typography.labelSmall.let { base ->
+        remember(base) { base.copy(fontSize = 9.sp) }
+    }
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
@@ -137,7 +150,7 @@ fun ChessBoard(
                         val square = BoardGeometry.squareAtRenderPosition(row, column, flipped) ?: return@repeat
                         val coordinates = BoardGeometry.parseSquare(square)
                         val isLight = coordinates != null && (coordinates.first + coordinates.second) % 2 == 1
-                        val piece = BoardGeometry.pieceAt(pieces, square)
+                        val piece = piecesBySquare[square]
                         val isSelected = square == selectedSquare
                         val isDestination = square in legalDestinations
                         val premoveOrder = premoveTargets[square]
@@ -151,7 +164,7 @@ fun ChessBoard(
                         val squareColor = if (isLight) boardColors.lightSquare else boardColors.darkSquare
                         val overlayTarget = when {
                             isSelected -> boardColors.selection
-                            isHint -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f)
+                            isHint -> hintOverlayColor
                             isLastMove -> boardColors.lastMove
                             else -> Color.Transparent
                         }
@@ -262,7 +275,7 @@ fun ChessBoard(
                                     .fillMaxSize()
                                     .border(
                                         3.dp,
-                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.9f),
+                                        hintBorderColor,
                                         RoundedCornerShape(2.dp),
                                     ),
                             )
@@ -307,7 +320,7 @@ fun ChessBoard(
                         if (showCoordinates && column == 0) {
                             Text(
                                 text = "${(coordinates?.second ?: 0) + 1}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                style = coordinateStyle,
                                 color = if (isLight) boardColors.coordinateOnLight else boardColors.coordinateOnDark,
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
@@ -317,7 +330,7 @@ fun ChessBoard(
                         if (showCoordinates && row == BoardGeometry.BOARD_SIDE - 1) {
                             Text(
                                 text = "${('a' + (coordinates?.first ?: 0))}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                style = coordinateStyle,
                                 color = if (isLight) boardColors.coordinateOnLight else boardColors.coordinateOnDark,
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -343,13 +356,20 @@ fun ChessBoard(
         translations.forEach { translation ->
             val from = BoardGeometry.renderPosition(translation.fromSquare, flipped) ?: return@forEach
             val to = BoardGeometry.renderPosition(translation.toSquare, flipped) ?: return@forEach
-            val progress = animationProgress.value
-            val x = cell * (from.second + 0.5f + (to.second - from.second) * progress)
-            val y = cell * (from.first + 0.5f + (to.first - from.first) * progress)
             ChessPieceArt(
                 piece = translation.piece.piece,
+                // The animation value is read while placing, not while composing, so a
+                // sliding piece does not recompose the whole board on every frame.
                 modifier = Modifier
-                    .offset(x = x - cell / 2f, y = y - cell / 2f)
+                    .offset {
+                        val progress = animationProgress.value
+                        IntOffset(
+                            (cell * (from.second + 0.5f + (to.second - from.second) * progress) - cell / 2f)
+                                .roundToPx(),
+                            (cell * (from.first + 0.5f + (to.first - from.first) * progress) - cell / 2f)
+                                .roundToPx(),
+                        )
+                    }
                     .size(cell)
                     .padding(3.dp),
             )
@@ -365,7 +385,7 @@ fun ChessBoard(
                     )
                     .size(cell)
                     .padding(3.dp)
-                    .alpha((1f - animationProgress.value).coerceIn(0f, 1f)),
+                    .graphicsLayer { alpha = (1f - animationProgress.value).coerceIn(0f, 1f) },
             )
         }
 

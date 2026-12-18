@@ -107,6 +107,36 @@ class BoardGeometryTest {
         assertTrue(losing < 0.1f)
     }
 
+    @Test
+    fun pieceIndexMatchesLinearLookup() {
+        val pieces = listOf(
+            BoardPieceModel("e4", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)),
+            BoardPieceModel("d5", ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN)),
+            BoardPieceModel("a1", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.ROOK)),
+        )
+        val index = BoardGeometry.piecesBySquare(pieces)
+        for (row in 0 until BoardGeometry.BOARD_SIDE) {
+            for (column in 0 until BoardGeometry.BOARD_SIDE) {
+                val square = BoardGeometry.squareAtRenderPosition(row, column, flipped = false)!!
+                assertEquals(BoardGeometry.pieceAt(pieces, square), index[square])
+            }
+        }
+        assertEquals(3, index.size)
+        assertTrue(BoardGeometry.piecesBySquare(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun squareParsingNormalisesInput() {
+        assertEquals(4 to 3, BoardGeometry.parseSquare("e4"))
+        assertEquals(4 to 3, BoardGeometry.parseSquare(" E4 "))
+        assertEquals(0 to 0, BoardGeometry.parseSquare("a1"))
+        assertEquals(null, BoardGeometry.parseSquare("j9"))
+        assertEquals(null, BoardGeometry.parseSquare("e"))
+        val pieces = listOf(BoardPieceModel("e4", ChessPieceModel(ChessSide.WHITE, ChessPieceRole.PAWN)))
+        assertEquals(ChessPieceRole.PAWN, BoardGeometry.pieceAt(pieces, "E4")?.role)
+        assertEquals(ChessPieceRole.PAWN, BoardGeometry.pieceAt(pieces, " e4 ")?.role)
+    }
+
     private fun legalMove(
         from: String,
         to: String,
