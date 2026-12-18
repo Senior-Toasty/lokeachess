@@ -62,6 +62,17 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun publishedOneNineNineIsOfferedToThePreviousReleaseOnly() {
+        val decision = release("1.9.9").evaluateUpdate("1.9.8", 10_908)
+        assertTrue(decision is UpdateDecision.Available)
+        val update = (decision as UpdateDecision.Available).update
+        assertEquals("1.9.9", update.versionName)
+        assertEquals(10_909, update.versionCode)
+        assertTrue(release("1.9.9").evaluateUpdate("1.9.9", 10_909) is UpdateDecision.UpToDate)
+        assertNull(release("1.9.9").toAvailableUpdate("1.9.9", 10_909))
+    }
+
+    @Test
     fun olderVersionOffersNoUpdate() {
         assertTrue(release("1.8").evaluateUpdate("1.9", 10_900) is UpdateDecision.UpToDate)
         assertNull(release("1.8").toAvailableUpdate("1.9", 10_900))
