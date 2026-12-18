@@ -99,6 +99,7 @@ class UpdateRepositoryTest {
                 url: String,
                 destination: File,
                 onProgress: (Int) -> Unit,
+                expectedSizeBytes: Long?,
             ): Result<File> = Result.success(destination)
 
             override suspend fun readText(url: String): Result<String> = Result.success(checksum)
@@ -252,6 +253,7 @@ class UpdateRepositoryTest {
                     url: String,
                     destination: File,
                     onProgress: (Int) -> Unit,
+                expectedSizeBytes: Long?,
                 ): Result<File> = Result.success(destination)
 
                 override suspend fun readText(url: String): Result<String> = Result.success("b".repeat(64))
@@ -426,6 +428,7 @@ class UpdateRepositoryTest {
                     url: String,
                     destination: File,
                     onProgress: (Int) -> Unit,
+                expectedSizeBytes: Long?,
                 ): Result<File> = Result.success(destination)
 
                 override suspend fun readText(url: String): Result<String> {

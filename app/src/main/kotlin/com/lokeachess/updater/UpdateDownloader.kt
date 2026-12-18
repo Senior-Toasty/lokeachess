@@ -15,6 +15,7 @@ interface UpdateDownloader {
         url: String,
         destination: File,
         onProgress: (Int) -> Unit,
+        expectedSizeBytes: Long? = null,
     ): Result<File>
 
     suspend fun readText(url: String): Result<String>
@@ -33,10 +34,13 @@ class HttpUpdateDownloader(
         url: String,
         destination: File,
         onProgress: (Int) -> Unit,
+        expectedSizeBytes: Long?,
     ): Result<File> = withContext(Dispatchers.IO) {
         var lastError: Throwable? = null
+        val part = File(destination.path + ".part")
+        val meta = File(destination.path + ".part.meta")
+        discardStalePartial(part, meta, url, expectedSizeBytes)
         repeat(retries.coerceAtLeast(1)) { attempt ->
-            val part = File(destination.path + ".part")
             val result = runCatching { downloadOnce(url, part, onProgress) }
             if (result.isSuccess) {
                 destination.parentFile?.mkdirs()
@@ -46,6 +50,7 @@ class HttpUpdateDownloader(
                 if (!part.renameTo(destination)) {
                     return@withContext Result.failure(IOException("Could not finish ${destination.name}"))
                 }
+                meta.delete()
                 onProgress(100)
                 return@withContext Result.success(destination)
             }
@@ -55,6 +60,20 @@ class HttpUpdateDownloader(
             if (attempt < retries - 1) delay(retryDelayMillis * (attempt + 1))
         }
         Result.failure(lastError ?: IOException("Download failed"))
+    }
+
+    /**
+     * A `.part` file may only be resumed when it came from the same asset. Without the
+     * sidecar (or with a different one) the bytes are discarded, so a partially downloaded
+     * build of another version can never be stitched onto the current one.
+     */
+    private fun discardStalePartial(part: File, meta: File, url: String, expectedSizeBytes: Long?) {
+        val fingerprint = "$url\n${expectedSizeBytes ?: 0L}"
+        val recorded = runCatching { meta.takeIf { it.exists() }?.readText()?.trim() }.getOrNull()
+        if (recorded == null || recorded != fingerprint) {
+            part.delete()
+            runCatching { meta.writeText(fingerprint) }
+        }
     }
 
     private fun downloadOnce(url: String, part: File, onProgress: (Int) -> Unit) {

@@ -159,31 +159,33 @@ class UpdateDownloadService : Service() {
             val result = HttpUpdateDownloader().download(
                 url = request.update.apkAsset.downloadUrl,
                 destination = request.destination,
-            ) { progress ->
-                if (progress >= 100 || progress - lastNotified >= 5) {
-                    lastNotified = progress
-                    val total = request.update.apkAsset.sizeBytes
-                    UpdateDownloads.publish(
-                        DownloadSnapshot(
-                            versionName = request.update.versionName,
-                            versionCode = request.update.versionCode,
-                            progress = progress,
-                            bytes = total?.let { (it * progress / 100L).coerceAtMost(it) } ?: 0L,
-                            totalBytes = total,
-                        ),
-                    )
-                    runCatching {
-                        NotificationManagerCompat.from(this@UpdateDownloadService).notify(
-                            UpdateNotifications.ID_DOWNLOAD,
-                            UpdateNotifications.downloadNotification(
-                                this@UpdateDownloadService,
-                                request.update.versionName,
-                                progress,
+                expectedSizeBytes = request.update.apkAsset.sizeBytes,
+                onProgress = { progress ->
+                    if (progress >= 100 || progress - lastNotified >= 5) {
+                        lastNotified = progress
+                        val total = request.update.apkAsset.sizeBytes
+                        UpdateDownloads.publish(
+                            DownloadSnapshot(
+                                versionName = request.update.versionName,
+                                versionCode = request.update.versionCode,
+                                progress = progress,
+                                bytes = total?.let { (it * progress / 100L).coerceAtMost(it) } ?: 0L,
+                                totalBytes = total,
                             ),
                         )
+                        runCatching {
+                            NotificationManagerCompat.from(this@UpdateDownloadService).notify(
+                                UpdateNotifications.ID_DOWNLOAD,
+                                UpdateNotifications.downloadNotification(
+                                    this@UpdateDownloadService,
+                                    request.update.versionName,
+                                    progress,
+                                ),
+                            )
+                        }
                     }
-                }
-            }
+                },
+            )
             result.onSuccess { file ->
                 UpdateDownloads.publish(
                     DownloadSnapshot(

@@ -129,4 +129,62 @@ class UpdateDownloaderTest {
         assertTrue(text.isSuccess)
         assertEquals(digest, ReleaseAssets.parseChecksum(text.getOrThrow()))
     }
+
+    @Test
+    fun aPartialFromAnotherAssetIsNotResumed() = runBlocking {
+        val content = ByteArray(64 * 1024) { (it % 97).toByte() }
+        val sawRange = AtomicBoolean(false)
+        val port = startServer { _, headers, socket ->
+            if (headers["range"] != null) sawRange.set(true)
+            writeResponse(
+                socket,
+                "200 OK",
+                mapOf("Content-Length" to content.size.toString(), "Content-Type" to "application/octet-stream"),
+                content,
+            )
+        }
+        val destination = File(directory, "update.apk")
+        File("${destination.path}.part").writeBytes(ByteArray(1024) { 7 })
+        File("${destination.path}.part.meta").writeText("http://127.0.0.1:$port/old.apk\n1")
+
+        val result = HttpUpdateDownloader(retries = 1, retryDelayMillis = 1L).download(
+            url = "http://127.0.0.1:$port/app.apk",
+            destination = destination,
+            onProgress = {},
+            expectedSizeBytes = content.size.toLong(),
+        )
+
+        assertTrue(result.isSuccess)
+        assertFalse(sawRange.get())
+        assertTrue(destination.readBytes().contentEquals(content))
+        assertFalse(File("${destination.path}.part.meta").exists())
+    }
+
+    @Test
+    fun aPartialWithoutAProvenanceSidecarIsDiscarded() = runBlocking {
+        val content = ByteArray(32 * 1024) { (it % 13).toByte() }
+        val sawRange = AtomicBoolean(false)
+        val port = startServer { _, headers, socket ->
+            if (headers["range"] != null) sawRange.set(true)
+            writeResponse(
+                socket,
+                "200 OK",
+                mapOf("Content-Length" to content.size.toString(), "Content-Type" to "application/octet-stream"),
+                content,
+            )
+        }
+        val destination = File(directory, "legacy.apk")
+        File("${destination.path}.part").writeBytes(ByteArray(512) { 3 })
+
+        val result = HttpUpdateDownloader(retries = 1, retryDelayMillis = 1L).download(
+            url = "http://127.0.0.1:$port/app.apk",
+            destination = destination,
+            onProgress = {},
+            expectedSizeBytes = content.size.toLong(),
+        )
+
+        assertTrue(result.isSuccess)
+        assertFalse(sawRange.get())
+        assertTrue(destination.readBytes().contentEquals(content))
+    }
 }
