@@ -11,16 +11,21 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.InputStream
 
 /**
  * Opens a pre-packaged or file-backed SQLite database strictly in read-only mode off the main thread.
- * When reading from APK assets, copies once atomically to [Context.getNoBackupFilesDir].
+ * When reading from APK assets, copies once atomically to [Context.getNoBackupFilesDir]. The
+ * databases are deflated inside the APK, so the extracted copy is keyed by the install stamp
+ * instead of the asset size: an app update extracts the new file and drops the old one.
  */
 internal class ReadOnlyAssetDatabaseOpener(
     private val context: Context? = null,
     private val assetPath: String? = null,
     private val directFile: File? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val openAsset: ((String) -> InputStream)? = null,
+    private val installStamp: (() -> String)? = null,
 ) : Closeable {
     private val mutex = Mutex()
     private var cachedDb: SQLiteDatabase? = null
@@ -96,29 +101,21 @@ internal class ReadOnlyAssetDatabaseOpener(
         }
 
         val fileName = path.substringAfterLast('/')
-        val destination = File(catalogDir, fileName)
-        val expectedSize = runCatching {
-            ctx.assets.openFd(path).use { it.length }
-        }.getOrNull()
-
-        val alreadyExtracted = destination.isFile &&
-            destination.length() > 0L &&
-            (expectedSize == null || expectedSize <= 0L || destination.length() == expectedSize)
-
-        if (alreadyExtracted) {
+        val destination = File(catalogDir, "${resolveInstallStamp(ctx)}-$fileName")
+        if (destination.isFile && destination.length() > 0L) {
             return destination
         }
 
         val tempFile = File(catalogDir, "$fileName.tmp.${System.nanoTime()}")
         try {
-            ctx.assets.open(path).use { input ->
+            (openAsset?.invoke(path) ?: ctx.assets.open(path)).use { input ->
                 tempFile.outputStream().use { output ->
                     input.copyTo(output, bufferSize = 32 * 1024)
                     output.flush()
                 }
             }
-            if (destination.exists() && !destination.delete()) {
-                throw IllegalStateException("Failed replacing stale catalog DB at ${destination.absolutePath}")
+            if (tempFile.length() <= 0L) {
+                throw IllegalStateException("Asset $path extracted to an empty file")
             }
             if (!tempFile.renameTo(destination)) {
                 tempFile.copyTo(destination, overwrite = true)
@@ -129,7 +126,21 @@ internal class ReadOnlyAssetDatabaseOpener(
                 tempFile.delete()
             }
         }
+        removeOtherExtractions(catalogDir, fileName, destination)
         return destination
+    }
+
+    private fun resolveInstallStamp(ctx: Context): String {
+        installStamp?.let { return it() }
+        val apk = runCatching { File(ctx.applicationInfo.sourceDir) }.getOrNull()
+        val modified = apk?.lastModified()?.takeIf { it > 0L } ?: return "current"
+        return modified.toString()
+    }
+
+    private fun removeOtherExtractions(catalogDir: File, fileName: String, keep: File) {
+        catalogDir.listFiles()
+            ?.filter { it.isFile && it != keep && it.name.endsWith("-$fileName") }
+            ?.forEach { runCatching { it.delete() } }
     }
 
     companion object {

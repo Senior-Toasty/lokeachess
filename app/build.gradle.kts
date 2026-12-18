@@ -99,10 +99,6 @@ android {
         }
     }
 
-    androidResources {
-        noCompress += listOf("db")
-    }
-
     packaging {
         jniLibs {
             useLegacyPackaging = true
