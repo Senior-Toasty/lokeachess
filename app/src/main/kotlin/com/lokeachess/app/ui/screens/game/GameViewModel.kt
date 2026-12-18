@@ -16,6 +16,7 @@ import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
 import com.lokeachess.core.chess.game.Premove
 import com.lokeachess.core.chess.game.PremoveRules
+import com.lokeachess.core.chess.game.PremoveAvailability
 import com.lokeachess.core.chess.game.PremoveMode
 import com.lokeachess.core.chess.game.PremoveQueue
 import com.lokeachess.core.chess.game.PremoveResolution
@@ -44,7 +45,6 @@ data class GameUiState(
     val premoves: PremoveQueue = PremoveQueue(),
     val premoveMode: PremoveMode = PremoveMode.ONE,
     val premoveTargets: List<PremoveTarget> = emptyList(),
-    val premovesEnabled: Boolean = true,
     val isComputerThinking: Boolean = false,
     val errorMessage: String? = null,
     val duckHint: String? = null,
@@ -76,12 +76,16 @@ data class GameUiState(
     val canInteract: Boolean
         get() = game?.status == GameStatus.ONGOING && (!isComputerGame || isPlayerTurn) && !isComputerThinking
 
-    val canPremove: Boolean
-        get() = isComputerGame &&
-            premovesEnabled &&
-            game?.status == GameStatus.ONGOING &&
-            !isPlayerTurn &&
-            game?.variant != ChessVariant.DUCK_CHESS
+    val premoveAvailability: PremoveAvailability
+        get() = PremoveRules.availability(
+            mode = premoveMode,
+            isComputerGame = isComputerGame,
+            gameOngoing = game?.status == GameStatus.ONGOING,
+            isPlayerTurn = isPlayerTurn,
+            variant = game?.variant ?: ChessVariant.STANDARD,
+        )
+
+    val canPremove: Boolean get() = premoveAvailability == PremoveAvailability.AVAILABLE
 
     /** Squares the queued premoves start from, drawn in the light premove red. */
     val premoveOriginSquares: Set<String> get() = premoves.origins
@@ -129,7 +133,7 @@ class GameViewModel(
                     val gameEnded = game == null || game.status != GameStatus.ONGOING
                     val premoveAllowed = !gameEnded &&
                         current.isComputerGame &&
-                        current.premovesEnabled &&
+                        current.premoveMode != PremoveMode.OFF &&
                         game?.variant != ChessVariant.DUCK_CHESS
                     val duckTargets = if (game?.status == GameStatus.ONGOING &&
                         game.position.duckPlacementRequired
@@ -180,7 +184,6 @@ class GameViewModel(
             preferences.state.collect { prefs ->
                 _state.update { current ->
                     current.copy(
-                        premovesEnabled = prefs.premoves,
                         premoveMode = prefs.premoveMode,
                         premoves = if (prefs.premoves) current.premoves else PremoveQueue(),
                         premoveTargets = if (prefs.premoves) current.premoveTargets else emptyList(),
@@ -669,7 +672,7 @@ class GameViewModel(
      */
     private fun playPremoves(game: ChessGameState) {
         val current = _state.value
-        if (!current.premovesEnabled ||
+        if (current.premoveMode == PremoveMode.OFF ||
             game.status != GameStatus.ONGOING ||
             game.position.turn != current.playerSide
         ) {

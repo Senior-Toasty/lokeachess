@@ -3,6 +3,7 @@ package com.lokeachess.core.chess.game
 import com.lokeachess.core.rust.ChessOutcome
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessPositionSnapshot
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.rust.LegalMoveModel
 
 data class Premove(
@@ -64,6 +65,15 @@ data class PremoveQueue(val moves: List<Premove> = emptyList()) {
     }
 }
 
+/** Why premoves are, or are not, available right now. */
+enum class PremoveAvailability {
+    AVAILABLE,
+    TURNED_OFF,
+    NO_PREMOVES_IN_THIS_VARIANT,
+    NOT_THE_OPPONENTS_TURN,
+    ONLY_AGAINST_THE_COMPUTER,
+}
+
 /** What to do with the queue once the opponent has moved. */
 sealed interface PremoveResolution {
     /** The first queued premove can be played now; the rest stays queued. */
@@ -104,6 +114,28 @@ object PremoveRules {
         } else {
             PremoveResolution.DropAll
         }
+    }
+
+    /**
+     * A premove needs an opponent whose move the player cannot see. Against the computer that is
+     * every move of its turn; online play would only allow it while the opponent is on move, and
+     * this app has no online play, so the computer is the only opponent. Duck Chess is out
+     * because a premove cannot know where the duck will land, and drops are out because a pocket
+     * tap is not a board square.
+     */
+    fun availability(
+        mode: PremoveMode,
+        isComputerGame: Boolean,
+        gameOngoing: Boolean,
+        isPlayerTurn: Boolean,
+        variant: ChessVariant,
+    ): PremoveAvailability = when {
+        mode == PremoveMode.OFF -> PremoveAvailability.TURNED_OFF
+        variant.isCustomRulesVariant -> PremoveAvailability.NO_PREMOVES_IN_THIS_VARIANT
+        !gameOngoing -> PremoveAvailability.NOT_THE_OPPONENTS_TURN
+        !isComputerGame -> PremoveAvailability.ONLY_AGAINST_THE_COMPUTER
+        isPlayerTurn -> PremoveAvailability.NOT_THE_OPPONENTS_TURN
+        else -> PremoveAvailability.AVAILABLE
     }
 
     /** True when [square] belongs to the queued premoves, so tapping it cancels them. */

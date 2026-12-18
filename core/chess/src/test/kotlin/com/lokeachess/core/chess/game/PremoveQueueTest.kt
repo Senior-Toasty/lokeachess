@@ -4,6 +4,7 @@ import com.lokeachess.core.rust.ChessOutcome
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.rust.LegalMoveModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +104,48 @@ class PremoveQueueTest {
         assertTrue(PremoveRules.isCancelTap(queue, "f3"))
         assertFalse(PremoveRules.isCancelTap(queue, "d2"))
     }
+
+    @Test
+    fun premovesAreAvailableAgainstTheComputerOnItsTurn() {
+        assertEquals(PremoveAvailability.AVAILABLE, availability())
+    }
+
+    @Test
+    fun premovesAreOffWhenTheSettingIsOff() {
+        assertEquals(PremoveAvailability.TURNED_OFF, availability(mode = PremoveMode.OFF))
+    }
+
+    @Test
+    fun duckChessHasNoPremoves() {
+        assertEquals(
+            PremoveAvailability.NO_PREMOVES_IN_THIS_VARIANT,
+            availability(variant = ChessVariant.DUCK_CHESS),
+        )
+    }
+
+    @Test
+    fun premovesNeedAnOpponentWhoseMoveIsUnknown() {
+        assertEquals(
+            PremoveAvailability.NOT_THE_OPPONENTS_TURN,
+            availability(isPlayerTurn = true),
+        )
+        assertEquals(
+            PremoveAvailability.NOT_THE_OPPONENTS_TURN,
+            availability(gameOngoing = false),
+        )
+        assertEquals(
+            PremoveAvailability.ONLY_AGAINST_THE_COMPUTER,
+            availability(isComputerGame = false),
+        )
+    }
+
+    private fun availability(
+        mode: PremoveMode = PremoveMode.ONE,
+        isComputerGame: Boolean = true,
+        gameOngoing: Boolean = true,
+        isPlayerTurn: Boolean = false,
+        variant: ChessVariant = ChessVariant.STANDARD,
+    ) = PremoveRules.availability(mode, isComputerGame, gameOngoing, isPlayerTurn, variant)
 
     private fun legal(
         from: String,
