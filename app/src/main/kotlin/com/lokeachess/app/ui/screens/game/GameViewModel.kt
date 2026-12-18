@@ -78,8 +78,13 @@ data class GameUiState(
             !isPlayerTurn &&
             game?.variant != ChessVariant.DUCK_CHESS
 
-    val premoveSquares: Set<String>
-        get() = premove?.let { setOf(it.fromSquare, it.toSquare) } ?: emptySet()
+    /** Squares the queued premoves start from, drawn in the light premove red. */
+    val premoveOrigins: Set<String>
+        get() = premove?.let { setOf(it.fromSquare) } ?: emptySet()
+
+    /** Destination square to its order in the queue, drawn in the solid premove red. */
+    val premoveTargets: Map<String, Int>
+        get() = premove?.let { mapOf(it.toSquare to 1) } ?: emptyMap()
 
     val canTakeback: Boolean
         get() = !isComputerGame || session.casual

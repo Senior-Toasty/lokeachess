@@ -136,7 +136,7 @@ fun lokeThemeFromTokens(
         blackPieceFill = Color(0xFF1E2024),
         pieceOutline = Color(0xFF1E2024),
         blackPieceOutline = Color(0xFFF8FAF7),
-    ).withThemedPieces(primary)
+    ).withThemedPieces(primary).withPremoveColors()
     return LokeTheme(
         id = id,
         name = name,

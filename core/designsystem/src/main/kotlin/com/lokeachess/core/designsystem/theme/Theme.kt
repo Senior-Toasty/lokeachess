@@ -110,7 +110,7 @@ val LocalBoardColors = staticCompositionLocalOf {
         blackPieceFill = androidx.compose.ui.graphics.Color(0xFF1E2024),
         pieceOutline = androidx.compose.ui.graphics.Color(0xFF1E2024),
         blackPieceOutline = androidx.compose.ui.graphics.Color(0xFFF8FAF7),
-    )
+    ).withPremoveColors()
 }
 
 /**
@@ -189,4 +189,4 @@ fun defaultBoardColors(darkTheme: Boolean): BoardColors = BoardColors(
     whitePieceFill = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
     blackPieceFill = androidx.compose.ui.graphics.Color(0xFF1E2024),
     pieceOutline = androidx.compose.ui.graphics.Color(0xFF1E2024),
-).withThemedPieces(LokeachessColors.LightPrimary)
+).withThemedPieces(LokeachessColors.LightPrimary).withPremoveColors()

@@ -2,6 +2,8 @@ package com.lokeachess.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * Lokeachess colour tokens. Values come from the Stitch reference design system
@@ -108,6 +110,57 @@ data class LokeTints(
 )
 
 /**
+ * The premove red.
+ *
+ * A board can be red itself (the Sangria palette uses #C0392B for its light squares), so a
+ * single fixed red would disappear on some palettes. The design system keeps two tones of the
+ * same red and [forBoard] picks the one that stays furthest from both squares of the board it
+ * is drawn on, which keeps every palette readable. [PremoveContrastTest] checks the distance.
+ */
+object PremoveColors {
+    /** Deeper tone for light boards. */
+    val Deep = Color(0xFFB3261E)
+
+    /** Lighter tone for dark boards. */
+    val Bright = Color(0xFFFF7A70)
+
+    fun forBoard(lightSquare: Color, darkSquare: Color): Color {
+        val deep = minOf(distance(Deep, lightSquare), distance(Deep, darkSquare))
+        val bright = minOf(distance(Bright, lightSquare), distance(Bright, darkSquare))
+        return if (bright > deep) Bright else Deep
+    }
+
+    /** CIE76 colour difference, so the choice follows perception rather than luminance alone. */
+    fun distance(left: Color, right: Color): Float {
+        val a = lab(left)
+        val b = lab(right)
+        val dl = a[0] - b[0]
+        val da = a[1] - b[1]
+        val db = a[2] - b[2]
+        return sqrt(dl * dl + da * da + db * db)
+    }
+
+    private fun lab(color: Color): FloatArray {
+        val r = linearize(color.red)
+        val g = linearize(color.green)
+        val b = linearize(color.blue)
+        val x = 0.4124f * r + 0.3576f * g + 0.1805f * b
+        val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val z = 0.0193f * r + 0.1192f * g + 0.9505f * b
+        val fx = pivot(x / 0.95047f)
+        val fy = pivot(y)
+        val fz = pivot(z / 1.08883f)
+        return floatArrayOf(116f * fy - 16f, 500f * (fx - fy), 200f * (fy - fz))
+    }
+
+    private fun pivot(value: Float): Float =
+        if (value > 0.008856f) value.pow(1f / 3f) else 7.787f * value + 16f / 116f
+
+    private fun linearize(channel: Float): Float =
+        if (channel <= 0.03928f) channel / 12.92f else ((channel + 0.055f) / 1.055f).pow(2.4f)
+}
+
+/**
  * Resolved colours for a rendered chessboard, including interaction overlays.
  */
 data class BoardColors(
@@ -120,6 +173,9 @@ data class BoardColors(
     val coordinateOnLight: Color,
     val coordinateOnDark: Color,
     val checkGlow: Color,
+    val premoveOrigin: Color = PremoveColors.Deep.copy(alpha = 0.30f),
+    val premoveDestination: Color = PremoveColors.Deep.copy(alpha = 0.62f),
+    val premoveBadge: Color = PremoveColors.Deep,
     val whitePieceFill: Color,
     val blackPieceFill: Color,
     val pieceOutline: Color,
@@ -158,6 +214,19 @@ fun themedPieceColors(primary: Color): ThemedPieceColors {
         whiteHighlight = lerp(whiteFill, Color.White, 0.70f),
         blackShade = lerp(blackFill, Color.Black, 0.42f),
         blackHighlight = lerp(blackFill, primary, 0.45f),
+    )
+}
+
+/**
+ * Picks the premove red that reads on this board and derives the origin, destination and badge
+ * tones from it, so every palette gets exactly one premove colour.
+ */
+fun BoardColors.withPremoveColors(): BoardColors {
+    val base = PremoveColors.forBoard(lightSquare, darkSquare)
+    return copy(
+        premoveOrigin = base.copy(alpha = 0.30f),
+        premoveDestination = base.copy(alpha = 0.62f),
+        premoveBadge = base,
     )
 }
 

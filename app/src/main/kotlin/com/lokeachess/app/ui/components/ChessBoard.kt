@@ -40,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,7 +66,8 @@ fun ChessBoard(
     flipped: Boolean = false,
     selectedSquare: String? = null,
     legalDestinations: Set<String> = emptySet(),
-    premoveSquares: Set<String> = emptySet(),
+    premoveOrigins: Set<String> = emptySet(),
+    premoveTargets: Map<String, Int> = emptyMap(),
     lastMoveSquares: Set<String> = emptySet(),
     hintSquare: String? = null,
     hintTargetSquare: String? = null,
@@ -136,7 +138,9 @@ fun ChessBoard(
                         val piece = BoardGeometry.pieceAt(pieces, square)
                         val isSelected = square == selectedSquare
                         val isDestination = square in legalDestinations
-                        val isPremove = square in premoveSquares
+                        val premoveOrder = premoveTargets[square]
+                        val isPremoveOrigin = square in premoveOrigins && premoveOrder == null
+                        val isPremoveTarget = premoveOrder != null
                         val isLastMove = square in lastMoveSquares
                         val isHint = square == hintSquare || square == hintTargetSquare
                         val isCheck = square == checkSquare
@@ -178,7 +182,14 @@ fun ChessBoard(
                                         }
                                         if (isSelected) append(", selected")
                                         if (isDestination) append(", legal destination")
-                                        if (isPremove) append(", premove")
+                                        if (isPremoveOrigin) append(", premove from here")
+                                        if (isPremoveTarget) {
+                                            append(", premove target")
+                                            if (premoveTargets.size > 1) {
+                                                append(" ")
+                                                append(premoveOrder)
+                                            }
+                                        }
                                         if (isHint) append(", hint")
                                         if (isCheck) append(", in check")
                                         if (isDuck) append(", duck")
@@ -189,17 +200,36 @@ fun ChessBoard(
                                     }
                                 },
                         ) {
-                        if (isPremove) {
+                        if (isPremoveOrigin || isPremoveTarget) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-                                    .border(
-                                        2.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                                        RoundedCornerShape(2.dp),
+                                    .background(
+                                        if (isPremoveTarget) {
+                                            boardColors.premoveDestination
+                                        } else {
+                                            boardColors.premoveOrigin
+                                        },
                                     ),
                             )
+                        }
+                        if (isPremoveTarget && premoveTargets.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(boardColors.premoveBadge),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = premoveOrder.toString(),
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                         if (isCheck) {
                             Box(
