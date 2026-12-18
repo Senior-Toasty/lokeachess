@@ -34,11 +34,11 @@ import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.app.ui.components.uciSquares
 import com.lokeachess.core.designsystem.components.LokeBadge
-import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokeIconButton
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
 import com.lokeachess.core.designsystem.components.LokeTonalButton
+import com.lokeachess.core.designsystem.components.LokeClickableSurface
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -260,9 +260,8 @@ private fun ContinuationRow(
     onClick: () -> Unit,
     onPreview: (String?) -> Unit,
 ) {
-    Surface(
+    LokeClickableSurface(
         onClick = onClick,
-        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier

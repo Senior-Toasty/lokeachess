@@ -68,8 +68,8 @@ import com.lokeachess.core.designsystem.components.LokeActionPill
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
 import com.lokeachess.core.designsystem.components.LokeTonalButton
 import com.lokeachess.core.designsystem.components.LokeIconButton
-import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
+import com.lokeachess.core.designsystem.components.LokeBorderedSurface
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.chess.clock.ClockSnapshot
@@ -770,10 +770,9 @@ private fun GameStatusArea(
 
 @Composable
 private fun MoveListCard(game: ChessGameState) {
-    Surface(
+    LokeBorderedSurface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = LokeControlDefaults.border(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

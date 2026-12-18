@@ -43,10 +43,10 @@ import com.lokeachess.app.ui.components.VariantPickerDialog
 import com.lokeachess.app.ui.components.lichessGlyph
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.rust.ChessVariant
-import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeToggleRow
 import com.lokeachess.core.designsystem.components.LokeTopBar
+import com.lokeachess.core.designsystem.components.LokeClickableSurface
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -274,9 +274,8 @@ private fun VariantChoiceCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    LokeClickableSurface(
         onClick = onClick,
-        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = modifier.heightIn(min = 64.dp),
@@ -376,9 +375,8 @@ private fun TimeControlCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    LokeClickableSurface(
         onClick = onClick,
-        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = modifier.heightIn(min = 64.dp),

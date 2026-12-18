@@ -15,7 +15,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -37,7 +36,7 @@ import com.lokeachess.app.update.UpdatePhase
 import com.lokeachess.app.update.UpdatePresentation
 import com.lokeachess.app.update.UpdateUiState
 import com.lokeachess.core.designsystem.components.LokeBadge
-import com.lokeachess.core.designsystem.components.LokeControlDefaults
+import com.lokeachess.core.designsystem.components.LokeBorderedSurface
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeToggleRow
@@ -70,11 +69,10 @@ fun UpdateCard(
     var showHistory by remember { mutableStateOf(false) }
     val update = state.available
 
-    Surface(
+    LokeBorderedSurface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = LokeControlDefaults.border(),
     ) {
         Column(
             modifier = Modifier.padding(LokeSpacing.Lg),

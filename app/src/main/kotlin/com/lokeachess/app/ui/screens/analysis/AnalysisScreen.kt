@@ -70,12 +70,13 @@ import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.app.ui.components.VariantPickerDialog
 import com.lokeachess.app.ui.components.lichessGlyph
 import com.lokeachess.core.designsystem.components.LokeIconButton
-import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
 import com.lokeachess.core.designsystem.components.LokeTonalButton
+import com.lokeachess.core.designsystem.components.LokeBorderedSurface
+import com.lokeachess.core.designsystem.components.LokeClickableSurface
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
@@ -211,10 +212,9 @@ fun AnalysisScreen(
             }
 
             state.resultText?.let { result ->
-                Surface(
+                LokeBorderedSurface(
                     shape = PillShape,
                     color = tints.washButter,
-                    border = LokeControlDefaults.border(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -298,10 +298,9 @@ fun AnalysisScreen(
             if (selectedTab == 0) {
                 OpeningExplorerPanel(state = state, onPlayUci = onPlayUci)
             } else {
-                Surface(
+                LokeBorderedSurface(
                     shape = MaterialTheme.shapes.large,
                     color = tints.washLilac,
-                    border = LokeControlDefaults.border(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -369,10 +368,9 @@ fun AnalysisScreen(
             }
 
             if (engineExpanded) {
-                Surface(
+                LokeBorderedSurface(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = LokeControlDefaults.border(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -517,10 +515,9 @@ private fun OpeningExplorerPanel(
     state: AnalysisUiState,
     onPlayUci: (String) -> Unit,
 ) {
-    Surface(
+    LokeBorderedSurface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = LokeControlDefaults.border(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -566,11 +563,10 @@ private fun OpeningExplorerPanel(
                 )
             } else {
                 state.openingContinuations.forEach { continuation ->
-                    Surface(
+                    LokeClickableSurface(
                         onClick = { onPlayUci(continuation.uci) },
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = LokeControlDefaults.border(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp),
@@ -612,9 +608,8 @@ private fun VariantButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    LokeClickableSurface(
         onClick = onClick,
-        border = LokeControlDefaults.border(),
         shape = PillShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier.heightIn(min = 56.dp),
@@ -647,15 +642,16 @@ private fun MoveTreeRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
+    LokeClickableSurface(
         onClick = onClick,
-        border = LokeControlDefaults.border(),
         shape = MaterialTheme.shapes.small,
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         } else {
             Color.Transparent
         },
+        selected = selected,
+        selectedColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = ((node.depth - 1).coerceAtLeast(0) * 12).dp)

@@ -43,6 +43,7 @@ import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
 import com.lokeachess.core.chess.analysis.MoveClassification
 import com.lokeachess.core.designsystem.theme.PillShape
+import com.lokeachess.core.designsystem.components.LokeControlDefaults
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
@@ -247,7 +248,9 @@ fun EvaluationBar(
         modifier = modifier
             .width(36.dp)
             .clip(MaterialTheme.shapes.small)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .then(
+                LokeControlDefaults.border()?.let { Modifier.border(it, MaterialTheme.shapes.small) } ?: Modifier,
+            )
             .semantics { contentDescription = "Evaluation $label" },
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
@@ -515,7 +518,7 @@ fun SideBadge(side: ChessSide, modifier: Modifier = Modifier) {
         modifier = modifier
             .size(36.dp)
             .clip(CircleShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+            .then(LokeControlDefaults.border()?.let { Modifier.border(it, CircleShape) } ?: Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Text(

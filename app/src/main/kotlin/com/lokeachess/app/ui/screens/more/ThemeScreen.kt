@@ -33,7 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -55,7 +54,8 @@ import com.lokeachess.app.update.UpdateDiagnostics
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.designsystem.components.LokeBadge
-import com.lokeachess.core.designsystem.components.LokeControlDefaults
+import com.lokeachess.core.designsystem.components.LokeBorderedSurface
+import com.lokeachess.core.designsystem.components.LokeClickableSurface
 import com.lokeachess.core.designsystem.components.LokeIconButton
 import com.lokeachess.core.designsystem.components.LokePillChip
 import com.lokeachess.core.designsystem.components.LokeSegmentedPills
@@ -410,11 +410,10 @@ private fun ThemeSettingsSheet(
             onOpenInstallSettings = onOpenInstallSettings,
         )
 
-        Surface(
+        LokeClickableSurface(
             onClick = onShareCrashLog,
             shape = MaterialTheme.shapes.large,
             color = tints.washLilac,
-            border = LokeControlDefaults.border(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -480,10 +479,9 @@ private fun ThemeSettingsSheet(
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    Surface(
+    LokeBorderedSurface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = LokeControlDefaults.border(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         content()
@@ -497,11 +495,12 @@ private fun PaletteTile(
     tint: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
 ) {
-    Surface(
+    LokeClickableSurface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         color = if (selected) tint else tint.copy(alpha = 0.78f),
-        border = LokeControlDefaults.border(selected),
+        selected = selected,
+        selectedColor = tint,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 84.dp),
