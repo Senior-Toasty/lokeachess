@@ -98,6 +98,56 @@ class ChessSoundPlayerTest {
     }
 
     @Test
+    fun anExplosionPlaysTheExplosionSample() {
+        player.configure(enabled = true, volume = 0.7f, explosionSounds = true)
+
+        assertTrue(player.play(ChessSound.EXPLOSION))
+
+        assertEquals(ChessSound.EXPLOSION, backend.played.single().first)
+    }
+
+    @Test
+    fun turningExplosionsOffFallsBackToTheCaptureClick() {
+        player.configure(enabled = true, volume = 0.7f, explosionSounds = false)
+
+        assertTrue(player.play(ChessSound.EXPLOSION))
+
+        assertEquals(ChessSound.CAPTURE, backend.played.single().first)
+    }
+
+    @Test
+    fun turningExplosionsOffLeavesEveryOtherSoundAlone() {
+        player.configure(enabled = true, volume = 0.7f, explosionSounds = false)
+
+        player.play(ChessSound.CHECK)
+
+        assertEquals(ChessSound.CHECK, backend.played.single().first)
+    }
+
+    @Test
+    fun anExplosionIsHeldBackLongerThanAMove() {
+        player.configure(enabled = true, volume = 0.7f)
+        assertTrue(player.play(ChessSound.EXPLOSION))
+
+        now += 60
+        assertFalse("a second blast would sit on top of the first", player.play(ChessSound.EXPLOSION))
+        now += 80
+        assertTrue(player.play(ChessSound.EXPLOSION))
+
+        assertEquals(2, backend.played.size)
+    }
+
+    @Test
+    fun aMoveIsNotHeldBackByTheExplosionWindow() {
+        player.configure(enabled = true, volume = 0.7f)
+        player.play(ChessSound.EXPLOSION)
+
+        now += 40
+
+        assertTrue(player.play(ChessSound.MOVE))
+    }
+
+    @Test
     fun releaseIsForwardedOnce() {
         player.release()
 

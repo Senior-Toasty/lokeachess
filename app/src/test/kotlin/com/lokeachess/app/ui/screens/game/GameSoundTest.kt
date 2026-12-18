@@ -13,6 +13,7 @@ import com.lokeachess.core.rust.BoardPieceModel
 import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.rust.LegalMoveModel
 import com.lokeachess.core.stockfish.DifficultyLevel
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +97,51 @@ class GameSoundTest {
         runCurrent()
 
         assertEquals(listOf(ChessSound.CHECK), backend.played)
+    }
+
+    @Test
+    fun anAtomicCaptureExplodesOnTheBoard() = runTest(dispatcher) {
+        viewModel()
+        runCurrent()
+
+        engine.activeGame.value = fakeGame(
+            turn = ChessSide.BLACK,
+            variant = ChessVariant.ATOMIC,
+            moves = listOf(move(captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN))),
+        )
+        runCurrent()
+
+        assertEquals(listOf(ChessSound.EXPLOSION), backend.played)
+    }
+
+    @Test
+    fun theSameCaptureInAnotherVariantStaysACapture() = runTest(dispatcher) {
+        viewModel()
+        runCurrent()
+
+        engine.activeGame.value = fakeGame(
+            turn = ChessSide.BLACK,
+            moves = listOf(move(captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN))),
+        )
+        runCurrent()
+
+        assertEquals(listOf(ChessSound.CAPTURE), backend.played)
+    }
+
+    @Test
+    fun turningExplosionSoundsOffFallsBackToTheCaptureClick() = runTest(dispatcher) {
+        viewModel()
+        preferences.setExplosionSounds(false)
+        runCurrent()
+
+        engine.activeGame.value = fakeGame(
+            turn = ChessSide.BLACK,
+            variant = ChessVariant.ATOMIC,
+            moves = listOf(move(captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN))),
+        )
+        runCurrent()
+
+        assertEquals(listOf(ChessSound.CAPTURE), backend.played)
     }
 
     @Test

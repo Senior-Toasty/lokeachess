@@ -78,6 +78,7 @@ fun ThemeScreen(
     onHighlightLegalMoves: (Boolean) -> Unit,
     onPremoveMode: (PremoveMode) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
+    onExplosionSounds: (Boolean) -> Unit,
     onSoundVolume: (Float) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
@@ -249,6 +250,7 @@ fun ThemeScreen(
                 onHighlightLegalMoves = onHighlightLegalMoves,
                 onPremoveMode = onPremoveMode,
                 onMoveSounds = onMoveSounds,
+                onExplosionSounds = onExplosionSounds,
                 onSoundVolume = onSoundVolume,
                 onSetOrientation = onSetOrientation,
                 onSymmetricPieces = onSymmetricPieces,
@@ -282,6 +284,7 @@ private fun ThemeSettingsSheet(
     onHighlightLegalMoves: (Boolean) -> Unit,
     onPremoveMode: (PremoveMode) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
+    onExplosionSounds: (Boolean) -> Unit,
     onSoundVolume: (Float) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
@@ -412,6 +415,17 @@ private fun ThemeSettingsSheet(
                     label = "Chess sounds",
                     checked = state.preferences.moveSounds,
                     onCheckedChange = onMoveSounds,
+                )
+                LokeToggleRow(
+                    label = "Explosion sounds",
+                    checked = state.preferences.explosionSounds,
+                    onCheckedChange = onExplosionSounds,
+                    enabled = state.preferences.moveSounds,
+                )
+                Text(
+                    text = "Atomic chess captures. Three variations, one blast at a time.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

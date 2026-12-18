@@ -61,7 +61,7 @@ class ClockViewModel(
         controller.startTicker(viewModelScope, tickIntervalMs = 100L)
         viewModelScope.launch {
             preferences.state.collect { prefs ->
-                soundPlayer?.configure(prefs.moveSounds, prefs.soundVolume)
+                soundPlayer?.configure(prefs.moveSounds, prefs.soundVolume, prefs.explosionSounds)
             }
         }
     }

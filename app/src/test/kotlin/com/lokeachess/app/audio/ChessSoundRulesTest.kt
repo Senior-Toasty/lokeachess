@@ -10,16 +10,19 @@ import com.lokeachess.core.rust.ChessPieceModel
 import com.lokeachess.core.rust.ChessPieceRole
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 import com.lokeachess.core.stockfish.DifficultyLevel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChessSoundRulesTest {
 
     @Test
     fun aQuietMoveIsAPlacement() {
-        assertEquals(ChessSound.MOVE, ChessSoundRules.forMove(move(), GameStatus.ONGOING))
+        assertEquals(ChessSound.MOVE, ChessSoundRules.forMove(move(), GameStatus.ONGOING, ChessVariant.STANDARD))
     }
 
     @Test
@@ -29,21 +32,21 @@ class ChessSoundRulesTest {
             captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN),
         )
 
-        assertEquals(ChessSound.CAPTURE, ChessSoundRules.forMove(capture, GameStatus.ONGOING))
+        assertEquals(ChessSound.CAPTURE, ChessSoundRules.forMove(capture, GameStatus.ONGOING, ChessVariant.STANDARD))
     }
 
     @Test
     fun anEnPassantCaptureIsACapture() {
         val enPassant = move(uci = "e5d6", isEnPassant = true)
 
-        assertEquals(ChessSound.CAPTURE, ChessSoundRules.forMove(enPassant, GameStatus.ONGOING))
+        assertEquals(ChessSound.CAPTURE, ChessSoundRules.forMove(enPassant, GameStatus.ONGOING, ChessVariant.STANDARD))
     }
 
     @Test
     fun castlingHasItsOwnSound() {
         assertEquals(
             ChessSound.CASTLE,
-            ChessSoundRules.forMove(move(uci = "e1g1", isCastling = true), GameStatus.ONGOING),
+            ChessSoundRules.forMove(move(uci = "e1g1", isCastling = true), GameStatus.ONGOING, ChessVariant.STANDARD),
         )
     }
 
@@ -54,6 +57,7 @@ class ChessSoundRulesTest {
             ChessSoundRules.forMove(
                 move(uci = "e7e8q", promotion = ChessPieceRole.QUEEN),
                 GameStatus.ONGOING,
+                ChessVariant.STANDARD,
             ),
         )
     }
@@ -68,7 +72,7 @@ class ChessSoundRulesTest {
 
         assertEquals(
             ChessSound.PROMOTION,
-            ChessSoundRules.forMove(promotionCapture, GameStatus.ONGOING),
+            ChessSoundRules.forMove(promotionCapture, GameStatus.ONGOING, ChessVariant.STANDARD),
         )
     }
 
@@ -76,7 +80,7 @@ class ChessSoundRulesTest {
     fun aCheckingMoveSoundsLikeCheck() {
         assertEquals(
             ChessSound.CHECK,
-            ChessSoundRules.forMove(move(uci = "d1h5", isCheck = true), GameStatus.ONGOING),
+            ChessSoundRules.forMove(move(uci = "d1h5", isCheck = true), GameStatus.ONGOING, ChessVariant.STANDARD),
         )
     }
 
@@ -84,12 +88,102 @@ class ChessSoundRulesTest {
     fun checkmateOverridesCheck() {
         val mating = move(uci = "d1h5", isCheck = true, isCheckmate = true)
 
-        assertEquals(ChessSound.CHECKMATE, ChessSoundRules.forMove(mating, GameStatus.CHECKMATE))
+        assertEquals(ChessSound.CHECKMATE, ChessSoundRules.forMove(mating, GameStatus.CHECKMATE, ChessVariant.STANDARD))
         assertEquals(
             ChessSound.CHECKMATE,
-            ChessSoundRules.forMove(mating, GameStatus.VARIANT_WIN),
+            ChessSoundRules.forMove(mating, GameStatus.VARIANT_WIN, ChessVariant.STANDARD),
         )
-        assertEquals(ChessSound.CHECKMATE, ChessSoundRules.forMove(mating, GameStatus.ONGOING))
+        assertEquals(ChessSound.CHECKMATE, ChessSoundRules.forMove(mating, GameStatus.ONGOING, ChessVariant.STANDARD))
+    }
+
+    @Test
+    fun anAtomicCaptureExplodes() {
+        val capture = move(
+            uci = "d2d4",
+            captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN),
+        )
+
+        assertEquals(
+            ChessSound.EXPLOSION,
+            ChessSoundRules.forMove(capture, GameStatus.ONGOING, ChessVariant.ATOMIC),
+        )
+        assertTrue(ChessSoundRules.isExplosion(capture, ChessVariant.ATOMIC))
+    }
+
+    @Test
+    fun anAtomicEnPassantExplodes() {
+        val enPassant = move(uci = "e5d6", isEnPassant = true)
+
+        assertEquals(
+            ChessSound.EXPLOSION,
+            ChessSoundRules.forMove(enPassant, GameStatus.ONGOING, ChessVariant.ATOMIC),
+        )
+    }
+
+    @Test
+    fun onlyAtomicExplodes() {
+        val capture = move(
+            uci = "d2d4",
+            captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN),
+        )
+
+        ChessVariant.entries
+            .filter { it != ChessVariant.ATOMIC }
+            .forEach { variant ->
+                assertFalse(
+                    "$variant must not explode",
+                    ChessSoundRules.isExplosion(capture, variant),
+                )
+                assertEquals(
+                    ChessSound.CAPTURE,
+                    ChessSoundRules.forMove(capture, GameStatus.ONGOING, variant),
+                )
+            }
+    }
+
+    @Test
+    fun aQuietAtomicMoveIsStillAPlacement() {
+        assertEquals(
+            ChessSound.MOVE,
+            ChessSoundRules.forMove(move(), GameStatus.ONGOING, ChessVariant.ATOMIC),
+        )
+    }
+
+    @Test
+    fun aMatingAtomicCaptureStillEndsTheGameOutLoud() {
+        val mating = move(
+            uci = "d1h5",
+            captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN),
+            isCheck = true,
+            isCheckmate = true,
+        )
+
+        assertEquals(
+            ChessSound.CHECKMATE,
+            ChessSoundRules.forMove(mating, GameStatus.CHECKMATE, ChessVariant.ATOMIC),
+        )
+    }
+
+    @Test
+    fun anAtomicCaptureSoundsOnTheStateChange() {
+        val capture = move(captured = ChessPieceModel(ChessSide.BLACK, ChessPieceRole.PAWN))
+        val before = game(variant = ChessVariant.ATOMIC, moves = emptyList())
+        val after = game(variant = ChessVariant.ATOMIC, moves = listOf(capture))
+
+        assertEquals(
+            ChessSound.EXPLOSION,
+            ChessSoundRules.forTransition(before, after, firstEmission = false),
+        )
+    }
+
+    @Test
+    fun theExplosionCarriesThreeVariations() {
+        assertEquals(3, ChessSound.EXPLOSION.resourceIds.size)
+        assertEquals(ChessSound.EXPLOSION.resourceIds.first(), ChessSound.EXPLOSION.resourceId)
+        assertTrue(ChessSound.EXPLOSION.resourceIds.distinct().size == 3)
+        ChessSound.entries
+            .filter { it != ChessSound.EXPLOSION }
+            .forEach { assertEquals("$it should have one sample", 1, it.resourceIds.size) }
     }
 
     @Test
@@ -167,12 +261,14 @@ class ChessSoundRulesTest {
         gameId: String = "sound-test",
         moves: List<MoveRecord> = emptyList(),
         status: GameStatus = GameStatus.ONGOING,
+        variant: ChessVariant = ChessVariant.STANDARD,
     ) = ChessGameState(
         gameId = gameId,
         whitePlayerName = "White",
         blackPlayerName = "Black",
         initialFen = "start",
         difficulty = DifficultyLevel.DEFAULT,
+        variant = variant,
         position = ChessPositionSnapshot(
             fen = "start",
             turn = ChessSide.WHITE,

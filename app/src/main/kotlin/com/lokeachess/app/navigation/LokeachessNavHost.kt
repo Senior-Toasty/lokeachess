@@ -246,6 +246,7 @@ fun LokeachessNavHost(
                     onHighlightLegalMoves = vm::setHighlightLegalMoves,
                     onPremoveMode = vm::setPremoveMode,
                     onMoveSounds = vm::setMoveSounds,
+                    onExplosionSounds = vm::setExplosionSounds,
                     onSoundVolume = vm::setSoundVolume,
                     onSetOrientation = vm::setBoardOrientationMode,
                     onSymmetricPieces = vm::setSymmetricPieceOrientation,

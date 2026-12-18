@@ -90,6 +90,8 @@ class ThemeViewModel(
 
     fun setSoundVolume(volume: Float) = preferencesRepository.setSoundVolume(volume)
 
+    fun setExplosionSounds(enabled: Boolean) = preferencesRepository.setExplosionSounds(enabled)
+
     fun setBoardOrientationMode(mode: BoardOrientationMode) {
         viewModelScope.launch {
             val updated = engine.getSettings().copy(boardOrientationMode = mode)

@@ -226,7 +226,11 @@ class GameViewModel(
         }
         viewModelScope.launch {
             preferences.state.collect { prefs ->
-                soundPlayer?.configure(enabled = prefs.moveSounds, volume = prefs.soundVolume)
+                soundPlayer?.configure(
+                    enabled = prefs.moveSounds,
+                    volume = prefs.soundVolume,
+                    explosionSounds = prefs.explosionSounds,
+                )
                 _state.update { current ->
                     current.copy(
                         premoveMode = prefs.premoveMode,

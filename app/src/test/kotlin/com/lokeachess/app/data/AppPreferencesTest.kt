@@ -85,6 +85,23 @@ class AppPreferencesTest {
     }
 
     @Test
+    fun explosionSoundsAreOnUntilTurnedOff() {
+        assertTrue(ThemePreferencesRepository(context).state.value.explosionSounds)
+
+        ThemePreferencesRepository(context).setExplosionSounds(false)
+
+        assertFalse(ThemePreferencesRepository(context).state.value.explosionSounds)
+        assertTrue(ThemePreferencesRepository(context).state.value.moveSounds)
+    }
+
+    @Test
+    fun theExplosionSwitchSurvivesARestart() {
+        ThemePreferencesRepository(context).setExplosionSounds(false)
+
+        assertFalse(ThemePreferencesRepository(context).state.value.explosionSounds)
+    }
+
+    @Test
     fun anOldInstallWithPremovesOnKeepsOnePremove() {
         context.getSharedPreferences("lokeachess_preferences", Context.MODE_PRIVATE)
             .edit()

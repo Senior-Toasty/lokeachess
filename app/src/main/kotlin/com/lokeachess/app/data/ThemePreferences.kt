@@ -29,6 +29,7 @@ data class AppPreferences(
     val premoveMode: PremoveMode = PremoveMode.ONE,
     val moveSounds: Boolean = true,
     val soundVolume: Float = ChessSoundPlayer.DEFAULT_VOLUME,
+    val explosionSounds: Boolean = true,
 ) {
     val boardPaletteId: String get() = themeId
 
@@ -69,6 +70,8 @@ class ThemePreferencesRepository(context: Context) {
 
     fun setSoundVolume(volume: Float) = update { it.copy(soundVolume = volume.coerceIn(0f, 1f)) }
 
+    fun setExplosionSounds(enabled: Boolean) = update { it.copy(explosionSounds = enabled) }
+
     fun reset() {
         prefs.edit().clear().apply()
         _state.value = AppPreferences()
@@ -84,6 +87,7 @@ class ThemePreferencesRepository(context: Context) {
             .putString(KEY_PREMOVE_MODE, next.premoveMode.name)
             .putBoolean(KEY_SOUNDS, next.moveSounds)
             .putFloat(KEY_SOUND_VOLUME, next.soundVolume)
+            .putBoolean(KEY_EXPLOSION_SOUNDS, next.explosionSounds)
             .apply()
         _state.value = next
     }
@@ -101,6 +105,7 @@ class ThemePreferencesRepository(context: Context) {
         moveSounds = prefs.getBoolean(KEY_SOUNDS, true),
         soundVolume = prefs.getFloat(KEY_SOUND_VOLUME, ChessSoundPlayer.DEFAULT_VOLUME)
             .coerceIn(0f, 1f),
+        explosionSounds = prefs.getBoolean(KEY_EXPLOSION_SOUNDS, true),
     )
 
     private fun readPremoveMode(prefs: android.content.SharedPreferences): PremoveMode {
@@ -123,6 +128,7 @@ class ThemePreferencesRepository(context: Context) {
         const val KEY_PREMOVE_MODE = "premove_mode"
         const val KEY_SOUNDS = "move_sounds"
         const val KEY_SOUND_VOLUME = "sound_volume"
+        const val KEY_EXPLOSION_SOUNDS = "explosion_sounds"
     }
 }
 
