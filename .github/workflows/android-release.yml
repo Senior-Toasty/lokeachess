@@ -306,11 +306,20 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Cache Robolectric Android SDK jars
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/robolectric-sdks
+          key: robolectric-sdks-${{ hashFiles('gradle/libs.versions.toml', 'gradle/robolectric-sdks.txt') }}
+
+      - name: Pre-fetch Robolectric Android SDK jars
+        run: bash scripts/fetch_robolectric_sdks.sh "${{ runner.temp }}/robolectric-sdks"
+
       - name: Run Android release unit tests
         env:
           LOKEACHESS_REQUIRE_RUST: "true"
           LOKEACHESS_REQUIRE_STOCKFISH: "true"
-        run: gradle testReleaseUnitTest -Plokeachess.versionCode="$LOKEACHESS_VERSION_CODE" -Plokeachess.versionName="$LOKEACHESS_VERSION_NAME" --stacktrace
+        run: gradle testReleaseUnitTest -Plokeachess.versionCode="$LOKEACHESS_VERSION_CODE" -Plokeachess.versionName="$LOKEACHESS_VERSION_NAME" -Plokeachess.robolectricDependencyDir="${{ runner.temp }}/robolectric-sdks" --stacktrace
 
       - name: Run Android release lint
         env:

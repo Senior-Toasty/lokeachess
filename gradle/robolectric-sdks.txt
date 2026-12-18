@@ -1,0 +1,11 @@
+# Robolectric Android SDK jars the unit tests need.
+#
+# Format: <api-level> <maven-version>
+#
+# scripts/fetch_robolectric_sdks.sh downloads these into a flat directory so the tests run
+# with robolectric.dependency.dir and never download anything at test time. The Maven version
+# is the one the pinned Robolectric release (gradle/libs.versions.toml) resolves for that API
+# level; after bumping Robolectric, re-check both lines. The script fails when a test asks for
+# an API level that is not listed here, so a stale entry cannot go unnoticed.
+34 14-robolectric-10818077-i7
+35 15-robolectric-12650502-i7
