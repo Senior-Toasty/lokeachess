@@ -53,6 +53,7 @@ import com.lokeachess.app.ui.components.MiniBoard
 import com.lokeachess.app.update.UpdateDiagnostics
 import com.lokeachess.app.ui.components.ScreenSurface
 import com.lokeachess.core.chess.game.BoardOrientationMode
+import com.lokeachess.core.chess.game.PremoveMode
 import com.lokeachess.core.designsystem.components.LokeBadge
 import com.lokeachess.core.designsystem.components.LokeBorderedSurface
 import com.lokeachess.core.designsystem.components.LokeClickableSurface
@@ -72,7 +73,7 @@ fun ThemeScreen(
     onSelectPalette: (String) -> Unit,
     onShowCoordinates: (Boolean) -> Unit,
     onHighlightLegalMoves: (Boolean) -> Unit,
-    onPremoves: (Boolean) -> Unit,
+    onPremoveMode: (PremoveMode) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
@@ -242,7 +243,7 @@ fun ThemeScreen(
                 tints = tints,
                 onShowCoordinates = onShowCoordinates,
                 onHighlightLegalMoves = onHighlightLegalMoves,
-                onPremoves = onPremoves,
+                onPremoveMode = onPremoveMode,
                 onMoveSounds = onMoveSounds,
                 onSetOrientation = onSetOrientation,
                 onSymmetricPieces = onSymmetricPieces,
@@ -274,7 +275,7 @@ private fun ThemeSettingsSheet(
     tints: LokeTints,
     onShowCoordinates: (Boolean) -> Unit,
     onHighlightLegalMoves: (Boolean) -> Unit,
-    onPremoves: (Boolean) -> Unit,
+    onPremoveMode: (PremoveMode) -> Unit,
     onMoveSounds: (Boolean) -> Unit,
     onSetOrientation: (BoardOrientationMode) -> Unit,
     onSymmetricPieces: (Boolean) -> Unit,
@@ -381,10 +382,25 @@ private fun ThemeSettingsSheet(
                     checked = state.preferences.highlightLegalMoves,
                     onCheckedChange = onHighlightLegalMoves,
                 )
-                LokeToggleRow(
-                    label = "Premoves",
-                    checked = state.preferences.premoves,
-                    onCheckedChange = onPremoves,
+                Text(
+                    text = "Premoves",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                LokeSegmentedPills(
+                    options = PREMOVE_MODE_LABELS,
+                    selectedIndex = PremoveMode.entries.indexOf(state.preferences.premoveMode)
+                        .coerceAtLeast(0),
+                    onSelect = { index ->
+                        onPremoveMode(
+                            PremoveMode.entries.getOrElse(index) { PremoveMode.ONE },
+                        )
+                    },
+                )
+                Text(
+                    text = "Queued while the opponent moves. Each premove costs 0.1 s.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 LokeToggleRow(
                     label = "Soft move sounds",
@@ -582,3 +598,5 @@ private fun PaletteTile(
 }
 
 private const val ALL_CATEGORIES = "All"
+
+private val PREMOVE_MODE_LABELS = listOf("Off", "One move", "Multiple")

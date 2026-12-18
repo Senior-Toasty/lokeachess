@@ -242,7 +242,7 @@ fun LokeachessNavHost(
                     onSelectPalette = vm::selectPalette,
                     onShowCoordinates = vm::setShowCoordinates,
                     onHighlightLegalMoves = vm::setHighlightLegalMoves,
-                    onPremoves = vm::setPremoves,
+                    onPremoveMode = vm::setPremoveMode,
                     onMoveSounds = vm::setMoveSounds,
                     onSetOrientation = vm::setBoardOrientationMode,
                     onSymmetricPieces = vm::setSymmetricPieceOrientation,

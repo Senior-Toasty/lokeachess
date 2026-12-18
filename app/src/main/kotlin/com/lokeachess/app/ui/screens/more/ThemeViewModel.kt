@@ -10,6 +10,7 @@ import com.lokeachess.app.data.PaletteAssetLoader
 import com.lokeachess.app.update.UpdateRepository
 import com.lokeachess.app.update.UpdateUiState
 import com.lokeachess.core.chess.game.BoardOrientationMode
+import com.lokeachess.core.chess.game.PremoveMode
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.GameSettings
 import com.lokeachess.core.rust.BoardPieceModel
@@ -83,7 +84,7 @@ class ThemeViewModel(
 
     fun setHighlightLegalMoves(enabled: Boolean) = preferencesRepository.setHighlightLegalMoves(enabled)
 
-    fun setPremoves(enabled: Boolean) = preferencesRepository.setPremoves(enabled)
+    fun setPremoveMode(mode: PremoveMode) = preferencesRepository.setPremoveMode(mode)
 
     fun setMoveSounds(enabled: Boolean) = preferencesRepository.setMoveSounds(enabled)
 

@@ -181,7 +181,7 @@ class GameViewModel(
                 _state.update { current ->
                     current.copy(
                         premovesEnabled = prefs.premoves,
-                        premoveMode = if (prefs.premoves) PremoveMode.ONE else PremoveMode.OFF,
+                        premoveMode = prefs.premoveMode,
                         premoves = if (prefs.premoves) current.premoves else PremoveQueue(),
                         premoveTargets = if (prefs.premoves) current.premoveTargets else emptyList(),
                         selectedSquare = if (prefs.premoves) current.selectedSquare else null,
