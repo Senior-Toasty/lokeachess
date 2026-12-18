@@ -186,11 +186,9 @@ object ReleaseAssets {
     fun parseChecksum(text: String, expectedAssetName: String? = null): String? {
         val lines = text.replace("\r\n", "\n").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
-        val line = expectedAssetName
-            ?.let { name -> lines.firstOrNull { it.contains(name, ignoreCase = true) } }
-            ?: lines.first()
-        return HexDigest.find(line)?.value?.lowercase()
-            ?: lines.firstNotNullOfOrNull { HexDigest.find(it)?.value?.lowercase() }
+        val named = expectedAssetName?.let { name -> lines.firstOrNull { it.contains(name, ignoreCase = true) } }
+        if (named != null) return HexDigest.find(named)?.value?.lowercase()
+        return lines.firstNotNullOfOrNull { HexDigest.find(it)?.value?.lowercase() }
     }
 
     private val HexDigest = Regex("(?i)\\b[0-9a-f]{64}\\b")

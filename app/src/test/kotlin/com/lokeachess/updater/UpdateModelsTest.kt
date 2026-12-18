@@ -155,6 +155,14 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun aNamedLineWithoutADigestIsNotReplacedByAnotherFilesDigest() {
+        val other = "d".repeat(64)
+        val text = "$other  other.apk\nlokeachess-release.apk\n"
+        assertNull(ReleaseAssets.parseChecksum(text, "lokeachess-release.apk"))
+        assertEquals(other, ReleaseAssets.parseChecksum(text, "missing.apk"))
+    }
+
+    @Test
     fun checksumFilesWithoutAUsableDigestReturnNull() {
         val digest = "c".repeat(64)
         assertEquals(
