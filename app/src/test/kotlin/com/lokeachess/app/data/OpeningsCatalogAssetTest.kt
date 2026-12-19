@@ -264,15 +264,29 @@ class OpeningsCatalogAssetTest {
 
     @Test
     fun theLookupIndexesAreTheOnesTheQueriesUse() {
-        assertEquals("idx_openings_pos", indexFor("SELECT id FROM openings WHERE pos_key = X'00'"))
+        assertEquals(
+            "idx_openings_pos",
+            searchedIndex("SELECT id FROM openings WHERE pos_key = X'00'"),
+        )
         assertEquals(
             "idx_openings_parent",
-            indexFor("SELECT id FROM openings WHERE parent_key = X'00'"),
+            searchedIndex("SELECT id FROM openings WHERE parent_key = X'00'"),
         )
-        assertEquals("idx_openings_eco", indexFor("SELECT id FROM openings WHERE eco = 'B90'"))
-        // A leading-wildcard LIKE cannot narrow rows with an index: the plan is a scan (over a
-        // covering index at best), which is why no name index is shipped.
-        assertEquals(null, indexFor("SELECT id FROM openings WHERE name LIKE '%sicil%'"))
+        assertEquals("idx_openings_eco", searchedIndex("SELECT id FROM openings WHERE eco = 'B90'"))
+        // `allOpenings` reads the eco index whole instead of the table and a temporary sort.
+        assertEquals(
+            "idx_openings_eco",
+            indexInPlan("SELECT id FROM openings ORDER BY eco, name"),
+        )
+        // `findByEco`'s LIKE with a trailing COLLATE NOCASE defeats the optimisation, so it
+        // scans; 0.28 ms for 3,865 rows is not worth changing a working query for.
+        assertEquals(
+            null,
+            searchedIndex("SELECT id FROM openings WHERE eco LIKE 'B90%' ESCAPE '\\' COLLATE NOCASE"),
+        )
+        // A leading-wildcard LIKE cannot narrow rows with an index at all, which is why no
+        // name index is shipped.
+        assertEquals(null, searchedIndex("SELECT id FROM openings WHERE name LIKE '%sicil%'"))
     }
 
     @Test
@@ -349,13 +363,19 @@ class OpeningsCatalogAssetTest {
         }
     }
 
-    /** The index a single-table query searches with, or null when it scans. */
-    private fun indexFor(sql: String): String? =
+    private fun planDetails(sql: String): List<String> =
         database.rawQuery("EXPLAIN QUERY PLAN $sql", emptyArray()).use { cursor ->
-            val details = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
-            details.filter { it.startsWith("SEARCH") }
-                .firstNotNullOfOrNull { INDEX_IN_PLAN.find(it)?.groupValues?.get(2) }
+            buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
         }
+
+    /** The index a query narrows rows with, or null when it reads every row. */
+    private fun searchedIndex(sql: String): String? =
+        planDetails(sql).filter { it.startsWith("SEARCH") }
+            .firstNotNullOfOrNull { INDEX_IN_PLAN.find(it)?.groupValues?.get(2) }
+
+    /** The index a query reads through, whether it searches it or scans it whole. */
+    private fun indexInPlan(sql: String): String? =
+        planDetails(sql).firstNotNullOfOrNull { INDEX_IN_PLAN.find(it)?.groupValues?.get(2) }
 
     private fun rowCount(sql: String): Int = database.rawQuery(sql, emptyArray()).use { it.count }
 

@@ -252,8 +252,11 @@ only Kotlin edit in Phase 2B is the catalog's KDoc, which now lists the full sch
   invisible to them;
 * the original five columns are still the first five, in their original order (asserted with
   `PRAGMA table_info`);
-* `findByEco` uses `idx_openings_eco`; `EXPLAIN QUERY PLAN` for the position and continuation
-  lookups is asserted too;
+* `allOpenings` is served by `idx_openings_eco` (covering scan, no temporary B-tree) and exact
+  `eco` lookups search with it; `EXPLAIN QUERY PLAN` for the position and continuation lookups
+  is asserted too. `findByEco` itself scans: its `LIKE … COLLATE NOCASE` defeats SQLite's LIKE
+  optimisation (a `NOCASE` index does not change the plan, measured), and 0.28 ms on 3,865
+  rows does not justify changing a working query;
 * 3,661 of the 3,664 rows the old catalog shares with the new one are identical in
   `eco`/`uci`/`epd`; §9 explains every added, removed and changed row;
 * `app/src/test/kotlin/com/lokeachess/app/data/OpeningsCatalogAssetTest.kt` (17 tests) drives
@@ -318,7 +321,7 @@ Only indexes a query reads are shipped:
 | --- | --- | --- |
 | `idx_openings_pos` | `pos_key` | Position lookup (recognition, Phase 2C) |
 | `idx_openings_parent` | `parent_key` | Continuations: the lines that start from a position |
-| `idx_openings_eco` | `(eco, name)` | `findByEco` and the `ORDER BY eco, name` of `allOpenings` |
+| `idx_openings_eco` | `(eco, name)` | `allOpenings` (covering scan, no temporary B-tree) and exact `eco` lookups |
 
 Two candidates were measured and **not** shipped, because nothing reads them yet:
 
@@ -354,7 +357,7 @@ Desktop SQLite 3.46.1 in this container (4 vCPU) — **not** an Android device:
 | `pos_key` lookup (index) | 0.014 ms |
 | `parent_key` lookup (index) | 0.014 ms |
 | `findByEpd` (scan) | 0.306 ms |
-| `findByEco('B90')` (index) | 0.282 ms |
+| `findByEco('B90')` (scan; see §10) | 0.282 ms |
 | `searchOpenings('sicil')` | 0.952 ms |
 | `searchOpenings('')` (first page) | 0.052 ms |
 | `allOpenings()` (3,865 rows) | 3.6 ms |
