@@ -1,253 +1,187 @@
 package com.lokeachess.app.ui.screens.openings
 
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.lokeachess.app.data.LocalAppPreferences
-import com.lokeachess.app.ui.components.BoardArrow
-import com.lokeachess.app.ui.components.ChessBoard
-import com.lokeachess.app.ui.components.LichessShapeColors
 import com.lokeachess.app.ui.components.ScreenSurface
-import com.lokeachess.app.ui.components.uciSquares
+import com.lokeachess.core.chess.catalog.OpeningFamilySummary
+import com.lokeachess.core.chess.catalog.OpeningSummary
 import com.lokeachess.core.designsystem.components.LokeBadge
+import com.lokeachess.core.designsystem.components.LokeErrorState
 import com.lokeachess.core.designsystem.components.LokeIconButton
 import com.lokeachess.core.designsystem.components.LokeLoadingState
-import com.lokeachess.core.designsystem.components.LokeSectionLabel
+import com.lokeachess.core.designsystem.components.LokeSegmentedPills
 import com.lokeachess.core.designsystem.components.LokeTonalButton
-import com.lokeachess.core.designsystem.components.LokeClickableSurface
 import com.lokeachess.core.designsystem.theme.LokeSpacing
-import com.lokeachess.core.designsystem.theme.LokeType
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
 
+private val sections = listOf("Browse", "Search", "Position")
+
+/**
+ * The offline opening explorer: browse the catalogue by ECO volume and family, search it, or
+ * walk the board and see which openings reach the position. The detail view sits on top of the
+ * list, so the system back button unwinds it before it leaves the screen.
+ */
 @Composable
 fun OpeningsScreen(
     state: OpeningsUiState,
     onBack: () -> Unit,
+    onNavigateBack: () -> Unit,
+    onSection: (OpeningsSection) -> Unit,
+    onSelectVolume: (String?) -> Unit,
+    onOpenFamily: (OpeningFamilySummary) -> Unit,
+    onCloseFamily: () -> Unit,
+    onLoadMoreFamilies: () -> Unit,
+    onLoadMoreFamilyOpenings: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSubmitSearch: () -> Unit,
+    onLoadMoreSearch: () -> Unit,
+    onOpenOpening: (OpeningSummary) -> Unit,
+    onExploreOpening: (OpeningSummary) -> Unit,
     onSelectContinuation: (OpeningContinuation) -> Unit,
     onStepBack: () -> Unit,
     onStepForward: () -> Unit,
     onReset: () -> Unit,
     onFlip: () -> Unit,
     onPreviewMove: (String?) -> Unit,
+    onSquareClick: (String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val preferences = LocalAppPreferences.current
-    val tints = LocalLokeTints.current
-    val position = state.position
-    val previewUci = state.previewUci?.takeIf { it.length >= 4 }
-    val previewArrow = previewUci?.let {
-        BoardArrow(
-            from = it.take(2),
-            to = it.substring(2, 4),
-            color = LichessShapeColors.Green,
-        )
+    BackHandler(enabled = state.canNavigateBack) { onNavigateBack() }
+
+    val detail = state.detail
+    if (detail != null) {
+        ScreenSurface(modifier = modifier) {
+            OpeningDetailScreen(
+                detail = detail,
+                flipped = state.flipped,
+                onBack = onNavigateBack,
+                onFlip = onFlip,
+                onOpenOpening = onOpenOpening,
+                onExplore = onExploreOpening,
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.TopCenter),
+            )
+        }
+        return
     }
 
     ScreenSurface(modifier = modifier) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = LokeSpacing.PageMargin)
-                .padding(top = LokeSpacing.Lg, bottom = LokeSpacing.BottomBarClearance)
                 .align(Alignment.TopCenter),
+            contentPadding = PaddingValues(
+                start = LokeSpacing.PageMargin,
+                end = LokeSpacing.PageMargin,
+                top = LokeSpacing.Lg,
+                bottom = LokeSpacing.BottomBarClearance,
+            ),
             verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LokeIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = onBack,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    size = 56,
-                )
-                Text(
-                    text = "Openings",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                LokeBadge(
-                    text = "${state.lineUci.size} plies",
-                    containerColor = tints.washMint,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+            item(key = "header") {
+                ExplorerHeader(
+                    state = state,
+                    onBack = if (state.openFamily == null) onBack else onCloseFamily,
                 )
             }
 
             if (state.isLoading) {
-                LokeLoadingState(message = "Reading the bundled opening book…")
-                return@Column
-            }
-            if (position == null) {
-                Text(
-                    text = state.errorMessage ?: "This line could not be replayed.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                LokeTonalButton(
-                    text = "Try again",
-                    onClick = onRetry,
-                    leadingIcon = Icons.Filled.Refresh,
-                )
-                return@Column
+                item(key = "loading") {
+                    LokeLoadingState(message = "Reading the bundled opening book…")
+                }
+                return@LazyColumn
             }
 
-            ChessBoard(
-                pieces = position.pieces,
-                onSquareClick = {},
-                enabled = false,
-                flipped = state.flipped,
-                lastMoveSquares = state.lineUci.lastOrNull()?.let(::uciSquares).orEmpty(),
-                showCoordinates = preferences.showCoordinates,
-                highlightLegalMoves = false,
-                arrows = listOfNotNull(previewArrow),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = tints.washLilac,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = state.openingName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        state.openingEco?.let {
-                            Text(
-                                text = it,
-                                style = LokeType.MonoSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (state.loadError != null) {
+                item(key = "load-error") {
+                    LokeErrorState(
+                        title = "The opening book could not be read",
+                        message = state.loadError,
+                        action = {
+                            LokeTonalButton(
+                                text = "Try again",
+                                onClick = onRetry,
+                                leadingIcon = Icons.Filled.Refresh,
                             )
-                        }
-                    }
-                    Text(
-                        text = state.lineSan.ifBlank { "Choose a first move below." },
-                        style = LokeType.MonoSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        },
                     )
-                    state.localOpening?.let { opening ->
-                        Text(
-                            text = "Bundled book · ${opening.uciMoves.size} moves",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
                 }
+                return@LazyColumn
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LokeIconButton(
-                    icon = Icons.Filled.SwapVert,
-                    contentDescription = "Flip board",
-                    onClick = onFlip,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    size = 56,
-                )
-                LokeTonalButton(
-                    text = "Back",
-                    onClick = onStepBack,
-                    enabled = state.canGoBack,
-                    modifier = Modifier.weight(1f),
-                    leadingIcon = Icons.Filled.ChevronLeft,
-                )
-                LokeTonalButton(
-                    text = "Next",
-                    onClick = onStepForward,
-                    enabled = state.canGoForward,
-                    modifier = Modifier.weight(1f),
-                    leadingIcon = Icons.Filled.ChevronRight,
-                )
-                LokeIconButton(
-                    icon = Icons.Filled.Refresh,
-                    contentDescription = "Reset line",
-                    onClick = onReset,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    size = 56,
-                    enabled = state.lineUci.isNotEmpty(),
-                )
-            }
-
-            LokeSectionLabel(text = "Next moves")
-            if (state.continuations.isEmpty()) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+            item(key = "sections") {
+                LokeSegmentedPills(
+                    options = sections,
+                    selectedIndex = state.section.ordinal,
+                    onSelect = { index -> onSection(OpeningsSection.entries[index]) },
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "No continuation is stored for this position in the bundled opening book.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(LokeSpacing.Lg),
-                    )
-                }
-            } else {
-                state.continuations.forEach { continuation ->
-                    ContinuationRow(
-                        continuation = continuation,
-                        onClick = { onSelectContinuation(continuation) },
-                        onPreview = onPreviewMove,
-                    )
-                }
+                )
             }
 
-            state.errorMessage?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+            when (state.section) {
+                OpeningsSection.BROWSE -> browseSection(
+                    volumes = state.volumes,
+                    selectedVolume = state.selectedVolume,
+                    families = state.families,
+                    familiesLoading = state.familiesLoading,
+                    familiesExhausted = state.familiesExhausted,
+                    openFamily = state.openFamily,
+                    familyOpenings = state.familyOpenings,
+                    familyOpeningsLoading = state.familyOpeningsLoading,
+                    familyOpeningsExhausted = state.familyOpeningsExhausted,
+                    familyError = state.familyError,
+                    onSelectVolume = onSelectVolume,
+                    onOpenFamily = onOpenFamily,
+                    onCloseFamily = onCloseFamily,
+                    onLoadMoreFamilies = onLoadMoreFamilies,
+                    onLoadMoreFamilyOpenings = onLoadMoreFamilyOpenings,
+                    onOpenOpening = onOpenOpening,
+                    onRetry = onRetry,
                 )
-                LokeTonalButton(
-                    text = "Try again",
-                    onClick = onRetry,
-                    leadingIcon = Icons.Filled.Refresh,
+
+                OpeningsSection.SEARCH -> searchSection(
+                    query = state.query,
+                    results = state.searchResults,
+                    loading = state.searchLoading,
+                    exhausted = state.searchExhausted,
+                    ran = state.searchRan,
+                    error = state.searchError,
+                    totalOpenings = state.volumes.sumOf { it.openingCount },
+                    onQueryChange = onQueryChange,
+                    onSubmit = onSubmitSearch,
+                    onLoadMore = onLoadMoreSearch,
+                    onOpenOpening = onOpenOpening,
+                    onRetry = onRetry,
+                )
+
+                OpeningsSection.POSITION -> positionSection(
+                    state = state,
+                    onSquareClick = onSquareClick,
+                    onSelectContinuation = onSelectContinuation,
+                    onStepBack = onStepBack,
+                    onStepForward = onStepForward,
+                    onReset = onReset,
+                    onFlip = onFlip,
+                    onPreviewMove = onPreviewMove,
+                    onOpenOpening = onOpenOpening,
                 )
             }
         }
@@ -255,57 +189,44 @@ fun OpeningsScreen(
 }
 
 @Composable
-private fun ContinuationRow(
-    continuation: OpeningContinuation,
-    onClick: () -> Unit,
-    onPreview: (String?) -> Unit,
-) {
-    LokeClickableSurface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .pointerInput(continuation.uci) {
-                detectTapGestures(
-                    onPress = {
-                        onPreview(continuation.uci)
-                        tryAwaitRelease()
-                        onPreview(null)
-                    },
-                )
-            },
+private fun ExplorerHeader(state: OpeningsUiState, onBack: () -> Unit) {
+    val tints = LocalLokeTints.current
+    val family = state.openFamily
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Sm),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = LokeSpacing.Lg, vertical = LokeSpacing.Md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md),
-        ) {
+        LokeIconButton(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = if (family == null) "Back" else "Back to families",
+            onClick = onBack,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = continuation.san,
-                style = LokeType.MonoMedium,
+                text = family?.family ?: "Openings",
+                style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
             )
-            Column(modifier = Modifier.weight(1f)) {
+            if (family != null) {
                 Text(
-                    text = continuation.openingName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = continuation.eco,
+                    text = "${family.eco} · ${family.openingCount} openings",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Play ${continuation.san}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        }
+        if (family == null) {
+            val total = state.volumes.sumOf { it.openingCount }
+            if (total > 0) {
+                LokeBadge(
+                    text = total.toString(),
+                    containerColor = tints.washMint,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }

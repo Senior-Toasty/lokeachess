@@ -18,6 +18,22 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 
 ## Current state
 
+- **2026-12-19 (OpenHands — Phase 3: the opening explorer)**: The explorer is finished on
+  `feature/complete-implementation` and closes the Phase 2C gap: continuations now come from
+  `parent_key`, not `findByUciPrefix`, so a transposed line is both named and explorable. The
+  screen has three tabs (`Browse`, `Search`, `Board`) and a detail view, all offline.
+  `OpeningCatalog` gained `ecoVolumes`, paged `families`/`familyOpenings`/`searchCatalogue`/
+  `openingsAtPosition` and `openingByMoves`; `SqliteOpeningCatalog` implements them, treats a
+  single letter A–E as a whole ECO volume, and looks rows up by position key. The board tab
+  replays a real line, offers the book's continuations, accepts tap-to-move, and lists every
+  row that reaches the position — transpositions included — but only after replaying that row's
+  stored moves and checking the resulting key matches, so a bad row can never be shown as an
+  answer. The detail view replays the stored line, validates it against the row's own key, and
+  shows the SAN line, the parent and the stored variations. Tests: `OpeningSearchTest`,
+  `OpeningCatalogueExplorerTest` (bundled catalogue) and `OpeningsExplorerTest` (19 tests, a
+  python-chess-generated `FixtureChessGateway`). 519 unit tests pass, lint 0 errors (52
+  pre-existing warnings), `:app:assembleDebug` passes. **Not verified:** no device or emulator is
+  attached here, so the explorer has not been re-checked on hardware.
 - **2026-12-19 (OpenHands — Phase 2C: opening recognition)**: The upgraded catalog is now used
   during play. `CatalogOpeningRecognizer` (`core/chess/.../catalog/OpeningRecognition.kt`) takes
   the FEN list the app already has — `ChessGameState.positionFens` for the live game,
