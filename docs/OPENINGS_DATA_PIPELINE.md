@@ -85,7 +85,7 @@ CREATE INDEX idx_openings_eco    ON openings (eco, name);
 * `plies` is the number of half-moves, and `uci` is the whole line.
 * `pos_key` / `parent_key` are 16-byte SHA-256 prefixes (see §4).
 * `search_key` is the folded search form (see §5). It is stored but **not indexed**: nothing
-  queries it yet, and the index costs 32 KiB of compressed asset (349,644 → 381,108 B
+  queries it yet, and the index costs 30 KiB of compressed asset (349,644 → 379,860 B
   measured). It is added in the commit that introduces the query.
 * `user_version = 2`, `application_id = 0x4C4B4F50` ("LKOP").
 * `meta` carries the source revision, the licence, the per-file hashes, the counts and the
@@ -125,7 +125,7 @@ Decision: **exclude en passant**. Reasons, in order of weight:
    that reaches the same position without the double push — the transposition case the whole
    pipeline exists to support.
 2. Only 15 rows carry an ep square at all, so keeping it protects almost nothing.
-3. Castling rights *are* kept: they change what is legal, and 336 rows have none at all, so
+3. Castling rights *are* kept: they change what is legal, and 367 rows have none at all, so
    dropping them would merge positions that are genuinely different.
 
 The one collision is not hidden. `ALLOWED_POSITION_KEY_DUPLICATES` in the generator lists the
