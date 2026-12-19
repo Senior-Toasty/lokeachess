@@ -40,4 +40,8 @@ sealed interface LokeachessDestination {
 
     @Serializable
     data object Openings : LokeachessDestination
+
+    /** The player's own repertoires: preparation, saved lines and custom lines. */
+    @Serializable
+    data object Repertoires : LokeachessDestination
 }

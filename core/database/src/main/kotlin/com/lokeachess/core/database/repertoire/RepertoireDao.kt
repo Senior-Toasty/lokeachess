@@ -64,6 +64,36 @@ interface RepertoireDao {
     @Query("UPDATE repertoire_entries SET repertoire_id = :repertoireId, updated_at_epoch_ms = :now WHERE id = :id")
     suspend fun reassignEntry(id: Long, repertoireId: Long, now: Long)
 
+    @Query(
+        """
+        SELECT repertoire_id AS repertoireId,
+               COUNT(*) AS total,
+               SUM(CASE WHEN kind = 'CATALOG' THEN 1 ELSE 0 END) AS catalog,
+               SUM(CASE WHEN kind = 'CUSTOM' THEN 1 ELSE 0 END) AS custom,
+               SUM(CASE WHEN studied_count > 0 THEN 1 ELSE 0 END) AS studied,
+               SUM(CASE WHEN is_favourite = 1 THEN 1 ELSE 0 END) AS favourites,
+               MAX(last_studied_at_epoch_ms) AS lastStudied
+        FROM repertoire_entries
+        GROUP BY repertoire_id
+        """,
+    )
+    suspend fun progressCounts(): List<RepertoireProgressCounts>
+
+    @Query(
+        """
+        SELECT repertoire_id AS repertoireId, study_state AS state, COUNT(*) AS count
+        FROM repertoire_entries
+        GROUP BY repertoire_id, study_state
+        """,
+    )
+    suspend fun stateCounts(): List<RepertoireStateCount>
+
+    @Query(
+        "UPDATE repertoire_entries SET study_state = 'NOT_STUDIED', studied_count = 0, " +
+            "last_studied_at_epoch_ms = NULL, updated_at_epoch_ms = :now WHERE id = :id",
+    )
+    suspend fun resetStudy(id: Long, now: Long)
+
     @Insert
     suspend fun insertStudyEvent(event: RepertoireStudyEventEntity): Long
 

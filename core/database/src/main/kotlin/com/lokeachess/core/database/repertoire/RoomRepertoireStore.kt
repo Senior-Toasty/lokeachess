@@ -285,6 +285,33 @@ class RoomRepertoireStore(
         }
     }
 
+    override suspend fun resetStudy(entryId: Long): Result<Unit> = withContext(ioDispatcher) {
+        if (dao.entry(entryId) == null) return@withContext Result.failure(RepertoireError.NotFound)
+        dao.resetStudy(entryId, clock())
+        Result.success(Unit)
+    }
+
+    override suspend fun progressOfAll(): Map<Long, PreparationProgress> =
+        withContext(ioDispatcher) {
+            val states = dao.stateCounts().groupBy { it.repertoireId }
+            dao.progressCounts().associate { row ->
+                val byState = StudyState.entries.associateWith { state ->
+                    states[row.repertoireId].orEmpty()
+                        .firstOrNull { it.state == state.name }?.count ?: 0
+                }
+                row.repertoireId to PreparationProgress(
+                    repertoireId = row.repertoireId,
+                    totalEntries = row.total,
+                    catalogEntries = row.catalog,
+                    customEntries = row.custom,
+                    studiedEntries = row.studied,
+                    favouriteEntries = row.favourites,
+                    byState = byState,
+                    lastStudiedAtEpochMs = row.lastStudied,
+                )
+            }
+        }
+
     override suspend fun progress(repertoireId: Long): PreparationProgress = withContext(ioDispatcher) {
         val entries = dao.entries(repertoireId).map(RepertoireEntryEntity::toModel)
         RepertoireLines.progress(repertoireId, entries)

@@ -27,7 +27,9 @@ import com.lokeachess.core.designsystem.components.LokeIconButton
 import com.lokeachess.core.designsystem.components.LokeLoadingState
 import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeSectionLabel
+import com.lokeachess.app.ui.components.LokeMessageBanner
 import com.lokeachess.core.designsystem.components.LokeSurfaceCard
+import com.lokeachess.core.designsystem.components.LokeTonalButton
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LokeType
 
@@ -44,6 +46,9 @@ fun OpeningDetailScreen(
     onFlip: () -> Unit,
     onOpenOpening: (OpeningSummary) -> Unit,
     onExplore: (OpeningSummary) -> Unit,
+    onSaveToRepertoire: (() -> Unit)? = null,
+    saveMessage: String? = null,
+    onDismissSaveMessage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val preferences = LocalAppPreferences.current
@@ -136,6 +141,12 @@ fun OpeningDetailScreen(
             }
         }
 
+        saveMessage?.let { message ->
+            item(key = "detail-save-message") {
+                LokeMessageBanner(text = message, onDismiss = onDismissSaveMessage)
+            }
+        }
+
         item(key = "detail-meta") {
             LokeSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                 MetaRow(label = "ECO", value = summary.eco)
@@ -161,11 +172,26 @@ fun OpeningDetailScreen(
         }
 
         item(key = "detail-explore") {
-            LokePrimaryButton(
-                text = "Explore this line",
-                onClick = { onExplore(summary) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (onSaveToRepertoire == null) {
+                LokePrimaryButton(
+                    text = "Explore this line",
+                    onClick = { onExplore(summary) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Sm)) {
+                    LokeTonalButton(
+                        text = "Save to repertoire",
+                        onClick = onSaveToRepertoire,
+                        modifier = Modifier.weight(1f),
+                    )
+                    LokePrimaryButton(
+                        text = "Explore",
+                        onClick = { onExplore(summary) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
         item(key = "detail-parent-label") {

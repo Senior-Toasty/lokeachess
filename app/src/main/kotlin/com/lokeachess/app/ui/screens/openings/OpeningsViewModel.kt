@@ -8,6 +8,9 @@ import com.lokeachess.core.chess.catalog.EcoVolumeSummary
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.OpeningFamilySummary
 import com.lokeachess.core.chess.catalog.OpeningRecognizer
+import com.lokeachess.core.chess.repertoire.Repertoire
+import com.lokeachess.core.chess.repertoire.RepertoireStore
+import com.lokeachess.core.chess.repertoire.SaveEntryOutcome
 import com.lokeachess.core.chess.catalog.OpeningSummary
 import com.lokeachess.core.chess.catalog.PositionKeys
 import com.lokeachess.core.rust.ChessCoreGateway
@@ -19,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -99,15 +103,31 @@ data class OpeningsUiState(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val lineError: String? = null,
+
+    // Saving to a repertoire
+    val saveTargets: List<Repertoire> = emptyList(),
+    /** Set while the "save this line" dialog is open, with the line currently on the board. */
+    val saveDialog: SaveDialogUi? = null,
+    val saveMessage: String? = null,
 ) {
     /** True when the system back button should unwind the explorer instead of leaving it. */
     val canNavigateBack: Boolean get() = detail != null || openFamily != null
 }
 
+/** The line the player is looking at, ready to be saved into one of their repertoires. */
+data class SaveDialogUi(
+    val opening: OpeningSummary,
+    val lineUci: List<String>,
+    val targets: List<Repertoire>,
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
 class OpeningsViewModel(
     private val catalog: OpeningCatalog,
     private val chessCore: ChessCoreGateway,
     private val openingRecognizer: OpeningRecognizer,
+    private val repertoireStore: RepertoireStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OpeningsUiState())
@@ -123,6 +143,7 @@ class OpeningsViewModel(
     private val future = ArrayDeque<List<String>>()
 
     init {
+        loadRepertoireTargets()
         loadBrowse()
         loadLine(emptyList(), recordHistory = false)
     }
@@ -488,6 +509,107 @@ class OpeningsViewModel(
 
     fun toggleFlip() {
         _state.update { it.copy(flipped = !it.flipped) }
+    }
+
+    // -------------------------------------------------------- saving to a repertoire
+
+    private fun loadRepertoireTargets() {
+        val store = repertoireStore ?: return
+        viewModelScope.launch {
+            val targets = runCatching { store.observeRepertoires().first() }.getOrElse { error ->
+                Log.w(TAG, "Could not read the repertoires", error)
+                emptyList()
+            }
+            _state.update { current ->
+                current.copy(
+                    saveTargets = targets,
+                    saveDialog = current.saveDialog?.copy(targets = targets),
+                )
+            }
+        }
+    }
+
+    /** Opens the save dialog for the opening on the detail screen and the line on the board. */
+    fun openSaveDialog() {
+        val opening = _state.value.detail?.summary ?: return
+        val line = _state.value.lineUci
+        _state.update {
+            it.copy(
+                saveDialog = SaveDialogUi(
+                    opening = opening,
+                    lineUci = line.ifEmpty { opening.uciMoves },
+                    targets = it.saveTargets,
+                ),
+            )
+        }
+        // The player may have made a repertoire since this screen was opened.
+        loadRepertoireTargets()
+    }
+
+    fun dismissSaveDialog() = _state.update { it.copy(saveDialog = null) }
+
+    fun dismissSaveMessage() = _state.update { it.copy(saveMessage = null) }
+
+    /**
+     * Saves the line into the chosen repertoire. A line that is exactly the catalogue opening is
+     * stored as that opening; anything walked further is stored as the player's own line, with
+     * its keys taken from the replayed positions.
+     */
+    fun saveToRepertoire(repertoireId: Long) {
+        val dialog = _state.value.saveDialog ?: return
+        val store = repertoireStore ?: return
+        _state.update { current ->
+            current.copy(saveDialog = dialog.copy(saving = true, error = null))
+        }
+        viewModelScope.launch {
+            val line = dialog.lineUci
+            val isCatalogueLine = line == dialog.opening.uciMoves
+            val result = if (isCatalogueLine) {
+                store.saveCatalogOpening(repertoireId, dialog.opening)
+            } else {
+                val replay = chessCore.replayGameLine(initialFen = null, movesUci = line).getOrNull()
+                val finalKey = replay?.let { PositionKeys.of(it.currentPosition.fen) }
+                val parentKey = replay?.let { game ->
+                    if (game.appliedMoves.size > 1) {
+                        PositionKeys.of(game.appliedMoves[game.appliedMoves.size - 2].positionAfter.fen)
+                    } else {
+                        PositionKeys.of(game.initialFen)
+                    }
+                }
+                if (replay == null || finalKey == null || parentKey == null) {
+                    Result.failure(IllegalStateException("That line could not be saved."))
+                } else {
+                    store.saveCustomLine(
+                        repertoireId = repertoireId,
+                        name = "${dialog.opening.name} (my line)",
+                        initialFen = null,
+                        uciMoves = line,
+                        posKey = finalKey,
+                        parentKey = parentKey,
+                    )
+                }
+            }
+            result
+                .onSuccess { outcome ->
+                    val name = _state.value.saveTargets.firstOrNull { it.id == repertoireId }?.name
+                    val text = when (outcome) {
+                        is SaveEntryOutcome.Saved -> "Saved to \"${name ?: "your repertoire"}\"."
+                        is SaveEntryOutcome.Duplicate -> "That line is already in ${name ?: "that repertoire"}."
+                    }
+                    _state.update { it.copy(saveDialog = null, saveMessage = text) }
+                }
+                .onFailure { error ->
+                    _state.update { current ->
+                        val shown = current.saveDialog ?: return@update current
+                        current.copy(
+                            saveDialog = shown.copy(
+                                saving = false,
+                                error = error.message ?: "That line could not be saved.",
+                            ),
+                        )
+                    }
+                }
+        }
     }
 
     fun previewMove(uci: String?) {

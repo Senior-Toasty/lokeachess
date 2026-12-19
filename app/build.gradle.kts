@@ -145,5 +145,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    // Only for the tests: they build the same Room database the app ships with, in memory.
+    testImplementation(libs.androidx.room.runtime)
     testImplementation(libs.androidx.test.core)
 }

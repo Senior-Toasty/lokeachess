@@ -15,6 +15,7 @@ import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.chess.game.GamePersistenceStore
 import com.lokeachess.core.chess.game.LocalChessGameEngine
+import com.lokeachess.core.chess.repertoire.RepertoireStore
 import com.lokeachess.core.database.LokeachessDatabaseFactory
 import com.lokeachess.core.database.catalog.SqliteOpeningCatalog
 import com.lokeachess.core.database.catalog.SqlitePuzzleCatalog
@@ -41,6 +42,11 @@ class AppContainer(
 ) {
     val gamePersistenceStore: GamePersistenceStore by lazy {
         LokeachessDatabaseFactory.createPersistenceStore(applicationContext)
+    }
+
+    /** Personal repertoires live in the app's own database, never in the opening catalogue. */
+    val repertoireStore: RepertoireStore by lazy {
+        LokeachessDatabaseFactory.createRepertoireStore(applicationContext)
     }
 
     val openingCatalog: OpeningCatalog by lazy {

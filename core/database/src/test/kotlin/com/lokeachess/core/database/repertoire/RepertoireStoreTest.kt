@@ -387,6 +387,49 @@ class RepertoireStoreTest {
         assertEquals(black.id, store.observeEntries(black.id).first().single().repertoireId)
     }
 
+    @Test
+    fun resettingAStudyClearsTheCountersAndKeepsTheHistory() = runTest {
+        val repertoire = store.createRepertoire("White", RepertoireColor.WHITE).getOrThrow()
+        val entry = (
+            store.saveCatalogOpening(repertoire.id, sicilian()).getOrThrow() as SaveEntryOutcome.Saved
+            ).entry
+        store.recordStudy(entry.id, StudyState.CONFIDENT, 8_000L).getOrThrow()
+
+        store.resetStudy(entry.id).getOrThrow()
+
+        val reset = store.entry(entry.id)!!
+        assertEquals(StudyState.NOT_STUDIED, reset.studyState)
+        assertEquals(0, reset.studiedCount)
+        assertNull(reset.lastStudiedAtEpochMs)
+        assertFalse(reset.studied)
+        // The session is still on record; only the line's own counters were cleared.
+        assertEquals(1, store.studyEvents(entry.id).size)
+    }
+
+    @Test
+    fun theOverviewCountsEveryRepertoireWithoutLoadingItsLines() = runTest {
+        val white = store.createRepertoire("White", RepertoireColor.WHITE).getOrThrow()
+        val black = store.createRepertoire("Black", RepertoireColor.BLACK).getOrThrow()
+        val entry = (
+            store.saveCatalogOpening(white.id, sicilian()).getOrThrow() as SaveEntryOutcome.Saved
+            ).entry
+        store.saveCustomLine(white.id, "Mine", null, listOf("d2d4"), "p", "q").getOrThrow()
+        store.recordStudy(entry.id, StudyState.LEARNING, 9_000L).getOrThrow()
+
+        val overview = store.progressOfAll()
+
+        // A repertoire with no lines has no row to count, so the caller defaults it to empty.
+        assertEquals(setOf(white.id), overview.keys)
+        val whiteProgress = overview.getValue(white.id)
+        assertEquals(2, whiteProgress.totalEntries)
+        assertEquals(1, whiteProgress.catalogEntries)
+        assertEquals(1, whiteProgress.customEntries)
+        assertEquals(1, whiteProgress.studiedEntries)
+        assertEquals(1, whiteProgress.byState[StudyState.LEARNING])
+        assertEquals(9_000L, whiteProgress.lastStudiedAtEpochMs)
+        assertFalse(overview.containsKey(black.id))
+    }
+
     private fun sicilian() = OpeningSummary(
         id = 42,
         eco = "B20",

@@ -60,6 +60,10 @@ fun OpeningsScreen(
     onPreviewMove: (String?) -> Unit,
     onSquareClick: (String) -> Unit,
     onRetry: () -> Unit,
+    onOpenSaveDialog: () -> Unit = {},
+    onDismissSaveDialog: () -> Unit = {},
+    onSaveToRepertoire: (Long) -> Unit = {},
+    onDismissSaveMessage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = state.canNavigateBack) { onNavigateBack() }
@@ -74,9 +78,19 @@ fun OpeningsScreen(
                 onFlip = onFlip,
                 onOpenOpening = onOpenOpening,
                 onExplore = onExploreOpening,
+                onSaveToRepertoire = onOpenSaveDialog,
+                saveMessage = state.saveMessage,
+                onDismissSaveMessage = onDismissSaveMessage,
                 modifier = Modifier
                     .widthIn(max = 720.dp)
                     .align(Alignment.TopCenter),
+            )
+        }
+        state.saveDialog?.let { dialog ->
+            SaveToRepertoireDialog(
+                dialog = dialog,
+                onDismiss = onDismissSaveDialog,
+                onSave = onSaveToRepertoire,
             )
         }
         return

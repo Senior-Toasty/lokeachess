@@ -18,6 +18,24 @@ Stack: Kotlin with Jetpack Compose (UI and Android code) + Rust (chess logic and
 
 ## Current state
 
+- **2026-12-19 (OpenHands — Phase 4: personal repertoires)**: The app now has repertoires.
+  `RepertoireStore` (`core/chess/.../repertoire/`) is the contract; `RoomRepertoireStore`
+  (`core/database/.../repertoire/`) is the Room implementation on schema **v4** (repertoires,
+  entries, study events; `4.json` exported, `RepertoireMigrationTest` covers v3→v4).
+  `RepertoireLines` builds the line tree from the stored `parent_key`s, counts the studied share
+  per repertoire and compares a saved game with the repertoire. The UI is
+  `ui/screens/repertoire/` (`RepertoireScreen`, list, detail, review, editor, compare, dialogs)
+  reached from the Home shortcuts and `LokeachessDestination.Repertoires`. The explorer can save
+  the book line or the variation walked on the board (`SaveToRepertoireDialog`,
+  `OpeningsViewModel.saveToRepertoire`), and `LokeMessageBanner` is the shared one-line result
+  banner. Study states are not-studied/learning/practised/confident; deleting a repertoire takes
+  its lines and their history with it; the same line is never stored twice in one repertoire.
+  Tests: `RepertoireStoreTest` 22, `RepertoireMigrationTest` 2, `RepertoireViewModelTest` 21 and
+  `OpeningsRepertoireSaveTest` 4, all against real Room databases (the view-model tests use a
+  `TrackedRepertoireStore` wrapper so a test knows when the database has gone quiet).
+  `./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug` = 582 tests, 0 failures, lint 0
+  errors (54 pre-existing warnings). **Not verified:** no device or emulator is attached here, so
+  none of the repertoire screens have been exercised on hardware.
 - **2026-12-19 (OpenHands — Phase 3: the opening explorer)**: The explorer is finished on
   `feature/complete-implementation` and closes the Phase 2C gap: continuations now come from
   `parent_key`, not `findByUciPrefix`, so a transposed line is both named and explorable. The

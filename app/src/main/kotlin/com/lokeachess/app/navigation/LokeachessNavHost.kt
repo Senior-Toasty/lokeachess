@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +51,9 @@ import com.lokeachess.app.ui.screens.home.HomeViewModel
 import com.lokeachess.app.ui.screens.more.ThemeScreen
 import com.lokeachess.app.ui.screens.more.ThemeViewModel
 import com.lokeachess.app.ui.screens.openings.OpeningsScreen
+import com.lokeachess.app.ui.screens.repertoire.RepertoireActions
+import com.lokeachess.app.ui.screens.repertoire.RepertoireScreen
+import com.lokeachess.app.ui.screens.repertoire.RepertoireViewModel
 import com.lokeachess.app.ui.screens.openings.OpeningsViewModel
 import com.lokeachess.app.ui.screens.play.PlaySetupScreen
 import com.lokeachess.app.ui.screens.play.PlaySetupViewModel
@@ -128,6 +132,7 @@ fun LokeachessNavHost(
                     onOpenPuzzles = { navController.selectTab(LokeachessDestination.Puzzles) },
                     onOpenClock = { navController.navigate(LokeachessDestination.ChessClock) },
                     onOpenOpenings = { navController.navigate(LokeachessDestination.Openings) },
+                    onOpenRepertoires = { navController.navigate(LokeachessDestination.Repertoires) },
                 )
             }
 
@@ -344,6 +349,7 @@ fun LokeachessNavHost(
                             catalog = appContainer.openingCatalog,
                             chessCore = appContainer.chessCoreGateway,
                             openingRecognizer = appContainer.openingRecognizer,
+                            repertoireStore = appContainer.repertoireStore,
                         )
                     },
                 )
@@ -371,7 +377,75 @@ fun LokeachessNavHost(
                     onPreviewMove = vm::previewMove,
                     onSquareClick = vm::onSquareClick,
                     onRetry = vm::retry,
+                    onOpenSaveDialog = vm::openSaveDialog,
+                    onDismissSaveDialog = vm::dismissSaveDialog,
+                    onSaveToRepertoire = vm::saveToRepertoire,
+                    onDismissSaveMessage = vm::dismissSaveMessage,
                 )
+            }
+
+            composable<LokeachessDestination.Repertoires> {
+                val vm: RepertoireViewModel = viewModel(
+                    factory = viewModelFactory {
+                        RepertoireViewModel(
+                            store = appContainer.repertoireStore,
+                            chessCore = appContainer.chessCoreGateway,
+                            games = appContainer.gamePersistenceStore,
+                        )
+                    },
+                )
+                val state by vm.state.collectAsStateWithLifecycle()
+                val actions = remember(vm, navController) {
+                    RepertoireActions(
+                        onBack = { navController.popBackStack() },
+                        onNavigateBack = vm::navigateBack,
+                        onDismissMessage = vm::dismissMessage,
+                        onRetry = vm::retry,
+                        onOpenRepertoire = vm::openRepertoire,
+                        onSetDefault = vm::setDefaultRepertoire,
+                        onCreateRepertoire = vm::openCreateDialog,
+                        onEditRepertoire = vm::openEditDialog,
+                        onDeleteRepertoire = vm::openDeleteDialog,
+                        onFilterQuery = vm::onFilterQuery,
+                        onToggleFavourites = vm::toggleFavouritesOnly,
+                        onSelectLabel = vm::selectLabel,
+                        onSelectState = vm::selectState,
+                        onToggleFavourite = vm::toggleFavourite,
+                        onOpenDeleteEntry = vm::openDeleteEntryDialog,
+                        onOpenMoveEntry = vm::openMoveEntryDialog,
+                        onOpenReview = vm::openReview,
+                        onReviewBack = vm::reviewBack,
+                        onReviewForward = vm::reviewForward,
+                        onReviewReset = vm::reviewReset,
+                        onReviewFlip = vm::reviewFlip,
+                        onReviewSquareClick = vm::onReviewSquareClick,
+                        onReviewNotes = vm::onReviewNotesChange,
+                        onReviewLabels = vm::onReviewLabelsChange,
+                        onSaveReview = vm::saveReviewDetails,
+                        onSetStudyState = vm::setStudyState,
+                        onOpenEditor = vm::openEditor,
+                        onEditorName = vm::onEditorNameChange,
+                        onEditorNotes = vm::onEditorNotesChange,
+                        onEditorLabels = vm::onEditorLabelsChange,
+                        onEditorFen = vm::onEditorFenChange,
+                        onApplyFen = vm::applyEditorFen,
+                        onEditorBack = vm::editorBack,
+                        onEditorRedo = vm::editorRedo,
+                        onEditorReset = vm::editorReset,
+                        onEditorFlip = vm::editorFlip,
+                        onEditorSquareClick = vm::onEditorSquareClick,
+                        onSaveLine = vm::saveEditorLine,
+                        onOpenCompare = vm::openCompare,
+                        onCompareGame = vm::compareGame,
+                        onDismissDialog = vm::dismissDialog,
+                        onCreate = vm::createRepertoire,
+                        onUpdate = vm::updateRepertoire,
+                        onConfirmDeleteRepertoire = vm::deleteRepertoire,
+                        onConfirmDeleteEntry = vm::deleteEntry,
+                        onMoveEntry = vm::moveEntry,
+                    )
+                }
+                RepertoireScreen(state = state, actions = actions)
             }
         }
 

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +69,7 @@ fun HomeScreen(
     onOpenPuzzles: () -> Unit,
     onOpenClock: () -> Unit,
     onOpenOpenings: () -> Unit,
+    onOpenRepertoires: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
@@ -115,7 +117,11 @@ fun HomeScreen(
                                 boardPieces = state.dailyPuzzlePieces,
                                 onOpenPuzzles = onOpenPuzzles,
                             )
-                            UtilityShortcuts(onOpenClock = onOpenClock, onOpenOpenings = onOpenOpenings)
+                            UtilityShortcuts(
+                                onOpenClock = onOpenClock,
+                                onOpenOpenings = onOpenOpenings,
+                                onOpenRepertoires = onOpenRepertoires,
+                            )
                         }
                     }
                 } else {
@@ -136,7 +142,11 @@ fun HomeScreen(
                         boardPieces = state.dailyPuzzlePieces,
                         onOpenPuzzles = onOpenPuzzles,
                     )
-                    UtilityShortcuts(onOpenClock = onOpenClock, onOpenOpenings = onOpenOpenings)
+                    UtilityShortcuts(
+                        onOpenClock = onOpenClock,
+                        onOpenOpenings = onOpenOpenings,
+                        onOpenRepertoires = onOpenRepertoires,
+                    )
                 }
 
                 if (state.errorMessage != null) {
@@ -471,7 +481,9 @@ private fun DailyPuzzleStrip(
 private fun UtilityShortcuts(
     onOpenClock: () -> Unit,
     onOpenOpenings: () -> Unit,
+    onOpenRepertoires: () -> Unit,
 ) {
+    Column(verticalArrangement = Arrangement.spacedBy(LokeSpacing.Md)) {
     Row(horizontalArrangement = Arrangement.spacedBy(LokeSpacing.Md)) {
         ShortcutTile(
             label = "Chess clock",
@@ -499,6 +511,20 @@ private fun UtilityShortcuts(
             onClick = onOpenOpenings,
             modifier = Modifier.weight(1f),
         )
+    }
+    ShortcutTile(
+        label = "Repertoires",
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Bookmarks,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        onClick = onOpenRepertoires,
+        modifier = Modifier.fillMaxWidth(),
+    )
     }
 }
 

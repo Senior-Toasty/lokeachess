@@ -83,5 +83,18 @@ interface RepertoireStore {
 
     suspend fun studyEvents(entryId: Long): List<StudyEvent>
 
+    /**
+     * Puts a line back to "not studied": the counters are cleared but the recorded sessions stay
+     * as history. This is the player saying the line has not been learned, not a silent wipe.
+     */
+    suspend fun resetStudy(entryId: Long): Result<Unit>
+
     suspend fun progress(repertoireId: Long): PreparationProgress
+
+    /**
+     * The counts of every repertoire that has at least one saved line, in two queries, for the
+     * overview list. A repertoire with no lines has no row; callers default it to
+     * [PreparationProgress.EMPTY].
+     */
+    suspend fun progressOfAll(): Map<Long, PreparationProgress>
 }
