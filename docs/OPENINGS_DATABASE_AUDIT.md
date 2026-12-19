@@ -7,6 +7,10 @@ was changed by this phase; this document is the deliverable.
 
 Read before writing: `rulestofollow.md`, `HANDOFF.md`, `PROGRESS.md`.
 
+**Status:** the schema, the key algorithm and the storage figures below were implemented in
+Phase 2A — see `docs/OPENINGS_DATA_PIPELINE.md` for the generator, the pinned revision and the
+measurements that replaced the estimates.
+
 ---
 
 ## 1. What exists today
@@ -142,7 +146,8 @@ Measured on `48a8c0e` (all five TSVs, `python-chess` 1.11.2):
 | Families (`text before ':'`) | 149 |
 | Names with `:` / with `,` | 3,636 / 2,108 |
 | Names with non-ASCII characters | 275 |
-| Rows ending with a legal en-passant capture | 793 |
+| Rows ending right after a double pawn push (`ep_square` set) | 793 |
+| … of those, where a legal en-passant capture exists (so `epd()` writes the square) | 15 |
 | Longest line | 36 plies |
 | Rows ending with Black to move | 1,898 |
 | Lines that fail to parse | 0 |
@@ -199,11 +204,12 @@ this position" is `SELECT uci, name FROM opening WHERE parent_key = ?`, and the 
 ### 3.2 The position key
 
 ```
-pos_key = blake2b-128( "placement side_to_move castling" )   -- 4 FEN fields minus ep, no counters
+pos_key = SHA-256( "placement side_to_move castling" )[0..16]   -- implemented in Phase 2A
 ```
 
 * **Drop the halfmove/fullmove counters** — they are not part of the position.
-* **Drop the en passant square.** 793 upstream rows end with a legal ep capture, so keeping
+* **Drop the en passant square.** 793 upstream rows end right after a double pawn push and 15
+  of those admit a legal ep capture (only those 15 carry an ep field in `epd()`), so keeping
   ep would reject any transposition that arrives with a different ep state; dropping it
   merges exactly **one** pair in the dataset — `Van Geet Opening: Nowokunski Gambit`
   (`… b KQkq e3`) and `King's Gambit Accepted: Mason-Keres Gambit` (`… b KQkq -`), which are
@@ -234,9 +240,11 @@ Query cost on the prototype (desktop, 2,000 iterations):
 | `SELECT … WHERE parent_key = ?` (continuations) | 0.013 ms |
 | Full scan (`allOpenings`, 3,865 rows) | 5.3 ms |
 
-**Storage requirement:** APK asset 131,592 → ≈282,600 B (**+151 KiB**); on-device
-decompressed copy 0.81 MiB → 1.58 MiB (**+0.77 MiB**). No Room/user database is touched, so
-game persistence, clocks and account isolation are unaffected.
+**Storage requirement:** APK asset 131,592 → 349,644 B (**+213 KiB**, measured after Phase 2A);
+on-device decompressed copy 0.81 MiB → 1.78 MiB. The prototype figure above (≈282,600 B) did
+not include the `search_key` column, which costs 26 KiB on its own; the `search_key` index was
+left out of the shipped build because nothing queries it yet (32 KiB). No Room/user database
+is touched, so game persistence, clocks and account isolation are unaffected.
 
 **Memory:** an in-memory `Map` alternative was measured (5.3 ms scan + 3.0 ms map build,
 ≈1–2 MiB heap). Not recommended as the default: indexed SQLite costs 0.014 ms per lookup and
@@ -332,7 +340,8 @@ schema version bump is handled by the install-stamp extraction.
 4. **Name collisions.** 308 names have several lines and 56 families span several ECO codes,
    so the UI must key rows by `(name, pgn)` and never assume one ECO per family.
 5. **Ep/castling normalisation mistakes.** Dropping ep is right for transpositions but merges
-   exactly one pair; keeping ep would reject 793 positions when the probe has no ep. The
+   exactly one pair; keeping ep would reject the 15 positions that carry an ep square when the
+   probe has none. The
    tie-break in §3.2 must be unit-tested, not left to insertion order.
 6. **Non-ASCII names.** 275 names carry diacritics; without `search_key` the search is
    unusable for them, and the UI must render UTF-8 correctly (it already does).

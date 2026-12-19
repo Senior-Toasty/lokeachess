@@ -37,7 +37,7 @@ def main() -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="verify the checked-in .xz files match the sources",
+        help="verify the checked-in .xz files decompress to the sources",
     )
     args = parser.parse_args()
 
@@ -48,16 +48,23 @@ def main() -> int:
         if not source.is_file():
             print(f"missing source {source.relative_to(ROOT)}")
             return 1
+        source_bytes = source.read_bytes()
         data = compress(source)
         digest = hashlib.sha256(data).hexdigest()[:16]
         if args.check:
             existing = target.read_bytes() if target.is_file() else b""
-            status = "ok" if existing == data else "MISMATCH"
-            if existing != data:
+            try:
+                content = lzma.decompress(existing) if existing else b""
+            except lzma.LZMAError:
+                content = b""
+            # Compare content, not bytes: liblzma output differs between versions while
+            # still decoding to the same database.
+            status = "ok" if content == source_bytes else "MISMATCH"
+            if content != source_bytes:
                 problems += 1
             print(
                 f"{target.relative_to(ROOT)}: {status} "
-                f"({len(data)} B from {source.stat().st_size} B, sha256 {digest})"
+                f"({len(existing)} B, {len(source_bytes)} B decompressed, sha256 {digest})"
             )
         else:
             target.parent.mkdir(parents=True, exist_ok=True)

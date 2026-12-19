@@ -37,5 +37,11 @@ Chess catalogs
 The puzzle and opening databases are derived from the Lichess open data
 (https://database.lichess.org), which is dedicated to the public domain under CC0.
 
+The opening names, ECO codes and lines come from lichess-org/chess-openings
+(https://github.com/lichess-org/chess-openings), dedicated to the public domain under
+CC0-1.0. The revision used by a build is pinned in the database's `meta` table and the
+sources are vendored with their SHA-256 in
+`catalogs/lichess-openings/<revision>/SOURCE.json`; the licence text ships beside them.
+
 Lokeachess is also distributed under the GNU General Public License, version 3.
 See LICENSE for the full license text.
