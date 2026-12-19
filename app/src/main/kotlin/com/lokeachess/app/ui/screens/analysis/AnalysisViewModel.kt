@@ -9,6 +9,7 @@ import com.lokeachess.app.ui.components.formatEvaluation
 import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.app.ui.components.whiteEvaluationFraction
 import com.lokeachess.core.chess.catalog.OpeningCatalog
+import com.lokeachess.core.chess.catalog.OpeningRecognizer
 import com.lokeachess.core.chess.game.ChessGameEngine
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessDrawReason
@@ -112,6 +113,7 @@ class AnalysisViewModel(
     private val chessCore: ChessCoreGateway,
     private val stockfishEngine: StockfishEngine,
     private val openingCatalog: OpeningCatalog,
+    private val openingRecognizer: OpeningRecognizer,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AnalysisUiState())
@@ -295,12 +297,18 @@ class AnalysisViewModel(
                     )
                 }.distinctBy { it.uci }
             }
-            val exact = entries.firstOrNull { it.uciMoves.size == path.size }
+            // The name comes from the position, not from the move order, so a transposed line
+            // is named too; the continuations above stay line-based because they list the
+            // catalog's next moves for this exact path.
+            val recognized = openingRecognizer.recognize(
+                fens = current.currentPath.map { it.fen },
+                variant = current.variant,
+            ).getOrNull()
             _state.update {
                 it.copy(
                     openingLoading = false,
-                    openingName = exact?.name,
-                    openingEco = exact?.eco,
+                    openingName = recognized?.name,
+                    openingEco = recognized?.eco,
                     openingContinuations = continuations,
                 )
             }

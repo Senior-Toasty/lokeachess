@@ -195,6 +195,7 @@ fun LokeachessNavHost(
                             chessCore = appContainer.chessCoreGateway,
                             stockfishEngine = appContainer.stockfishEngine,
                             openingCatalog = appContainer.openingCatalog,
+                            openingRecognizer = appContainer.openingRecognizer,
                         )
                     },
                 )
@@ -274,6 +275,7 @@ fun LokeachessNavHost(
                             engine = appContainer.chessGameEngine,
                             sessionRepository = appContainer.playSessionRepository,
                             preferences = appContainer.themePreferences,
+                            openingRecognizer = appContainer.openingRecognizer,
                             soundPlayer = ChessSoundPlayer(context),
                         )
                     },
@@ -341,6 +343,7 @@ fun LokeachessNavHost(
                         OpeningsViewModel(
                             catalog = appContainer.openingCatalog,
                             chessCore = appContainer.chessCoreGateway,
+                            openingRecognizer = appContainer.openingRecognizer,
                         )
                     },
                 )

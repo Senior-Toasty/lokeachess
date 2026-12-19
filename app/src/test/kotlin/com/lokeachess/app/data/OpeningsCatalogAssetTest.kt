@@ -268,6 +268,14 @@ class OpeningsCatalogAssetTest {
             "idx_openings_pos",
             searchedIndex("SELECT id FROM openings WHERE pos_key = X'00'"),
         )
+        // The batch recognition lookup stays an index search, not a table scan.
+        assertEquals(
+            "idx_openings_pos",
+            searchedIndex(
+                "SELECT id FROM openings WHERE pos_key IN " +
+                    "(X'00', X'01', X'02')",
+            ),
+        )
         assertEquals(
             "idx_openings_parent",
             searchedIndex("SELECT id FROM openings WHERE parent_key = X'00'"),

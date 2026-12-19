@@ -3,6 +3,7 @@ package com.lokeachess.core.database
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.lokeachess.core.chess.catalog.PositionKeys
 import com.lokeachess.core.database.catalog.SqliteOpeningCatalog
 import com.lokeachess.core.database.catalog.SqlitePuzzleCatalog
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -101,6 +102,57 @@ class ReadOnlyCatalogTest {
             val byPrefix = catalog.findByUciPrefix(listOf("E2E4", "c7c5")).getOrThrow()
             assertEquals(1, byPrefix.size)
             assertEquals("Sicilian Defense", byPrefix.first().name)
+        } finally {
+            catalog.close()
+            ioExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun openingCatalogLooksPositionsUpByKeyInOneQuery() = runTest {
+        val dbFile = createTempDbFile("openings_positions")
+        val italian = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"
+        val sicilian = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"
+        val italianKey = PositionKeys.of(italian)!!
+        val sicilianKey = PositionKeys.of(sicilian)!!
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL(
+                """CREATE TABLE "openings"("eco" TEXT, "name" TEXT, "pgn" TEXT, "uci" TEXT, "epd" TEXT, """ +
+                    """"plies" INTEGER, "pos_key" BLOB)""",
+            )
+            db.execSQL("CREATE INDEX idx_openings_pos ON openings(pos_key)")
+            db.execSQL(
+                "INSERT INTO openings (eco, name, pgn, uci, epd, plies, pos_key) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, X'$italianKey')",
+                arrayOf("C50", "Italian Game", "1. e4 e5 2. Nf3 Nc6 3. Bc4", "e2e4 e7e5 g1f3 b8c6 f1c4", italian, 5),
+            )
+            db.execSQL(
+                "INSERT INTO openings (eco, name, pgn, uci, epd, plies, pos_key) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, X'$sicilianKey')",
+                arrayOf("B20", "Sicilian Defense", "1. e4 c5", "e2e4 c7c5", sicilian, 2),
+            )
+        }
+
+        val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "catalog-pos-test") }
+        val catalog = SqliteOpeningCatalog(dbFile, ioDispatcher = ioExecutor.asCoroutineDispatcher())
+        try {
+            val matches = catalog.findByPositionKeys(listOf(italianKey, sicilianKey)).getOrThrow()
+            assertEquals(listOf("Sicilian Defense", "Italian Game"), matches.map { it.name })
+            assertEquals(listOf(2, 5), matches.map { it.plies })
+            assertEquals(listOf("B20", "C50"), matches.map { it.eco })
+            assertEquals(listOf("e2e4 c7c5", "e2e4 e7e5 g1f3 b8c6 f1c4"), matches.map { it.uciMoves.joinToString(" ") })
+            assertEquals(italianKey, matches.last().posKey)
+
+            // Keys the catalog does not hold simply do not come back.
+            assertTrue(catalog.findByPositionKeys(listOf("0".repeat(32))).getOrThrow().isEmpty())
+            assertTrue(catalog.findByPositionKeys(emptyList()).getOrThrow().isEmpty())
+            // Anything that is not a key is dropped before it can reach the SQL text.
+            assertTrue(
+                catalog.findByPositionKeys(listOf("'; DROP TABLE openings; --", "XYZ", italianKey.uppercase() + "0"))
+                    .getOrThrow()
+                    .isEmpty(),
+            )
+            assertEquals(2, catalog.allOpenings().getOrThrow().size)
         } finally {
             catalog.close()
             ioExecutor.shutdownNow()

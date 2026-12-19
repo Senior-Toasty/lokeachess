@@ -7,6 +7,7 @@ import com.lokeachess.app.audio.ChessSoundBackend
 import com.lokeachess.app.audio.ChessSoundPlayer
 import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.ThemePreferencesRepository
+import com.lokeachess.core.chess.catalog.OpeningRecognizer
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.game.MoveRecord
 import com.lokeachess.core.rust.BoardPieceModel
@@ -259,6 +260,7 @@ class GameSoundTest {
             engine = engine,
             sessionRepository = sessions,
             preferences = preferences,
+            openingRecognizer = OpeningRecognizer.Disabled,
             soundPlayer = ChessSoundPlayer(backend) { 0L },
         )
     }

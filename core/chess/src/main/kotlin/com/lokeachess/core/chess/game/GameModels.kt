@@ -79,6 +79,16 @@ data class ChessGameState(
     val activeMoves: List<MoveRecord>
         get() = moves.take(currentPly)
 
+    /**
+     * The positions the game has reached: the initial position followed by every played move's
+     * `fenAfter`. Opening recognition takes this list, so it never replays the moves itself.
+     */
+    val positionFens: List<String>
+        get() = buildList(activeMoves.size + 1) {
+            add(initialFen)
+            activeMoves.forEach { add(it.fenAfter) }
+        }
+
     val isHistoryLocked: Boolean
         get() = status == GameStatus.RESIGNED ||
             status == GameStatus.TIMEOUT ||

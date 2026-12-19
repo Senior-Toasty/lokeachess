@@ -149,6 +149,7 @@ internal fun fakeGame(
     variant: ChessVariant = ChessVariant.STANDARD,
     ply: Int = 0,
     gameId: String = "fake-game",
+    initialFen: String = "start",
     moves: List<MoveRecord> = emptyList(),
     status: GameStatus = GameStatus.ONGOING,
     pieces: List<BoardPieceModel> = listOf(
@@ -160,7 +161,7 @@ internal fun fakeGame(
     gameId = gameId,
     whitePlayerName = "You",
     blackPlayerName = "Computer",
-    initialFen = "start",
+    initialFen = initialFen,
     variant = variant,
     difficulty = DifficultyLevel.DEFAULT,
     position = ChessPositionSnapshot(

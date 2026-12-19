@@ -7,7 +7,9 @@ import com.lokeachess.app.data.PuzzleProgressStore
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.data.TimeControlPreferences
 import com.lokeachess.updater.UpdateRepository
+import com.lokeachess.core.chess.catalog.CatalogOpeningRecognizer
 import com.lokeachess.core.chess.catalog.OpeningCatalog
+import com.lokeachess.core.chess.catalog.OpeningRecognizer
 import com.lokeachess.core.chess.catalog.PuzzleCatalog
 import com.lokeachess.core.chess.clock.AndroidMonotonicTimeSource
 import com.lokeachess.core.chess.game.ChessGameEngine
@@ -43,6 +45,11 @@ class AppContainer(
 
     val openingCatalog: OpeningCatalog by lazy {
         SqliteOpeningCatalog(applicationContext)
+    }
+
+    /** One recognizer for the whole app: it caches position keys across screens. */
+    val openingRecognizer: OpeningRecognizer by lazy {
+        CatalogOpeningRecognizer(openingCatalog)
     }
 
     val puzzleCatalog: PuzzleCatalog by lazy {

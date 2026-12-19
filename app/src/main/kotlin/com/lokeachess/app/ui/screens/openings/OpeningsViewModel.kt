@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.lokeachess.app.ui.components.formatSanLine
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.OpeningEntry
+import com.lokeachess.core.chess.catalog.OpeningRecognizer
+import com.lokeachess.core.chess.catalog.RecognizedOpening
 import com.lokeachess.core.rust.ChessCoreGateway
 import com.lokeachess.core.rust.ChessPositionSnapshot
 import com.lokeachess.core.rust.ChessSide
+import com.lokeachess.core.rust.ChessVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +35,8 @@ data class OpeningsUiState(
     val lineUci: List<String> = emptyList(),
     val lineSan: String = "",
     val localOpening: OpeningEntry? = null,
+    /** The name of the position itself, which a transposed line shares with its other orders. */
+    val recognizedOpening: RecognizedOpening? = null,
     val continuations: List<OpeningContinuation> = emptyList(),
     val flipped: Boolean = false,
     val previewUci: String? = null,
@@ -39,13 +44,15 @@ data class OpeningsUiState(
     val canGoForward: Boolean = false,
     val errorMessage: String? = null,
 ) {
-    val openingName: String get() = localOpening?.name ?: "Starting position"
-    val openingEco: String? get() = localOpening?.eco
+    val openingName: String
+        get() = recognizedOpening?.name ?: localOpening?.name ?: "Starting position"
+    val openingEco: String? get() = recognizedOpening?.eco ?: localOpening?.eco
 }
 
 class OpeningsViewModel(
     private val catalog: OpeningCatalog,
     private val chessCore: ChessCoreGateway,
+    private val openingRecognizer: OpeningRecognizer,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OpeningsUiState())
@@ -141,6 +148,17 @@ class OpeningsViewModel(
                     ?.firstOrNull { it.uciMoves.size == line.size }
                     ?: catalog.findByUciPrefix(line, limit = 1).getOrNull()?.firstOrNull()
             }
+            val recognized = if (line.isEmpty()) {
+                null
+            } else {
+                openingRecognizer.recognize(
+                    fens = buildList {
+                        add(game.initialFen)
+                        game.appliedMoves.forEach { add(it.fenAfter) }
+                    },
+                    variant = ChessVariant.STANDARD,
+                ).getOrNull()
+            }
             if (recordHistory && line != _state.value.lineUci) {
                 history.addLast(_state.value.lineUci)
                 future.clear()
@@ -152,6 +170,7 @@ class OpeningsViewModel(
                     lineUci = line,
                     lineSan = lineSan,
                     localOpening = opening,
+                    recognizedOpening = recognized,
                     continuations = buildContinuations(line, position),
                     canGoBack = history.isNotEmpty(),
                     canGoForward = future.isNotEmpty(),

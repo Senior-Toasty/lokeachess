@@ -8,6 +8,21 @@ data class OpeningEntry(
     val epd: String,
 )
 
+/**
+ * A row of the catalog found through [OpeningCatalog.findByPositionKeys], with the columns
+ * recognition needs on top of [OpeningEntry].
+ */
+data class OpeningPositionMatch(
+    /** Lower-case hex of the 16-byte `pos_key` this row was found by. */
+    val posKey: String,
+    val eco: String,
+    val name: String,
+    val pgn: String,
+    val uciMoves: List<String>,
+    val epd: String,
+    val plies: Int,
+)
+
 interface OpeningCatalog {
     suspend fun allOpenings(): Result<List<OpeningEntry>>
 
@@ -18,6 +33,16 @@ interface OpeningCatalog {
     suspend fun findByEpd(epd: String, limit: Int = 10): Result<List<OpeningEntry>>
 
     suspend fun findByUciPrefix(movesUci: List<String>, limit: Int = 25): Result<List<OpeningEntry>>
+
+    /**
+     * Rows whose `pos_key` is one of [posKeys], a lower-case hex list. One indexed query answers
+     * a whole game's positions; keys that are not in the catalog are simply absent from the
+     * result.
+     */
+    suspend fun findByPositionKeys(
+        posKeys: List<String>,
+        limit: Int = 200,
+    ): Result<List<OpeningPositionMatch>>
 }
 
 data class PuzzleEntry(

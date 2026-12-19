@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import com.lokeachess.core.chess.catalog.OpeningCatalog
 import com.lokeachess.core.chess.catalog.OpeningEntry
+import com.lokeachess.core.chess.catalog.OpeningPositionMatch
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.io.Closeable
@@ -157,8 +158,61 @@ class SqliteOpeningCatalog private constructor(
         }
     }
 
+    override suspend fun findByPositionKeys(
+        posKeys: List<String>,
+        limit: Int,
+    ): Result<List<OpeningPositionMatch>> {
+        val keys = posKeys.map { it.trim().lowercase() }.filter { POS_KEY.matches(it) }.distinct()
+        if (keys.isEmpty()) {
+            return Result.success(emptyList())
+        }
+        val safeLimit = limit.coerceIn(1, MAX_LIMIT)
+        // Hex literals, not bound parameters: only validated keys reach the SQL text, and
+        // `pos_key IN (...)` keeps the index search.
+        val literals = keys.joinToString(",") { "X'$it'" }
+        return opener.withReadableDatabase { db ->
+            db.rawQuery(
+                "SELECT hex(pos_key) AS pos_key, eco, name, pgn, uci, epd, plies FROM openings " +
+                    "WHERE pos_key IN ($literals) " +
+                    "ORDER BY plies ASC, eco ASC, name ASC LIMIT ?",
+                arrayOf(safeLimit.toString()),
+            ).use { cursor ->
+                readPositionMatches(cursor)
+            }
+        }
+    }
+
     override fun close() {
         opener.close()
+    }
+
+    private fun readPositionMatches(cursor: Cursor): List<OpeningPositionMatch> {
+        val keyIdx = cursor.getColumnIndex("pos_key")
+        val ecoIdx = cursor.getColumnIndex("eco")
+        val nameIdx = cursor.getColumnIndex("name")
+        val pgnIdx = cursor.getColumnIndex("pgn")
+        val uciIdx = cursor.getColumnIndex("uci")
+        val epdIdx = cursor.getColumnIndex("epd")
+        val pliesIdx = cursor.getColumnIndex("plies")
+        val matches = ArrayList<OpeningPositionMatch>(cursor.count.coerceAtLeast(0))
+        while (cursor.moveToNext()) {
+            val name = cursor.getString(nameIdx)?.trim().orEmpty()
+            val rawUci = cursor.getString(uciIdx)?.trim().orEmpty()
+            val epd = cursor.getString(epdIdx)?.trim().orEmpty()
+            if (name.isEmpty() || rawUci.isEmpty() || epd.isEmpty()) continue
+            val uciList = rawUci.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+            if (uciList.isEmpty()) continue
+            matches += OpeningPositionMatch(
+                posKey = cursor.getString(keyIdx)?.lowercase().orEmpty(),
+                eco = cursor.getString(ecoIdx)?.trim().orEmpty(),
+                name = name,
+                pgn = cursor.getString(pgnIdx)?.trim().orEmpty(),
+                uciMoves = uciList,
+                epd = epd,
+                plies = if (cursor.isNull(pliesIdx)) uciList.size else cursor.getInt(pliesIdx),
+            )
+        }
+        return matches
     }
 
     private fun readEntries(cursor: Cursor): List<OpeningEntry> {
@@ -193,7 +247,8 @@ class SqliteOpeningCatalog private constructor(
 
     companion object {
         const val DEFAULT_ASSET_PATH = "data/chess_openings.db"
-        private const val MAX_LIMIT = 200
+        private const val MAX_LIMIT = 1000
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val POS_KEY = Regex("^[0-9a-f]{32}$")
     }
 }

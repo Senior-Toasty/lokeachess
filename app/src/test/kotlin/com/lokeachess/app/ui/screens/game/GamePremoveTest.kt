@@ -7,6 +7,7 @@ import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.core.chess.clock.ChessClockConfig
 import com.lokeachess.core.chess.clock.ClockSnapshot
 import com.lokeachess.core.chess.game.ChessGameEngine
+import com.lokeachess.core.chess.catalog.OpeningRecognizer
 import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameSettings
 import com.lokeachess.core.chess.game.GameStatus
@@ -80,6 +81,7 @@ class GamePremoveTest {
             engine = engine,
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
+            openingRecognizer = OpeningRecognizer.Disabled,
         )
 
         engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
@@ -111,6 +113,7 @@ class GamePremoveTest {
             engine = engine,
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
+            openingRecognizer = OpeningRecognizer.Disabled,
         )
         engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
@@ -141,6 +144,7 @@ class GamePremoveTest {
             engine = engine,
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
+            openingRecognizer = OpeningRecognizer.Disabled,
         )
         engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
@@ -184,6 +188,7 @@ class GamePremoveTest {
             engine = engine,
             sessionRepository = sessions,
             preferences = ThemePreferencesRepository(context),
+            openingRecognizer = OpeningRecognizer.Disabled,
         )
         engine.activeGame.value = fakeGame(turn = ChessSide.BLACK)
         runCurrent()
@@ -520,7 +525,12 @@ class GamePremoveTest {
             difficulty = DifficultyLevel.DEFAULT,
             casual = true,
         )
-        return GameViewModel(engine = engine, sessionRepository = sessions, preferences = preferences)
+        return GameViewModel(
+            engine = engine,
+            sessionRepository = sessions,
+            preferences = preferences,
+            openingRecognizer = OpeningRecognizer.Disabled,
+        )
     }
 
     private fun legal(from: String, to: String) = LegalMoveModel(

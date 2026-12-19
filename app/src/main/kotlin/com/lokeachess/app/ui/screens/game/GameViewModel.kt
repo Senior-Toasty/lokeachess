@@ -12,6 +12,9 @@ import com.lokeachess.app.data.PlaySessionRepository
 import com.lokeachess.app.data.ThemePreferencesRepository
 import com.lokeachess.app.ui.components.BoardGeometry
 import com.lokeachess.app.ui.components.PendingPromotion
+import com.lokeachess.core.chess.catalog.OpeningRecognitionController
+import com.lokeachess.core.chess.catalog.OpeningRecognizer
+import com.lokeachess.core.chess.catalog.RecognizedOpening
 import com.lokeachess.core.chess.clock.ClockSnapshot
 import com.lokeachess.core.chess.game.BoardOrientationMode
 import com.lokeachess.core.chess.game.ChessGameEngine
@@ -59,6 +62,8 @@ data class GameUiState(
     val pgnDialogText: String? = null,
     val showImportDialog: Boolean = false,
     val importErrorMessage: String? = null,
+    /** The named opening the current position belongs to; null before the book starts. */
+    val opening: RecognizedOpening? = null,
     val flipped: Boolean = false,
     val orientationMode: BoardOrientationMode = BoardOrientationMode.AUTO_TURN,
     val manualOrientation: ChessSide = ChessSide.WHITE,
@@ -126,8 +131,19 @@ class GameViewModel(
     private val engine: ChessGameEngine,
     private val sessionRepository: PlaySessionRepository,
     private val preferences: ThemePreferencesRepository,
+    private val openingRecognizer: OpeningRecognizer,
     private val soundPlayer: ChessSoundPlayer? = null,
 ) : ViewModel() {
+
+    /**
+     * Recognition follows the game, not the screen: one controller for both game modes and for
+     * replayed, undone and restored games, because they all arrive through `engine.activeGame`.
+     */
+    private val openingController = OpeningRecognitionController(
+        recognizer = openingRecognizer,
+        scope = viewModelScope,
+        onResult = { opening -> _state.update { it.copy(opening = opening) } },
+    )
 
     private var hasSeenFirstGameEmission = false
     private var computerMoveInFlight = false
@@ -162,9 +178,9 @@ class GameViewModel(
         viewModelScope.launch {
             engine.activeGame.collect { game ->
                 val previous = _state.value.game
+                val gameChanged = game?.gameId != previous?.gameId
+                val plyChanged = game?.currentPly != previous?.currentPly
                 _state.update { current ->
-                    val gameChanged = game?.gameId != current.game?.gameId
-                    val plyChanged = game?.currentPly != current.game?.currentPly
                     val resetSelection = gameChanged || plyChanged
                     val gameEnded = game == null || game.status != GameStatus.ONGOING
                     val premoveAllowed = !gameEnded &&
@@ -203,6 +219,13 @@ class GameViewModel(
                             current.pendingPromotion
                         },
                     )
+                }
+                if (gameChanged || plyChanged) {
+                    if (game == null) {
+                        openingController.clear()
+                    } else {
+                        openingController.update(game.positionFens, game.variant)
+                    }
                 }
                 ChessSoundRules
                     .forTransition(previous, game, firstEmission = !hasSeenFirstGameEmission)

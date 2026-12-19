@@ -252,14 +252,14 @@ no heap, and the opener already caches the open handle.
 
 ---
 
-## 4. Recognition design (for Phase 3)
+## 4. Recognition design (Phase 3 — implemented)
 
 Input is a list of FENs the app already has — no extra FFI calls:
 
 * live game: `ChessGameState.initialFen` + `moves[i].fenAfter` (in memory, and persisted in
-  `games.initial_fen` / `moves.fen_after`);
+  `games.initial_fen` / `moves.fen_after`), exposed as `ChessGameState.positionFens`;
 * analysis: `AppliedMoveModel.fenAfter` from `replayVariantGameLine` (already computed by
-  `buildTree`);
+  `buildTree`), read as `currentPath.map { it.fen }`;
 * opening browser: the path the user clicked.
 
 Algorithm: walk the FEN list from the current ply backwards, probe `pos_key`, and stop at the
@@ -276,6 +276,41 @@ the user can see whether the game is still in the book.
 Standard chess only. `variant != STANDARD` must skip recognition — the catalog has no
 Chess960, Atomic, Horde, Crazyhouse, Antichess, Three-check, King of the Hill, Racing Kings
 or Duck Chess lines, and a Chess960 FEN has file-letter castling rights that can never match.
+
+### 4.1 What was built
+
+| File | Role |
+| --- | --- |
+| `core/chess/.../catalog/OpeningRecognition.kt` | `PositionKeys` (the generator's key, recomputed in Kotlin), `RecognizedOpening`, `OpeningRecognizer`, `CatalogOpeningRecognizer` |
+| `core/chess/.../catalog/OpeningRecognitionController.kt` | one in-flight request per screen; a superseded request can never publish |
+| `core/chess/.../game/GameModels.kt` | `ChessGameState.positionFens` |
+| `core/chess/.../catalog/CatalogModels.kt` | `OpeningPositionMatch`, `OpeningCatalog.findByPositionKeys` |
+| `core/database/.../catalog/SqliteOpeningCatalog.kt` | one indexed `pos_key IN (…)` query for a whole game |
+| `app/.../AppContainer.kt` | one `CatalogOpeningRecognizer` for the app (it caches keys across screens) |
+| `app/.../game/GameViewModel.kt` | runs on every `activeGame` emission whose game or ply changed; `GameUiState.opening` |
+| `app/.../game/GameScreen.kt` | one compact line above the status area; appends "out of book" when the label is a last-book-position |
+| `app/.../analysis/AnalysisViewModel.kt` | the name comes from the position instead of an exact `uci` prefix |
+| `app/.../openings/OpeningsViewModel.kt` | the clicked line is named by its position too, so the browser and the board agree |
+
+Decisions worth keeping:
+
+* **The key is recomputed, not assumed.** `PositionKeys` hashes `placement side castling` with
+  SHA-256, keeps 16 bytes and canonicalises the castling field to `KQkq`; `PositionKeysTest`
+  pins two keys read out of the shipped database, so app and generator cannot drift apart.
+* **En passant is a tie-break, not part of the key.** `pos_key` merges exactly one pair
+  (§1.5). Among the rows for a key, the recognizer prefers the row whose `epd` carries the same
+  en passant field as the game's FEN, so the Van Geet line is not labelled with the King's
+  Gambit name. When no row matches the field, every row is kept and the choice is deterministic.
+* **Depth tie-break.** Rows for one key can differ in `plies` (a repeated position); the row
+  whose length is closest to the game's ply wins, then the longer row, then `eco`, then `name`.
+  Other names for the same position go into `RecognizedOpening.alternatives`.
+* **Cost.** Answers are cached per position key (LRU, 4096 entries), so a move costs one key
+  lookup and a repeated classification costs nothing: measured 0.11 ms per move while playing
+  and 0.23 ms warm for a 10-ply game, against 2.4 ms for the `findByUciPrefix` call it replaces
+  on the analysis screen (`OpeningRecognitionBenchmarkTest`).
+* **Gap, deliberately left:** the continuation lists in the analysis screen and the opening
+  browser still come from `findByUciPrefix`, so a transposed line is now named but lists no
+  continuations. Moving them to `parent_key` is the remaining half of §4's last paragraph.
 
 ---
 
@@ -370,6 +405,10 @@ schema version bump is handled by the install-stamp extraction.
 * **Phase 3 — recognition.** Pure `OpeningRecognition` in `core/chess`, wired into analysis and
   live game; unit tests for transposition, deepest-ancestor, book exit, ep-only pair,
   non-standard variant, empty book.
+  *Status: done (Phase 2C). `CatalogOpeningRecognizer` walks the game backwards on `pos_key`,
+  caches per key, is wired into the live game, analysis and the opening browser, and is covered
+  by 12 asset tests, 2 live-game wiring tests, 9 core tests and a benchmark (§4.1). Continuations
+  still come from `findByUciPrefix`; moving them to `parent_key` is Phase 4 work.*
 * **Phase 4 — browse and search.** Family list (149), ECO filter, diacritic-insensitive search,
   opening detail (line, continuations, PGN import into analysis).
 * **Phase 5 — verification.** Full `./gradlew test lintDebug assembleDebug assembleRelease`,

@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,6 +72,7 @@ import com.lokeachess.core.designsystem.components.LokePrimaryButton
 import com.lokeachess.core.designsystem.components.LokeBorderedSurface
 import com.lokeachess.core.designsystem.theme.LokeSpacing
 import com.lokeachess.core.designsystem.theme.LocalLokeTints
+import com.lokeachess.core.chess.catalog.RecognizedOpening
 import com.lokeachess.core.chess.clock.ClockSnapshot
 import com.lokeachess.core.chess.game.ChessGameState
 import com.lokeachess.core.chess.game.GameStatus
@@ -349,6 +351,7 @@ fun GameScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    state.opening?.let { opening -> OpeningLine(opening) }
                     GameStatusArea(game = game, onStartNewGame = onStartNewGame, duckHint = state.duckHint)
                     MoveListCard(game = game)
                     GameActionStrip(
@@ -756,6 +759,30 @@ private fun GameStatusArea(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
+    }
+}
+
+/** The named opening of the current position, one compact line above the status area. */
+@Composable
+private fun OpeningLine(opening: RecognizedOpening) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = opening.name,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            text = if (opening.inBook) opening.eco else "${opening.eco} · out of book",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
