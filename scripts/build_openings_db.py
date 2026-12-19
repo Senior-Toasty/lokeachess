@@ -94,6 +94,7 @@ CREATE TABLE meta (
 CREATE TABLE openings (
     id         INTEGER PRIMARY KEY,
     eco        TEXT NOT NULL,
+    eco_volume TEXT NOT NULL,
     family     TEXT NOT NULL,
     variation  TEXT,
     name       TEXT NOT NULL,
@@ -109,14 +110,16 @@ CREATE INDEX idx_openings_pos    ON openings (pos_key);
 CREATE INDEX idx_openings_parent ON openings (parent_key);
 CREATE INDEX idx_openings_eco    ON openings (eco, name);
 """
-# `search_key` is stored but not indexed yet: nothing queries it until the search screen is
-# wired, and the index costs 32 KiB of compressed asset (measured: 349,404 -> 381,108 B). It is
-# added in the commit that introduces the query, not before.
+# Only indexes something reads are created. Measured costs in compressed asset: `name` 28 KiB,
+# `search_key` 30 KiB. Names are searched with a leading-wildcard LIKE, which no index can
+# serve, and 3,865 rows scan in 0.4 ms, so both are left for the commit that adds a query they
+# would actually speed up.
 
 
 @dataclass(frozen=True)
 class Record:
     eco: str
+    eco_volume: str
     family: str
     variation: str | None
     name: str
@@ -269,6 +272,7 @@ def read_records(source_dir: Path, problems: Problems) -> list[Record]:
                 records.append(
                     Record(
                         eco=eco,
+                        eco_volume=eco[0],
                         family=family,
                         variation=variation,
                         name=name,
@@ -313,6 +317,53 @@ def check_ep_inclusive_uniqueness(records: list[Record], problems: Problems) -> 
         seen[record.epd] = record.name
 
 
+def check_collision_legal_moves(
+    records: list[Record],
+    duplicate_groups: list[list[str]],
+    problems: Problems,
+) -> list[str]:
+    """Prove that sharing a key only ever hides an en passant capture.
+
+    The key drops the en passant square, so two rows can share a key while one of them also has
+    an en passant capture available. That is the only difference the merge is allowed to hide;
+    anything else would attach continuations to a position they are not legal from.
+    """
+    import chess
+
+    by_name = {record.name: record for record in records}
+    notes: list[str] = []
+    for group in duplicate_groups:
+        legal: dict[str, dict[str, bool]] = {}
+        for name in group:
+            board = chess.Board()
+            for move in by_name[name].uci.split():
+                board.push_uci(move)
+            legal[name] = {move.uci(): board.is_en_passant(move) for move in board.legal_moves}
+        names = sorted(legal)
+        base = names[0]
+        for name in names[1:]:
+            extra = sorted(set(legal[name]) - set(legal[base]))
+            missing = sorted(set(legal[base]) - set(legal[name]))
+            for owner, moves in ((name, extra), (base, missing)):
+                for uci in moves:
+                    if not legal[owner][uci]:
+                        problems.add(
+                            "duplicate position key",
+                            f"{owner!r} has {uci} and the other line does not, so the shared key "
+                            "would merge positions with different continuations",
+                        )
+            if extra or missing:
+                detail = ", ".join(
+                    f"{uci}{' (en passant)' if legal[owner][uci] else ''} in {owner}"
+                    for owner, moves in ((name, extra), (base, missing))
+                    for uci in moves
+                )
+                notes.append(f"{base} / {name} differ only by {detail}")
+            else:
+                notes.append(f"{base} / {name} have identical legal moves")
+    return notes
+
+
 def check_parent_consistency(records: list[Record], problems: Problems) -> None:
     """`parent_key` must be the position reached by the line minus its last move.
 
@@ -355,6 +406,12 @@ def meta_rows(records: list[Record], manifest: dict, duplicate_groups: list[list
         ("row_count", str(len(records))),
         ("family_count", str(len({record.family for record in records}))),
         ("eco_count", str(len({record.eco for record in records}))),
+        ("eco_volume_counts", ",".join(
+            f"{volume}={sum(1 for record in records if record.eco_volume == volume)}"
+            for volume in sorted({record.eco_volume for record in records})
+        )),
+        # Lets the Kotlin test prove the shipped names are the source names, byte for byte.
+        ("names_sha256", sha256("\n".join(sorted(record.name for record in records)).encode("utf-8"))),
         ("min_plies", str(min(plies))),
         ("max_plies", str(max(plies))),
         ("duplicate_position_key_groups", str(len(duplicate_groups))),
@@ -382,12 +439,13 @@ def build_database(path: Path, records: list[Record], manifest: dict, duplicate_
             meta_rows(records, manifest, duplicate_groups),
         )
         connection.executemany(
-            "INSERT INTO openings (id, eco, family, variation, name, pgn, uci, epd, plies, "
-            "pos_key, parent_key, search_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO openings (id, eco, eco_volume, family, variation, name, pgn, uci, epd, "
+            "plies, pos_key, parent_key, search_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 (
                     index,
                     record.eco,
+                    record.eco_volume,
                     record.family,
                     record.variation,
                     record.name,
@@ -424,7 +482,7 @@ def read_content(path: Path) -> dict:
             "meta": list(connection.execute("SELECT key, value FROM meta ORDER BY key")),
             "rows": list(
                 connection.execute(
-                    "SELECT id, eco, family, variation, name, pgn, uci, epd, plies, "
+                    "SELECT id, eco, eco_volume, family, variation, name, pgn, uci, epd, plies, "
                     "pos_key, parent_key, search_key FROM openings ORDER BY id"
                 )
             ),
@@ -440,6 +498,11 @@ def describe(records: list[Record], duplicate_groups: list[list[str]]) -> None:
     print(f"  families            {len({record.family for record in records})}")
     print(f"  eco codes           {len({record.eco for record in records})} "
           f"({min(record.eco for record in records)}..{max(record.eco for record in records)})")
+    volumes = " ".join(
+        f"{volume}:{sum(1 for record in records if record.eco_volume == volume)}"
+        for volume in sorted({record.eco_volume for record in records})
+    )
+    print(f"  eco volumes         {volumes}")
     print(f"  plies               {min(plies)}..{max(plies)}")
     print(f"  positions           {len({record.pos_key for record in records})} keys")
     print(f"  duplicate keys      {len(duplicate_groups)} group(s): "
@@ -488,10 +551,12 @@ def main(argv: list[str]) -> int:
     verify_sources(source_dir, manifest, problems)
     records = read_records(source_dir, problems)
     duplicate_groups: list[list[str]] = []
+    collision_notes: list[str] = []
     if records:
         duplicate_groups = check_duplicates(records, problems)
         check_ep_inclusive_uniqueness(records, problems)
         check_parent_consistency(records, problems)
+        collision_notes = check_collision_legal_moves(records, duplicate_groups, problems)
     if problems:
         print(f"{len(problems.items)} validation problem(s):", file=sys.stderr)
         for item in problems.items:
@@ -500,6 +565,8 @@ def main(argv: list[str]) -> int:
 
     print(f"source {manifest.get('repository')} @ {manifest.get('revision')}")
     describe(records, duplicate_groups)
+    for note in collision_notes:
+        print(f"  collision moves     {note}")
 
     if args.report:
         return 0

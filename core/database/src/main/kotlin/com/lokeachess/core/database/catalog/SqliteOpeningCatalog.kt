@@ -10,9 +10,13 @@ import java.io.Closeable
 import java.io.File
 
 /**
- * Read-only accessor for `assets/data/chess_openings.db`, shipped as `chess_openings.db.xz`,
- * using its existing schema:
- * `openings(eco TEXT, name TEXT, pgn TEXT, uci TEXT, epd TEXT)`.
+ * Read-only accessor for `assets/data/chess_openings.db`, shipped as `chess_openings.db.xz`.
+ *
+ * The table is `openings(id, eco, eco_volume, family, variation, name, pgn, uci, epd, plies,
+ * pos_key, parent_key, search_key)`; only `eco, name, pgn, uci, epd` are read here, so the
+ * derived columns the generator adds stay invisible to callers until something needs them.
+ * `epd` is the exact position (en passant square included) and `pos_key` the en-passant-free
+ * equivalence key used for recognition.
  */
 class SqliteOpeningCatalog private constructor(
     private val opener: ReadOnlyAssetDatabaseOpener,

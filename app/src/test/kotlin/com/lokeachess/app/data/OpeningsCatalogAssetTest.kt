@@ -63,6 +63,42 @@ class OpeningsCatalogAssetTest {
     }
 
     @Test
+    fun theSchemaKeepsTheColumnsTheCatalogSelects() {
+        val columns = database.rawQuery("PRAGMA table_info(openings)", emptyArray()).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(1)) }
+        }
+        assertEquals(
+            listOf(
+                "id", "eco", "eco_volume", "family", "variation", "name", "pgn", "uci", "epd",
+                "plies", "pos_key", "parent_key", "search_key",
+            ),
+            columns,
+        )
+        // The five original columns come first and in their original order, which is what the
+        // pre-Phase-2A file had; the catalog names its columns, so extra ones are harmless.
+        assertEquals(listOf("eco", "name", "pgn", "uci", "epd"), columns.filter { it in ORIGINAL_COLUMNS })
+        assertEquals("2", text("PRAGMA user_version"))
+        assertEquals("ok", text("PRAGMA integrity_check"))
+        assertEquals("0", text("PRAGMA freelist_count"))
+        assertEquals(0, rowCount("PRAGMA foreign_key_check"))
+    }
+
+    @Test
+    fun theIdsAreContiguousAndTheNamesAreTheSourceNames() {
+        assertEquals(1, count("SELECT MIN(id) FROM openings"))
+        assertEquals(ROW_COUNT, count("SELECT MAX(id) FROM openings"))
+        assertEquals(ROW_COUNT, count("SELECT COUNT(DISTINCT id) FROM openings"))
+
+        val names = database.rawQuery("SELECT name FROM openings", emptyArray()).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(names.sorted().joinToString("\n").toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte) }
+        assertEquals(meta("names_sha256"), digest)
+    }
+
+    @Test
     fun theShippedCatalogOpensThroughTheProductionCatalog() = runTest {
         val catalog = SqliteOpeningCatalog(context)
         try {
@@ -96,6 +132,25 @@ class OpeningsCatalogAssetTest {
         assertEquals(500, count("SELECT COUNT(DISTINCT eco) FROM openings"))
         assertEquals(149, count("SELECT COUNT(DISTINCT family) FROM openings"))
         assertEquals(20, count("SELECT COUNT(*) FROM openings WHERE plies = 1"))
+    }
+
+    @Test
+    fun everyEcoVolumeIsTheFirstLetterOfItsCode() {
+        assertEquals(
+            0,
+            count("SELECT COUNT(*) FROM openings WHERE eco_volume != substr(eco, 1, 1)"),
+        )
+        val volumes = database.rawQuery(
+            "SELECT eco_volume, COUNT(*) FROM openings GROUP BY eco_volume ORDER BY eco_volume",
+            emptyArray(),
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getInt(1)) }
+        }
+        assertEquals(
+            listOf("A" to 823, "B" to 781, "C" to 1250, "D" to 644, "E" to 367),
+            volumes,
+        )
+        assertEquals("A=823,B=781,C=1250,D=644,E=367", meta("eco_volume_counts"))
     }
 
     @Test
@@ -178,6 +233,49 @@ class OpeningsCatalogAssetTest {
     }
 
     @Test
+    fun everyEpdIsAFourFieldPositionAndOnlyTheLegalCapturesCarryASquare() {
+        val rows = database.rawQuery("SELECT name, epd FROM openings", emptyArray()).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+            }
+        }
+        val malformed = rows.filter { (_, epd) -> epd.split(' ').size != 4 }
+        assertEquals(emptyList<Pair<String, String>>(), malformed)
+        val withSquare = rows.filter { (_, epd) -> epd.split(' ')[3] != "-" }
+        assertEquals(15, withSquare.size)
+    }
+
+    @Test
+    fun exactEpdLookupsKeepTheEnPassantPairApart() = runTest {
+        val catalog = SqliteOpeningCatalog(context)
+        try {
+            val withSquare = catalog.findByEpd(EN_PASSANT_EPD).getOrThrow()
+            assertEquals(listOf("Van Geet Opening: Nowokunski Gambit"), withSquare.map { it.name })
+
+            val withoutSquare = catalog.findByEpd(EN_PASSANT_EPD.replace(" e3", " -")).getOrThrow()
+            assertEquals(
+                listOf("King's Gambit Accepted: Mason-Keres Gambit"),
+                withoutSquare.map { it.name },
+            )
+        } finally {
+            catalog.close()
+        }
+    }
+
+    @Test
+    fun theLookupIndexesAreTheOnesTheQueriesUse() {
+        assertEquals("idx_openings_pos", indexFor("SELECT id FROM openings WHERE pos_key = X'00'"))
+        assertEquals(
+            "idx_openings_parent",
+            indexFor("SELECT id FROM openings WHERE parent_key = X'00'"),
+        )
+        assertEquals("idx_openings_eco", indexFor("SELECT id FROM openings WHERE eco = 'B90'"))
+        // A leading-wildcard LIKE cannot narrow rows with an index: the plan is a scan (over a
+        // covering index at best), which is why no name index is shipped.
+        assertEquals(null, indexFor("SELECT id FROM openings WHERE name LIKE '%sicil%'"))
+    }
+
+    @Test
     fun theOnlyDuplicatePositionIsTheKnownEnPassantPair() {
         val groups = database.rawQuery(
             "SELECT pos_key, COUNT(*) FROM openings GROUP BY pos_key HAVING COUNT(*) > 1",
@@ -251,6 +349,22 @@ class OpeningsCatalogAssetTest {
         }
     }
 
+    /** The index a single-table query searches with, or null when it scans. */
+    private fun indexFor(sql: String): String? =
+        database.rawQuery("EXPLAIN QUERY PLAN $sql", emptyArray()).use { cursor ->
+            val details = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
+            details.filter { it.startsWith("SEARCH") }
+                .firstNotNullOfOrNull { INDEX_IN_PLAN.find(it)?.groupValues?.get(2) }
+        }
+
+    private fun rowCount(sql: String): Int = database.rawQuery(sql, emptyArray()).use { it.count }
+
+    private fun text(sql: String): String =
+        database.rawQuery(sql, emptyArray()).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getString(0)
+        }
+
     private fun meta(key: String): String =
         database.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use { cursor ->
             assertTrue("meta key $key is missing", cursor.moveToFirst())
@@ -290,6 +404,9 @@ class OpeningsCatalogAssetTest {
         const val KEY_BYTES = 16
         const val START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
         const val RUY_LOPEZ_EPD = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"
+        const val EN_PASSANT_EPD = "rnbqkbnr/pppp1ppp/8/8/4Pp2/2N5/PPPP2PP/R1BQKBNR b KQkq e3"
+        val ORIGINAL_COLUMNS = setOf("eco", "name", "pgn", "uci", "epd")
+        val INDEX_IN_PLAN = Regex("""USING (COVERING )?INDEX (\S+)""")
         val UCI = Regex("^[a-h][1-8][a-h][1-8][qrbn]?$")
         val WHITESPACE = Regex("\\s+")
         val MARKS = Regex("\\p{M}+")

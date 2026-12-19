@@ -363,6 +363,10 @@ schema version bump is handled by the install-stamp extraction.
 * **Phase 2 — data pipeline.** Build script per §6, new schema, `--check`, row-count guard,
   catalog rebuilt from a pinned commit. Verify: row/key counts, all parents present, size and
   xz figures re-measured, `python3 scripts/compress_catalogs.py --check`.
+  *Status: done. Phase 2A built the pipeline and replaced the catalog (3,865 rows, 349,644 B
+  asset); Phase 2B added `eco_volume`, proved the en-passant merge is safe for the duplicate
+  pair, evaluated indexes and FTS5 (both rejected, see `docs/OPENINGS_DATA_PIPELINE.md` §10)
+  and measured the queries (§11). The asset is now 350,728 B.*
 * **Phase 3 — recognition.** Pure `OpeningRecognition` in `core/chess`, wired into analysis and
   live game; unit tests for transposition, deepest-ancestor, book exit, ep-only pair,
   non-standard variant, empty book.
