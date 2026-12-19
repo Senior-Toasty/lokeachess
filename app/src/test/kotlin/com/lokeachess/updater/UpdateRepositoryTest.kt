@@ -337,7 +337,7 @@ class UpdateRepositoryTest {
 
         assertEquals(UpdatePhase.UP_TO_DATE, state.phase)
         assertFalse(state.awaitingConfirmation)
-        assertEquals("Update installed. You are on the latest version.", state.message)
+        assertEquals("Update installed.", state.message)
     }
 
     @Test

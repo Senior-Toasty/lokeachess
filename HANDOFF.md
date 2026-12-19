@@ -222,3 +222,15 @@ Read `rulestofollow.md` first. Release 1.9.9 is out; bump to 1.9.10 (versionCode
 next release with the same `workflow_dispatch` release job. If a unit test ever asks for a new
 Robolectric API level, add it to `gradle/robolectric-sdks.txt` or the release job fails on
 purpose with a message naming the missing level. The current UI task is build-verified but not runtime-verified; run the app on an emulator/device and check Home, Play, Game, Clock, Puzzles, Openings, Analysis, and Theme screens in portrait, landscape, and dark theme before declaring the redesign complete. Do not recreate the Stitch UI or replace the design system. Preserve the existing backend, persistence, navigation, and preference wiring. Record honest test/build/device evidence in `PROGRESS.md`. Work directly on the checked-out branch; do not create branches or PRs unless the owner asks.
+
+**Updater card text (2026-12-19):** the install result messages now come from one place,
+`InstallStatusMessages`, and every success path says `Update installed.` — the startup restore in
+`UpdateRepository.restoreLastInstallResult` and the "pending session that landed" path used to say
+`... Lokeachess will restart.` / `... You are on the latest version.`, which described a restart the
+app does not do. If you add another success path, reuse `InstallStatusMessages.message(SUCCESS)`
+rather than typing a new sentence. The install lifecycle itself (never abandon a committed session,
+confirmation from the foreground or a notification, cancel vs destroyed session, stale-session
+cleanup) was already fixed and proved on hardware on 2026-12-17; see `PROGRESS.md`. This container
+has no emulator, no `/dev/kvm` and no toolchain under `$HOME` any more (the TCG emulator crashed the
+container and the home directory was recreated), so re-run the device checklist from the 2026-12-17
+entry before the next release rather than trusting this note.

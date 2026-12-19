@@ -71,7 +71,7 @@ object InstallStatusMessages {
     }
 
     fun message(kind: InstallStatusKind): String = when (kind) {
-        InstallStatusKind.SUCCESS -> "Update installed. Lokeachess will restart."
+        InstallStatusKind.SUCCESS -> "Update installed."
         InstallStatusKind.PENDING_CONFIRMATION -> "Android is waiting for you to confirm the install."
         InstallStatusKind.CANCELLED -> "You cancelled the update."
         InstallStatusKind.BLOCKED -> "Android blocked the install. Check Play Protect and allow installs for Lokeachess."

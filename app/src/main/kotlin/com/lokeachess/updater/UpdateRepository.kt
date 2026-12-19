@@ -989,7 +989,7 @@ class UpdateRepository(
                         available = null,
                         downloadedApk = null,
                         downloadProgress = null,
-                        message = "Update installed. Lokeachess will restart.",
+                        message = "Update installed.",
                         failedReason = null,
                         installDetails = null,
                         awaitingConfirmation = false,
@@ -1054,7 +1054,7 @@ class UpdateRepository(
                     available = null,
                     downloadedApk = null,
                     awaitingConfirmation = false,
-                    message = "Update installed. You are on the latest version.",
+                    message = "Update installed.",
                     failedReason = null,
                     installDetails = null,
                 )
