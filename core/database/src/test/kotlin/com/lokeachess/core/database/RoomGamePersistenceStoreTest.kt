@@ -195,9 +195,9 @@ class RoomGamePersistenceStoreTest {
         val loaded = store.getSettings()
         assertEquals(customSettings, loaded)
 
-        // Verify schema version and non-destructive migration registry
+        // Verify schema version and non-destructive migration registry.
         val sqliteDb: SupportSQLiteDatabase = database.openHelper.writableDatabase
-        assertEquals(3, sqliteDb.version)
+        assertEquals(LokeachessDatabase.VERSION, sqliteDb.version)
         assertTrue(LokeachessMigrations.ALL.isNotEmpty())
 
         // Verify unique composite PK prevents duplicate move rows at the SQLite level
